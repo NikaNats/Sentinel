@@ -1,6 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Sentinel.Application.Auth.Models;
-using Sentinel.Infrastructure.Notifications;
+using Sentinel.Infrastructure.DependencyInjection;
+using Sentinel.Keycloak;
+using Sentinel.Security.Abstractions.DependencyInjection;
 
 namespace Sentinel.Infrastructure.Auth;
 
@@ -50,7 +54,8 @@ public static class SentinelSecurityBuilderExtensions
             options.GitHub = federationBuilder.Options.GitHub;
         });
 
-        _ = builder.Services.AddHostedService<SocialFederationConfiguratorHostedService>();
+        builder.Services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IHostedService, SocialFederationConfiguratorHostedService>());
         return builder;
     }
 }

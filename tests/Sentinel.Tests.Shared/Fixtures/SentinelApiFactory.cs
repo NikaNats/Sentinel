@@ -11,19 +11,33 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using Sentinel.EntityFrameworkCore;
 using Sentinel.Infrastructure.Persistence;
+using Sentinel.Redis;
+using Sentinel.Redis.Extensions;
+using Sentinel.SdJwt;
+using Sentinel.Security.Abstractions.Idempotency;
+using Sentinel.Security.Abstractions.Nonce;
+using Sentinel.Security.Abstractions.Replay;
+using Sentinel.Security.Abstractions.Security;
+using Sentinel.Security.Abstractions.Session;
+using Sentinel.Security.Abstractions.SSF;
 using StackExchange.Redis;
 using Testcontainers.PostgreSql;
 using Testcontainers.Redis;
+using Xunit;
+using ISsfEventProcessor = Sentinel.Application.Auth.Interfaces.ISsfEventProcessor;
 
 namespace Sentinel.Tests.Shared.Fixtures;
 
+#pragma warning disable CA2213
+
 public sealed class SentinelApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    private readonly RedisContainer redisContainer;
     private readonly PostgreSqlContainer postgresContainer;
-    private string redisConnectionString = string.Empty;
+    private readonly RedisContainer redisContainer;
     private string postgresConnectionString = string.Empty;
+    private string redisConnectionString = string.Empty;
 
     public SentinelApiFactory()
     {
@@ -58,37 +72,92 @@ public sealed class SentinelApiFactory : WebApplicationFactory<Program>, IAsyncL
         _ = CreateClient();
 
         // 4. ARCHITECT'S FIX: Run migrations AFTER CreateClient (Services container exists)
-        // This happens after the WebHost is built but before tests actually run
         using var scope = Services.CreateScope();
+
         var dbContext = scope.ServiceProvider.GetRequiredService<SentinelDbContext>();
         await dbContext.Database.MigrateAsync();
+
+        var securityDbContext = scope.ServiceProvider.GetRequiredService<SentinelSecurityDbContext>();
+        await securityDbContext.Database.MigrateAsync();
     }
 
-    ValueTask IAsyncDisposable.DisposeAsync() => new(DisposeAsyncCore());
+    public override async ValueTask DisposeAsync()
+    {
+        await DisposeAsyncCore();
+        await base.DisposeAsync();
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        // ARCHITECT'S NOTE (2026 Best Practice): Use UseSetting() to override config keys
-        // BEFORE Program.cs Build() is called. This is more robust than AddInMemoryCollection
-        // because it ensures values are present even if Program.cs calls AddJsonFile later.
-        builder.UseSetting("ConnectionStrings:Redis", redisConnectionString);
-        builder.UseSetting("ConnectionStrings:Postgres", postgresConnectionString);
-
         builder.ConfigureAppConfiguration((_, config) =>
         {
-            config.AddInMemoryCollection(new Dictionary<string, string?>
+            var testSettings = new Dictionary<string, string?>
             {
                 ["Keycloak:Authority"] = "https://localhost:8443/realms/sentinel",
                 ["Keycloak:Audience"] = "sentinel-api",
                 ["Keycloak:RequireHttpsMetadata"] = "false",
-                ["FeatureFlags:Auth:DpopFlow"] = "true"
-            });
+                ["FeatureFlags:Auth:DpopFlow"] = "true",
+                ["Sentinel:Redis:EndPoint"] = $"localhost:{redisContainer.GetMappedPublicPort(6379)},abortConnect=false",
+                ["Sentinel:Redis:EnableInMemoryFallback"] = "true",
+                ["Sentinel:Security:Captcha:SecretKey"] = "0x4AAAAAAABB-MOCK-SECRET",
+                ["Sentinel:Security:Captcha:Enabled"] = "false",
+                ["DPoP:AllowedAlgorithms:0"] = "PS256",
+                ["DPoP:AllowedAlgorithms:1"] = "ES256",
+                ["DPoP:AllowedClockSkewSeconds"] = "10",
+                ["DPoP:ProofLifetimeSeconds"] = "120"
+            };
+
+            var cryptoConfig = TestCryptographyHelper.GenerateTestCryptographyConfig();
+            foreach (var kvp in cryptoConfig)
+            {
+                testSettings[kvp.Key] = kvp.Value;
+            }
+
+            config.AddInMemoryCollection(testSettings);
         });
 
         builder.ConfigureTestServices(services =>
         {
+            services.RemoveAll<DbContextOptions<SentinelDbContext>>();
+            services.AddDbContext<SentinelDbContext>(options =>
+            {
+                options.UseNpgsql(postgresConnectionString, builder =>
+                {
+                    builder.MigrationsAssembly(typeof(SentinelDbContext).Assembly.GetName().Name);
+
+                    builder.EnableRetryOnFailure(
+                        maxRetryCount: 5,
+                        maxRetryDelay: TimeSpan.FromSeconds(10),
+                        errorCodesToAdd: null);
+                });
+            });
+
+            services.RemoveAll<DbContextOptions<SentinelSecurityDbContext>>();
+            services.AddDbContextFactory<SentinelSecurityDbContext>(options =>
+            {
+                options.UseNpgsql(postgresConnectionString, builder =>
+                {
+                    builder.MigrationsAssembly(typeof(SentinelSecurityDbContext).Assembly.GetName().Name);
+
+                    builder.EnableRetryOnFailure(
+                        maxRetryCount: 5,
+                        maxRetryDelay: TimeSpan.FromSeconds(10),
+                        errorCodesToAdd: null);
+                });
+            });
+
+            services.RemoveAll<SentinelSecurityDbContext>();
+            services.AddScoped<SentinelSecurityDbContext>(sp =>
+                sp.GetRequiredService<IDbContextFactory<SentinelSecurityDbContext>>().CreateDbContext());
+
             services.RemoveAll<IDistributedCache>();
             services.RemoveAll<IConnectionMultiplexer>();
+            services.RemoveAll<IRedisConnectionProvider>();
+            services.RemoveAll<IIdempotencyStore>();
+            services.RemoveAll<IJtiReplayCache>();
+            services.RemoveAll<IDpopNonceStore>();
+            services.RemoveAll<ISessionBlacklistCache>();
+            services.RemoveAll<RedisOptions>();
 
             services.AddSingleton<IDistributedCache>(_ =>
                 new RedisCache(Options.Create(new RedisCacheOptions { Configuration = redisConnectionString })));
@@ -101,6 +170,30 @@ public sealed class SentinelApiFactory : WebApplicationFactory<Program>, IAsyncL
                 return ConnectionMultiplexer.Connect(options);
             });
 
+            var redisConfig = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["EndPoint"] = redisConnectionString,
+                    ["EnableInMemoryFallback"] = "true"
+                })
+                .Build();
+            services.AddRedisSecurityCaches(redisConfig);
+            services.AddTransient<ISdJwtTokenValidator, TestSdJwtTokenValidator>();
+            services.AddSingleton<ISsfTokenValidator, TestSsfTokenValidator>();
+
+            services.AddScoped<ISsfEventProcessor, SsfEventProcessorAdapter>();
+            services.AddScoped<IAuthRevocationService, AuthRevocationServiceAdapter>();
+
+            services.AddSingleton<Application.Common.Abstractions.IJtiReplayCache>(sp =>
+                new JtiReplayCacheAdapter(
+                    sp.GetRequiredService<IJtiReplayCache>(),
+                    sp.GetService<TimeProvider>()));
+
+            services.AddSingleton<Application.Common.Abstractions.ISessionBlacklistCache>(sp =>
+                new SessionBlacklistCacheAdapter(
+                    sp.GetRequiredService<ISessionBlacklistCache>(),
+                    sp.GetService<TimeProvider>()));
+
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
             {
                 options.TokenValidationParameters.IssuerSigningKey = TestTokenIssuer.AuthoritySecurityKey;
@@ -109,17 +202,33 @@ public sealed class SentinelApiFactory : WebApplicationFactory<Program>, IAsyncL
                 options.TokenValidationParameters.ValidAudience = "sentinel-api";
                 options.RequireHttpsMetadata = false;
                 options.ConfigurationManager = null;
+
+                var originalOnMessageReceived = options.Events.OnMessageReceived;
+                options.Events.OnMessageReceived = async context =>
+                {
+                    if (originalOnMessageReceived != null)
+                    {
+                        await originalOnMessageReceived(context);
+                    }
+
+                    context.Options.TokenValidationParameters.IssuerSigningKey = TestTokenIssuer.AuthoritySecurityKey;
+                    context.Options.TokenValidationParameters.ValidateIssuerSigningKey = true;
+                    context.Options.TokenValidationParameters.ValidIssuer = "https://localhost:8443/realms/sentinel";
+                    context.Options.TokenValidationParameters.ValidAudience = "sentinel-api";
+                    context.Options.TokenValidationParameters.ValidateIssuer = true;
+                    context.Options.TokenValidationParameters.ValidateAudience = true;
+                    context.Options.TokenValidationParameters.ValidateLifetime = true;
+                    context.Options.TokenValidationParameters.ClockSkew = TimeSpan.Zero;
+                    context.Options.TokenValidationParameters.SignatureValidator = null;
+                };
             });
         });
     }
 
-    private async Task DisposeAsyncCore()
-    {
+    private async ValueTask DisposeAsyncCore() =>
         await Task.WhenAll(
             redisContainer.DisposeAsync().AsTask(),
             postgresContainer.DisposeAsync().AsTask());
-        await base.DisposeAsync();
-    }
 
     private static async Task WaitForRedisReadinessAsync(string host, int port, TimeSpan timeout)
     {
@@ -157,7 +266,6 @@ public sealed class SentinelApiFactory : WebApplicationFactory<Program>, IAsyncL
         {
             try
             {
-                // Attempt to open a connection to verify the database is accepting connections
                 using var connection = new NpgsqlConnection(connectionString);
                 await connection.OpenAsync();
                 await connection.CloseAsync();

@@ -4,8 +4,17 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- Microsoft.Playwright's driver protocol serializes its RPC payloads with
+         reflection-based System.Text.Json, which throws when the repo-wide
+         JsonSerializerIsReflectionEnabledByDefault=false (Directory.Build.props)
+         is in effect (Playwright.CreateAsync fails). Scope the opt-out to this
+         test-only project: production sources keep source-generated serialization. -->
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- Suppress xUnit analyzer rules that are too noisy for integration tests -->
+    <NoWarn>$(NoWarn);XUnit1051;xUnit1051</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,11 +25,22 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="Moq" />
+    <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
+    <PackageReference Include="Microsoft.Playwright" />
+    <PackageReference Include="Microsoft.IdentityModel.Tokens" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="OpenTelemetry.Exporter.InMemory" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
   </ItemGroup>
 
   <ItemGroup>
@@ -32,7 +52,9 @@
     <ProjectReference Include="..\Sentinel.Tests.Shared\Sentinel.Tests.Shared.csproj" />
     <ProjectReference Include="..\..\src\Sentinel.Application\Sentinel.Application.csproj" />
     <ProjectReference Include="..\..\src\Sentinel.Infrastructure\Sentinel.Infrastructure.csproj" />
-    <ProjectReference Include="..\..\src\Sentinel.Presentation\Sentinel.Presentation.csproj" />
+    <ProjectReference Include="..\..\src\Sentinel.Redis\Sentinel.Redis.csproj" />
+    <ProjectReference Include="..\..\src\Sentinel.Security.Abstractions\Sentinel.Security.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\Sentinel.EntityFrameworkCore\Sentinel.EntityFrameworkCore.csproj" />
   </ItemGroup>
 
 </Project>

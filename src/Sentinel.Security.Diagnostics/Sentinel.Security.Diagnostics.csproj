@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+
+    <!-- FIX: Enforce AOT and compiler safety -->
+    <Nullable>enable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <!-- NuGet Package Metadata -->
+    <IsPackable>true</IsPackable>
+    <PackageId>NikaNats.Sentinel.Security.Diagnostics</PackageId>
+    <Description>Security diagnostics and telemetry primitives for Sentinel OAuth 2.0 and OpenID Connect deployments, including event emission and privacy-preserving context hashing.</Description>
+    <PackageTags>sentinel;security;diagnostics;telemetry;observability;oauth2;openid</PackageTags>
+  </PropertyGroup>
+
+  <!-- FIX: Correct MSBuild syntax for InternalsVisibleTo (must be ItemGroup, not PropertyGroup) -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Sentinel.AspNetCore" />
+    <InternalsVisibleTo Include="Sentinel.Presentation" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sentinel.Security.Abstractions\Sentinel.Security.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+  </ItemGroup>
+
+</Project>

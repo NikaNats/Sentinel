@@ -1,0 +1,195 @@
+# Copyright (c) 2026 Sentinel contributors. Licensed under the Apache License, Version 2.0.
+#
+# SRE Load / Soak / Capacity Gate (2026 Enterprise Best Practice, corrected).
+#
+# Reproducible Daily Batter: soak-smoke on the self-contained compose stack,
+# then the SRE validator (tests/scripts/validate-sre-soak.sh) asserts the
+# REAL OTel metric names:
+#   - auth_dpop_failures_total / auth_redis_degraded_mode_activations_total
+#     (NOT the guide's fictional sentinel_redis_connection_failed_total)
+#   - auth_token_validation_duration_seconds_bucket (OTel histogram, seconds)
+#   - container_memory_working_set_bytes (cAdvisor)
+#
+# Load-envelope rationale (measured Sep 2026, see commit history):
+#   - Stock k6 signs ~2-3k ES256 proofs/sec in JS webcrypto, so this gate runs
+#     the xk6 build with the Go-native signer (tests/load/xk6-dpop).
+#   - Nonce rotation is single-flight per pool key: the pool (600) must cover
+#     concurrently active VUs or retries collapse on stale nonces.
+#   - A github-hosted runner sustains ~500 RPS through the full DPoP pipeline
+#     (3500+ is live-cluster territory with bigger runners). Spike (20k) and
+#     capacity (14-min fixed stages vs the 5-min step-up freshness window)
+#     stay manual / live-cluster exercises until VU re-authentication lands.
+#
+# NOTE: this gate is SELF-CONTAINED: each leg stands up the compose stack
+# (Keycloak + Redis + API with the SRE quota overlay), provisions an
+# ephemeral sentinel-sre client, mints a Keycloak-bound pool, and batters
+# http://localhost:5260. No live-cluster vars/secrets required. Prometheus
+# gates in validate-sre-soak.sh WARN-skip without PROM_URL; the k6-side
+# socket counter is authoritative. The 48h soak CRD
+# (infra/k8s/sre/crd-soak-48h.yaml) remains a scheduled on-cluster workload,
+# not part of this CI job.
+name: SRE Load Gate
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "infra/k8s/sre/**"
+      - "infra/monitoring/sre-alerts.yaml"
+      - "tests/load/sentinel-sre-suite.js"
+      - "tests/scripts/validate-sre-soak.sh"
+      - ".github/workflows/sre-load-gate.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  sre-gate:
+    name: SRE Gate (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # NOTE: capacity-smoke is intentionally NOT scheduled: its fixed 14-min
+      # stage plan cannot satisfy the 5-min ACR step-up freshness window with a
+      # statically minted pool (VUs cannot re-authenticate mid-run). It stays
+      # available via workflow_dispatch once VU re-authentication support lands.
+      # Spike/capacity at full rate are live-cluster exercises (bigger runners).
+      matrix:
+        mode: [soak-smoke]
+        include:
+          - mode: soak-smoke
+            test-mode: soak
+            rate: "500"
+            duration: "2m"
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup NodeJS (pool mint + Keycloak admin calls)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Generate CA/Keycloak certificates
+        shell: bash
+        run: bash infra/certs/generate-certs.sh
+
+      - name: Start SRE stack (Keycloak + Redis + API)
+        shell: bash
+        run: |
+          docker compose -f docker-compose.yml -f infra/sre/docker-compose.sre.yml up -d --build
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:5260/healthz >/dev/null 2>&1 && break
+            [ "$i" -eq 60 ] && { echo "CRITICAL: sentinel-api failed to start"; docker compose logs --tail=40 sentinel-api; exit 1; }
+            sleep 3
+          done
+          for i in $(seq 1 60); do
+            curl -ksf https://localhost:8443/realms/sentinel/.well-known/openid-configuration >/dev/null 2>&1 && break
+            [ "$i" -eq 60 ] && { echo "CRITICAL: keycloak failed to start"; docker compose logs --tail=40 keycloak; exit 1; }
+            sleep 3
+          done
+
+      - name: Provision SRE gate client (ephemeral test fixture)
+        # Creates sentinel-sre (client_credentials, DPoP-bound tokens,
+        # sentinel-api audience) with load-fixture mappers: acr3 (transfer
+        # step-up), RAR authorization_details (surgical filter), and auth_time
+        # pinned at provisioning. Load VUs cannot re-authenticate mid-run, so
+        # auth_time freshness bounds every leg to the 5-min step-up window -
+        # the reason only short smoke legs are scheduled (see matrix note).
+        shell: bash
+        env:
+          KEYCLOAK_URL: https://localhost:8443
+        run: |
+          ADMIN_TOKEN="$(curl -ksf -X POST \
+            "$KEYCLOAK_URL/realms/master/protocol/openid-connect/token" \
+            -H 'Content-Type: application/x-www-form-urlencoded' \
+            -d 'grant_type=password&client_id=admin-cli&username=admin&password=admin' \
+            | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).access_token")"
+          GATE_ID="$(curl -ksf "$KEYCLOAK_URL/admin/realms/sentinel/clients?clientId=sentinel-sre" \
+            -H "Authorization: Bearer $ADMIN_TOKEN" \
+            | node -p "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); d.length?d[0].id:''")"
+          if [ -z "$GATE_ID" ]; then
+            curl -ksf -X POST "$KEYCLOAK_URL/admin/realms/sentinel/clients" \
+              -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+              -d '{"clientId":"sentinel-sre","enabled":true,"publicClient":false,"secret":"sre-client-secret","clientAuthenticatorType":"client-secret","serviceAccountsEnabled":true,"standardFlowEnabled":false,"directAccessGrantsEnabled":false,"attributes":{"access.token.signed.response.alg":"PS256","access.token.lifespan":"3600","dpop.bound.access.tokens":"true"},"defaultClientScopes":["roles","profile","email"],"protocolMappers":[{"name":"sentinel-api-audience","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper","config":{"included.custom.audience":"sentinel-api","access.token.claim":"true","id.token.claim":"false"}},{"name":"acr-sre","protocol":"openid-connect","protocolMapper":"oidc-hardcoded-claim-mapper","config":{"claim.name":"acr","claim.value":"acr3","jsonType.label":"String","access.token.claim":"true","id.token.claim":"false"}},{"name":"rar-transfer","protocol":"openid-connect","protocolMapper":"oidc-hardcoded-claim-mapper","config":{"claim.name":"authorization_details","claim.value":"[{\"type\":\"urn:sentinel:finance:transfer\"}]","jsonType.label":"JSON","access.token.claim":"true","id.token.claim":"false"}}]}' >/dev/null
+            GATE_ID="$(curl -ksf "$KEYCLOAK_URL/admin/realms/sentinel/clients?clientId=sentinel-sre" \
+              -H "Authorization: Bearer $ADMIN_TOKEN" \
+              | node -p "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); d.length?d[0].id:''")"
+          fi
+          [ -n "$GATE_ID" ] || { echo "CRITICAL: sentinel-sre client provisioning failed"; exit 1; }
+          EPOCH="$(date +%s)"
+          curl -ksf -X POST "$KEYCLOAK_URL/admin/realms/sentinel/clients/$GATE_ID/protocol-mappers/models" \
+            -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+            -d "{\"name\":\"auth-time-sre\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-hardcoded-claim-mapper\",\"config\":{\"claim.name\":\"auth_time\",\"claim.value\":\"$EPOCH\",\"jsonType.label\":\"long\",\"access.token.claim\":\"true\",\"id.token.claim\":\"false\"}}" >/dev/null \
+            || { echo "CRITICAL: auth_time mapper provisioning failed"; exit 1; }
+          echo "sentinel-sre client ready (id=$GATE_ID, auth_time=$EPOCH)"
+
+      - name: Mint DPoP pool (Keycloak-bound, per-leg fresh)
+        # Pool must cover concurrently active VUs (~rate x 0.14s latency):
+        # nonce rotation is single-flight per key, so sharing a key across
+        # concurrent VUs collapses retries on stale nonces. 600 keys serve the
+        # 500-RPS soak with headroom.
+        shell: bash
+        run: |
+          NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/scripts/mint-dpop-pool.mjs \
+            --count 600 --out tests/load/dpop-pool-gate.json \
+            --keycloak-url https://localhost:8443 \
+            --realm sentinel --client sentinel-sre \
+            --client-secret sre-client-secret
+
+      - name: Setup Go (xk6 builder)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: tests/load/xk6-dpop/go.mod
+
+      - name: Build xk6 runner (Go-native DPoP signer)
+        # Stock k6 signs ~2-3k proofs/sec in JS webcrypto and saturates long
+        # before the target rate (VU explosion, dial timeouts). The Go signer
+        # sustains it with headroom. Pinned to the Dockerfile.xk6 versions.
+        shell: bash
+        run: |
+          go install go.k6.io/xk6/cmd/xk6@v1.4.9
+          mkdir -p /tmp/k6-dpop
+          "$(go env GOPATH)/bin/xk6" build \
+            --with github.com/sentinel/xk6-dpop=./tests/load/xk6-dpop \
+            --output /tmp/k6-dpop/k6
+          /tmp/k6-dpop/k6 version
+
+      - name: Run ${{ matrix.mode }} scenario
+        shell: bash
+        run: |
+          /tmp/k6-dpop/k6 run \
+            --quiet \
+            --summary-export tests/load/sre-summary-${{ matrix.mode }}.json \
+            -e TARGET_URL=http://localhost:5260 \
+            -e TEST_MODE=${{ matrix.test-mode }} \
+            -e SOAK_RPS=${{ matrix.rate }} \
+            -e K6_POOL_FILE=tests/load/dpop-pool-gate.json \
+            -e SOAK_DURATION=${{ matrix.duration }} \
+            -e K6_NONCE=1 \
+            -e K6_INSECURE=1 \
+            tests/load/sentinel-sre-suite-xk6.js
+
+      - name: Validate SRE invariants (memory / sockets / latency / DPoP)
+        shell: bash
+        run: |
+          chmod +x tests/scripts/validate-sre-soak.sh
+          tests/scripts/validate-sre-soak.sh \
+            tests/load/sre-summary-${{ matrix.mode }}.json
+
+      - name: Tear down SRE stack
+        if: always()
+        shell: bash
+        run: docker compose -f docker-compose.yml -f infra/sre/docker-compose.sre.yml down -v --remove-orphans || true
+
+      - name: Upload SRE summary artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sre-summary-${{ matrix.mode }}
+          path: tests/load/sre-summary-${{ matrix.mode }}.json

@@ -1,0 +1,161 @@
+# Copyright (c) 2026 Sentinel contributors. Licensed under the Apache License, Version 2.0.
+#
+# Distributed Chaos Resilience Gate — 2026 Enterprise Best Practice.
+#
+# Runs the Sentinel FAPI 2.0 stack in a temporary KinD cluster with
+# Chaos Mesh (CNCF, eBPF) and proves the fail-closed invariants under
+# catastrophic infrastructure failure. Gate philosophy: **Security > Availability**.
+#   Scenario 1 (redis-kill):     Redis master killed at 5,000 RPS.
+#                                Expect 0 x 200, HTTP 503/401 mandatory.
+#   Scenario 2 (pg-partition):   PostgreSQL 100% network loss. Hybrid cache is
+#                                fail-closed: 0 x 200, expose 401/503 only.
+#   Scenario 3 (dns-latency):    Keycloak DNS +5s. JWKS refresh must fail
+#                                closed (401); 0 x 500; no TaskCanceled crash.
+#   Scenario 4 (cascade):        Redis kill AND PG partition simultaneously.
+#                                Total state-store collapse: 401/503 only.
+#
+# Stack provisioning is handled by tests/scripts/chaos-provision.sh (also used
+# by the Makefile chaos-* targets):
+#   - TLS + runtime secrets from infra/certs and the deployment manifests
+#   - sentinel realm import (ConfigMap sentinel-realm-config) - Keycloak 26.6.4
+#     TLS-only, matching docker-compose.yml
+#   - sentinel-api deployment with the locally built image (external migrations
+#     image not provisionable from this repo: schema applied via dotnet-ef)
+#   - DPoP-bound token pool: sentinel-gate client (PS256 + audience mapper) +
+#     gate-user provisioned via the Keycloak admin API, tokens minted with
+#     live RFC 9449 proofs so they carry cnf.jkt - Sentinel rejects unbound
+#     tokens (missing_cnf_jkt), so a plain bearer gate token cannot exercise
+#     the fail-closed paths.
+#
+# Gate exits nonzero if validate-fail-closed.sh finds any fail-open evidence.
+name: Distributed Chaos Resilience Gate
+
+on:
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chaos-gate:
+    name: Chaos Gate (${{ matrix.scenario }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scenario: redis-kill
+            chaos-manifest: tests/chaos/redis-pod-kill.yaml
+            k6-rate: "5000"
+            k6-duration: "90s"
+          - scenario: pg-partition
+            chaos-manifest: tests/chaos/postgres-network-partition.yaml
+            k6-rate: "5000"
+            k6-duration: "90s"
+          - scenario: dns-latency
+            chaos-manifest: tests/chaos/dns-latency-keycloak.yaml
+            k6-rate: "3000"
+            k6-duration: "120s"
+          - scenario: cascade
+            chaos-manifest: tests/chaos/cascade-failure.yaml
+            k6-rate: "5000"
+            k6-duration: "90s"
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: 'Directory.Packages.props'
+
+      - name: Install dotnet-ef tool
+        run: |
+          dotnet tool restore
+          dotnet ef --version
+
+      - name: Setup Kubernetes (KinD)
+        uses: helm/kind-action@v1.14.0
+        with:
+          version: v0.24.0
+          cluster_name: sentinel-chaos
+
+      - name: Build Sentinel API image
+        run: |
+          docker build -t sentinel-api:chaos -f samples/Sentinel.Sample.MinimalApi/Dockerfile .
+          kind load docker-image sentinel-api:chaos --name sentinel-chaos
+
+      - name: Deploy Sentinel stack (Redis, PG, Keycloak 26.6.4 TLS, API, schema)
+        shell: bash
+        run: |
+          MODE=stack SENTINEL_API_IMAGE=sentinel-api:chaos \
+            tests/scripts/chaos-provision.sh
+
+      - name: Install Chaos Mesh (eBPF)
+        run: |
+          helm repo add chaos-mesh https://charts.chaos-mesh.org
+          helm repo update
+          helm install chaos-mesh chaos-mesh/chaos-mesh \
+            --namespace=chaos-mesh --create-namespace \
+            --set bpfki.create=true \
+            --set dashboard.securityMode=false
+          kubectl -n chaos-mesh rollout status deployment/chaos-controller-manager --timeout=180s
+          kubectl -n chaos-mesh rollout status daemonset/chaos-daemon --timeout=180s
+
+      - name: Mint DPoP-bound gate token pool (FAPI 2.0, cnf.jkt)
+        shell: bash
+        run: |
+          MODE=mint KEYCLOAK_GATE_PASSWORD=gate-pass \
+            tests/scripts/chaos-provision.sh
+
+      - name: Install k6 CLI
+        shell: bash
+        run: |
+          wget -q https://github.com/grafana/k6/releases/download/v0.52.0/k6-v0.52.0-linux-amd64.tar.gz -O /tmp/k6.tar.gz
+          tar -xzf /tmp/k6.tar.gz -C /tmp
+          chmod +x /tmp/k6-v0.52.0-linux-amd64/k6
+          /tmp/k6-v0.52.0-linux-amd64/k6 version
+
+      - name: Inject Chaos — ${{ matrix.scenario }}
+        run: kubectl apply -f ${{ matrix.chaos-manifest }}
+
+      - name: Run k6 Load Test under Chaos
+        shell: bash
+        run: |
+          /tmp/k6-v0.52.0-linux-amd64/k6 run \
+            --quiet \
+            --summary-export tests/load/chaos-summary-${{ matrix.scenario }}.json \
+            -e K6_LOAD_URL=https://sentinel-api.sentinel-prod.svc.cluster.local \
+            -e K6_RATE=${{ matrix.k6-rate }} \
+            -e K6_DURATION=${{ matrix.k6-duration }} \
+            -e K6_SCENARIO=${{ matrix.scenario }} \
+            -e K6_POOL_FILE=tests/load/chaos-dpop-pool.json \
+            tests/load/chaos-load-test.js
+
+      - name: Remove Chaos — ${{ matrix.scenario }}
+        if: always()
+        run: kubectl delete -f ${{ matrix.chaos-manifest }} --ignore-not-found=true
+
+      - name: Validate Fail-Closed Invariants
+        shell: bash
+        run: |
+          chmod +x tests/scripts/validate-fail-closed.sh
+          CHAOS_SCENARIO=${{ matrix.scenario }} \
+          NAMESPACE=sentinel-prod \
+            tests/scripts/validate-fail-closed.sh \
+            tests/load/chaos-summary-${{ matrix.scenario }}.json
+
+      - name: Upload chaos summary artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaos-summary-${{ matrix.scenario }}
+          path: tests/load/chaos-summary-${{ matrix.scenario }}.json
