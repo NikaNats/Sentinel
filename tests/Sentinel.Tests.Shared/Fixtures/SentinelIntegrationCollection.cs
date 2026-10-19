@@ -1,5 +1,3 @@
-using Xunit;
-
 namespace Sentinel.Tests.Shared.Fixtures;
 
 [CollectionDefinition("Sentinel Integration")]

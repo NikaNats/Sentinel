@@ -1,39 +1,80 @@
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Moq;
-using Sentinel.DPoP;
-using Sentinel.RAR;
-using Sentinel.Security.Abstractions.Replay;
+using Sentinel.Application.Auth;
+using Sentinel.Application.Auth.Interfaces;
+using Sentinel.Application.Common.Abstractions;
+using Sentinel.Controllers;
+using Sentinel.Domain.Auth;
+using Sentinel.Presentation.Controllers;
 
 namespace Sentinel.Tests.Security;
 
 public sealed class HandlerRobustnessEdgeCaseTests
 {
     [Fact]
-    public void RarExtractor_WhenOptionsAreNull_ThrowsArgumentNullException()
+    public async Task RegisterUserHandler_WhenRequestIsNull_ThrowsArgumentFailure()
     {
-        var act = () => new RarExtractor(null!, NullLogger<RarExtractor>.Instance);
+        var sut = new RegisterUserHandler(
+            Mock.Of<ICaptchaService>(),
+            Mock.Of<IKeycloakUserService>(),
+            Mock.Of<IEmailService>(),
+            Mock.Of<IEmailVerificationTokenStore>(),
+            Mock.Of<IPasswordStrengthValidator>());
 
-        act.Should().Throw<ArgumentNullException>();
+        Func<Task> act = async () => await sut.HandleAsync(null!, "ip", CancellationToken.None);
+
+        await act.Should().ThrowAsync<NullReferenceException>();
     }
 
     [Fact]
-    public void FinancialAuthorizationMatcher_WhenLoggerIsNull_ThrowsArgumentNullException()
+    public async Task ForgotPasswordHandler_WhenRequestIsNull_ThrowsArgumentFailure()
     {
-        var options = Options.Create(new RarValidationOptions());
-        var act = () => new FinancialAuthorizationMatcher(options, null!);
+        var sut = new ForgotPasswordHandler(
+            Mock.Of<IKeycloakUserService>(),
+            Mock.Of<IResetTokenProvider>(),
+            Mock.Of<IEmailService>(),
+            Mock.Of<ICaptchaService>(),
+            NullLogger<ForgotPasswordHandler>.Instance);
 
-        act.Should().Throw<ArgumentNullException>();
+        var act = async () => await sut.HandleAsync(null!, CancellationToken.None);
+
+        await act.Should().ThrowAsync<NullReferenceException>();
     }
 
     [Fact]
-    public void DpopProofValidator_WhenOptionsAreNull_ThrowsArgumentNullException()
+    public async Task ResetPasswordHandler_WhenRequestIsNull_ThrowsArgumentFailure()
     {
-        var replayCache = Mock.Of<IJtiReplayCache>();
+        var sut = new ResetPasswordHandler(
+            Mock.Of<IResetTokenProvider>(),
+            Mock.Of<IKeycloakUserService>(),
+            Mock.Of<IKeycloakProfileService>(),
+            Mock.Of<IJtiReplayCache>(),
+            Mock.Of<IAuthRevocationService>());
 
-        var act = () => new DpopProofValidator(replayCache, null!);
+        Func<Task> act = async () => await sut.HandleAsync(null!, CancellationToken.None);
 
-        act.Should().Throw<ArgumentNullException>();
+        await act.Should().ThrowAsync<NullReferenceException>();
+    }
+
+    [Fact]
+    public async Task TokenExchangeController_WhenMalformedProviderOrToken_ReturnsBadRequest()
+    {
+        var controller = new TokenExchangeController(Mock.Of<ITokenExchangeService>())
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext()
+            }
+        };
+        controller.Request.Headers["DPoP"] = "proof";
+
+        var response = await controller.ExchangeExternalToken(
+            new TokenExchangeController.TokenExchangeRequest(" ", " ", " "),
+            CancellationToken.None);
+
+        response.Should().BeOfType<BadRequestObjectResult>();
     }
 }

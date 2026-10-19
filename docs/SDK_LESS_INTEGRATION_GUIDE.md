@@ -1,174 +1,131 @@
-# SDK-less HTTP Integration Guide
+# SDK-less Integration Guide
 
-> **Document ID**: INT-0001
-> **Last Updated**: 2026-06-16
-> **Audience**: Client developers integrating plain HTTP clients (JS, Mobile, Go, Python, C#)
-> **Target Baseline**: FAPI 2.0-oriented integration (PAR + PKCE + DPoP); external conformance is not established by this guide.
+**Last Updated:** 2026-03-21
 
-This guide provides instructions and raw HTTP wire-format examples to integrate with the Sentinel-protected API gateway without requiring any proprietary SDK.
+This guide shows how to call Sentinel with plain HTTP clients and standard JWT/JOSE tooling.
 
+## Supported Authentication Modes
 
-## 1. Integration Model
+Sentinel currently supports two request shapes at the API edge:
 
-Sentinel endpoints are mounted dynamically by the hosting application — the host controls the routing prefix, so the active paths must be read from each deployment's configuration. Two known surfaces:
+1. Standard JWT access token plus DPoP proof
+2. SD-JWT presentation routed through the composite authentication scheme
 
-- **Canonical contract paths** (`docs/OPENAPI_3_1.yaml`), verified in CI by Gate 5 against the AdversarialTestHost's generated schema:
-  - **Security & Identity Endpoints:** `/api/system/security/auth/*`
-  - **SSF Events:** `/api/system/security/ssf/events`
-- **The reference sample** (`samples/Sentinel.Sample.MinimalApi`) intentionally mounts the same framework endpoints under a different prefix via `app.MapSentinelSecurity()` (default `v1`, e.g. `/v1/auth/*`, `/v1/ssf/*`); its documents endpoints live under `/v1/documents` and finance under `/api/v1/finance` (local dev ports: `https://localhost:50341` / compose: `http://localhost:5260`).
+## DPoP Basics
 
-*Always verify the active routing prefix and ports from the host's configuration before starting development.*
+For protected endpoints, clients send:
 
-## 2. Authentication Protocol
-
-### 2.1 Bearer + DPoP (Demonstrating Proof-of-Possession)
-To access protected routes, clients must present two headers in their HTTP request:
 ```http
-Authorization: DPoP <access_token>
-DPoP: <dpop_proof_jwt>
+Authorization: Bearer <access_token>
+DPoP: <proof_jwt>
 ```
 
-### 2.2 DPoP Proof Structure (RFC 9449)
-A DPoP proof is a high-entropy, short-lived JWT signed by the client's private key. The public key **must** be embedded in the JOSE header.
+The DPoP proof must bind:
 
-#### 1. Jose Header:
-```json
-{
-  "alg": "ES256",
-  "typ": "dpop+jwt",
-  "jwk": {
-    "kty": "EC",
-    "crv": "P-256",
-    "x": "WKn-ZIGevcwGIyyrzFoZNBdaq9_TsqzGl96oc0CWuis",
-    "y": "y77t-RvAHRKTsSGdIYUfweuOvwrvDD-Q3Hv5J0fSKbE"
-  }
-}
-```
+- `htm` to the HTTP method
+- `htu` to the request URI
+- `jti` to a unique proof identifier
+- `nonce` to the latest server-issued `DPoP-Nonce`
 
-#### 2. JWT Payload:
-```json
-{
-  "jti": "550e8400-e29b-41d4-a716-446655440000",
-  "htm": "GET",
-  "htu": "http://localhost:50342/v1/profile",
-  "iat": 1774880000,
-  "nonce": "server-issued-nonce-value"
-}
-```
-*Note: `htm` (HTTP Method) must be exact uppercase. `htu` (HTTP URI) must be absolute and normalized (no query parameters or fragments).*
+## First Request And Nonce Challenge
 
-### 2.3 SD-JWT Presentation (RFC 9901)
-If presenting a Selective Disclosure JWT (SD-JWT), the `Authorization` header must carry the presentation format:
-```http
-Authorization: Bearer <issuer_jwt>~<disclosure_1>~<disclosure_2>~...~<key_binding_jwt>
-```
+If the client has no usable nonce yet, Sentinel challenges with:
 
-### 2.4 Rich Authorization Requests (RAR - RFC 9396)
-For high-value, domain-specific operations (such as financial wire transfers), clients must obtain an access token containing cryptographically bound `authorization_details` constraints.
-
-Example `authorization_details` claim inside the access token:
-```json
-{
-  "authorization_details": [
-    {
-      "type": "urn:sentinel:finance:transfer",
-      "transaction_id": "txn-100",
-      "amount": 50000.00,
-      "currency": "USD"
-    }
-  ]
-}
-```
-
-
-## 3. Nonce Challenge-Response Flow
-
-Sentinel enforces rotating single-use nonces. If the client sends a request without a Nonce, or with a stale Nonce, the server rejects it with a **401 Unauthorized** challenge.
-
-### 1. Server Challenge Response:
 ```http
 HTTP/1.1 401 Unauthorized
-WWW-Authenticate: DPoP error="use_dpop_nonce", algs="PS256 ES256"
-DPoP-Nonce: sO7u_STxxEOFgon2yB5QoGcStOmjUyNyvUDocw5BqFs
+WWW-Authenticate: DPoP error="use_dpop_nonce"
+DPoP-Nonce: <server_nonce>
+Content-Type: application/problem+json
 ```
 
-### 2. Client Correction Protocol:
-Upon receiving this 401 challenge, the client must:
-1.  Extract the `DPoP-Nonce` header value.
-2.  Mint a fresh DPoP proof containing this `nonce` value in the payload.
-3.  Resend the exact same HTTP request with the new DPoP proof.
-4.  Cache this `DPoP-Nonce` locally for subsequent requests. **All successful API responses also return a new `DPoP-Nonce` header — the client must dynamically update its cache with every 2xx response.**
+Best practice:
 
+1. Capture the `DPoP-Nonce` header.
+2. Mint a fresh proof containing that nonce.
+3. Retry the same request once.
 
-## 4. Raw HTTP Wire Examples
+## Standard Protected Request
 
-### 4.1 Token Refresh (Anonymous Endpoint)
+Example:
+
 ```http
-POST /api/system/security/auth/refresh HTTP/1.1
-Host: localhost:5260
-Content-Type: application/json
-DPoP: eyJhbGciOiJFUzI1NiIsInR5cCI6ImRwb3Arand0IiwiandrIjp7...
+GET /v1/profile HTTP/1.1
+Host: api.sentinel.local
+Authorization: Bearer <access_token>
+DPoP: <proof_jwt>
+```
 
+## SD-JWT Presentation
+
+When using SD-JWT, the `Authorization` header carries the presentation string. The composite auth scheme routes requests to the SD-JWT handler when the token contains `~` separators.
+
+Example:
+
+```http
+Authorization: Bearer <issuer-signed-sd-jwt>~<disclosure>~<kb-jwt>
+```
+
+Integration expectations:
+
+- hidden claims must remain undisclosed unless explicitly presented
+- invalid disclosures are ignored if their digest is not listed in `_sd`
+- stale or tampered key-binding JWTs are rejected
+
+## Finance Transfer With Payload Bounds
+
+`POST /v1/finance/transfer` uses payload-bound authorization checks in addition to baseline authentication.
+
+Send:
+
+```http
+POST /v1/finance/transfer HTTP/1.1
+Host: api.sentinel.local
+Authorization: Bearer <access_token>
+DPoP: <proof_jwt>
+Idempotency-Key: <uuid>
+Content-Type: application/json
+```
+
+```json
 {
-  "refreshToken": "opaque-refresh-token-value"
+  "transactionId": "txn-1001",
+  "amount": 50.00,
+  "currency": "GEL",
+  "destinationAccount": "acct-42"
 }
 ```
 
-### 4.2 Create Document (Idempotent Write)
-```http
-POST /api/v1/documents HTTP/1.1
-Host: localhost:5260
-Authorization: DPoP eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtp...
-DPoP: eyJhbGciOiJFUzI1NiIsInR5cCI6ImRwb3Arand0IiwiandrIjp7...
-Idempotency-Key: c8a7bc3d-9f36-4f3a-934d-ec56fe566807
-Content-Type: application/json
+The request succeeds only if the signed authorization details match the request payload bounds.
 
-{
-  "title": "Quarterly Report",
-  "content": "Sensitive financial data..."
-}
-```
+## SSF Receiver
 
-### 4.3 High-Value Financial Wire Transfer (RAR and Step-Up Flow)
-```http
-POST /api/v1/finance/transfer HTTP/1.1
-Host: localhost:5260
-Authorization: DPoP eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtp...
-DPoP: eyJhbGciOiJFUzI1NiIsInR5cCI6ImRwb3Arand0IiwiandrIjp7...
-Idempotency-Key: 550e8400-e29b-41d4-a716-446655440001
-Content-Type: application/json
+`POST /v1/ssf/events` is not a public user endpoint. It is intended for a trusted transmitter such as Keycloak.
 
-{
-  "transactionId": "txn-100",
-  "amount": 50000.00,
-  "currency": "USD",
-  "destinationAccount": "acc-9988"
-}
-```
-*Note: This request requires an active session with hardware multi-factor authentication (ACR level `acr3`). If called with `acr2`, the API Gateway will immediately reject with an HTTP 401 step-up challenge.*
+Protection layers:
 
+- signed SET validation
+- issuer validation
+- timing-safe auth token comparison when `Ssf:AuthToken` is configured
 
-## 5. Error Semantics & Defensive Latency
+## Common Error Semantics
 
-| Status | Meaning | Client Action Required |
-|---|---|---|
-| **400 Bad Request** | Malformed request or missing header | Correct request schema; do not retry. |
-| **401 Unauthorized** | Missing token / invalid signature / Nonce challenge | Perform the Nonce correction protocol or refresh credentials. |
-| **403 Forbidden** | Insufficient scope, failed mTLS binding, or RAR bounds exceeded | Do not retry. Contact IAM administrator. |
-| **409 Conflict** | Idempotency lock active (request in-progress) | Wait and retry with backoff using the same `Idempotency-Key`. |
-| **500 Internal Error** | Internal crash or shielded exception | Treat as an unhandled error; log the `traceId` for SRE triage. |
-| **503 Service Unavailable** | Fail-Closed state boundary (e.g., Redis offline) | Implement exponential backoff retry. |
+| Scenario | Status | Notes |
+|---|---:|---|
+| Missing or stale DPoP nonce | `401` | `WWW-Authenticate: DPoP error="use_dpop_nonce"` |
+| Invalid bearer token | `401` | standard auth failure |
+| Insufficient assurance or authorization bounds | `403` | policy or transaction-bound rejection |
+| Idempotency conflict | `409` | duplicate in-flight operation |
+| Replay cache or other fail-closed dependency outage | `503` | retry after server recovery |
 
-### ⚠️ Integration Best Practice: Client Timeout Configuration
-To protect against timing side-channel attacks, Sentinel enforces **Constant-Time Failure Padding with Jitter (0-15ms)** on all failed paths.
-- Because failed requests are artificially delayed up to `100ms+`, client HTTP clients **must not** configure aggressive timeouts.
-- **SOTA Recommendation:** Set the client connection and read timeout to **at least 300ms** to prevent false client-side timeouts during timing protection padding.
+## Client Best Practices
 
+1. Generate a fresh DPoP proof for every request.
+2. Cache only the latest nonce, not old proofs.
+3. Do not log access tokens, DPoP proofs, SD-JWT disclosures, or SSF shared secrets.
+4. Treat `401 use_dpop_nonce` as a recoverable challenge, not a terminal failure.
+5. Treat `403` on finance transfer as a bounds or policy failure, not a nonce problem.
 
-## 6. Minimal Client Checklist
+## References
 
-- [ ] Cryptographically secure random number generator active for `jti` and `nonce` creation.
-- [ ] Clock synchronized (NTP active — clock drift > 60s rejects DPoP proofs).
-- [ ] Base64Url encoder does not append padding characters (`=`).
-- [ ] Local cache for the rotating `DPoP-Nonce` updated with **every** successful response.
-- [ ] Headers preserved through intermediate proxies (specifically `DPoP`, `DPoP-Nonce`, `WWW-Authenticate`).
+- [OPENAPI_3_1.yaml](OPENAPI_3_1.yaml)
+- [ARCHITECTURE.md](ARCHITECTURE.md)

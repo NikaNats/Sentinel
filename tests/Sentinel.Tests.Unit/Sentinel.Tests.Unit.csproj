@@ -1,13 +1,11 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <NoWarn>$(NoWarn);xUnit1051;CA2000;CA1849;CA1508;xUnit1012;CS0436</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,7 +15,6 @@
     </PackageReference>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="Moq" />
     <PackageReference Include="xunit.runner.visualstudio">
@@ -25,11 +22,6 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="xunit.v3" />
-
-    <PackageReference Include="Microsoft.IdentityModel.Tokens" />
-
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.Certificate" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
   </ItemGroup>
 
   <ItemGroup>
@@ -37,19 +29,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\samples\Sentinel.Sample.MinimalApi\Sentinel.Sample.MinimalApi.csproj" />
     <ProjectReference Include="..\..\src\Sentinel.Application\Sentinel.Application.csproj" />
     <ProjectReference Include="..\..\src\Sentinel.Infrastructure\Sentinel.Infrastructure.csproj" />
-    <ProjectReference Include="..\..\src\Sentinel.DPoP\Sentinel.DPoP.csproj" />
-    <ProjectReference Include="..\..\src\Sentinel.SdJwt\Sentinel.SdJwt.csproj" />
-    <ProjectReference Include="..\..\src\Sentinel.Security.Abstractions\Sentinel.Security.Abstractions.csproj" />
-    <ProjectReference Include="..\..\src\Sentinel.Rar\Sentinel.Rar.csproj" />
-    <ProjectReference Include="..\..\src\Sentinel.Redis\Sentinel.Redis.csproj" />
-    <ProjectReference Include="..\..\src\Sentinel.EntityFrameworkCore\Sentinel.EntityFrameworkCore.csproj" />
-    <ProjectReference Include="..\..\src\Sentinel.EntityFrameworkCore\Sentinel.EntityFrameworkCore.csproj" />
-    <ProjectReference Include="..\..\src\Sentinel.Session\Sentinel.Session.csproj" />
-    <ProjectReference Include="..\..\src\Sentinel.SSF\Sentinel.SSF.csproj" />
-    <ProjectReference Include="..\..\src\Sentinel.Keycloak\Sentinel.Keycloak.csproj" />
+    <ProjectReference Include="..\..\src\Sentinel.Presentation\Sentinel.Presentation.csproj" />
   </ItemGroup>
 
 </Project>

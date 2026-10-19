@@ -1,179 +1,77 @@
 using System.Security.Claims;
-using Microsoft.Extensions.Configuration;
-using Sentinel.Security.Abstractions.Exceptions;
-using Sentinel.Security.Abstractions.Replay;
-using Sentinel.Security.Abstractions.Security;
-using Sentinel.Security.Abstractions.Session;
-using Sentinel.Security.Diagnostics;
+using Sentinel.Application.Common.Abstractions;
+using Sentinel.Infrastructure.Telemetry;
 
 namespace Sentinel.Infrastructure.Auth;
 
-/// <summary>
-///     High-assurance token validation and session status verification service.
-///     Performs dual-tier cryptographic verification (subject + session level) to prevent authorization bypass.
-///     Optimized for C# 12+ and Native AOT runtime performance.
-/// </summary>
-public sealed class TokenValidationService
+public sealed class TokenValidationService(
+    IJtiReplayCache replayCache,
+    ISessionBlacklistCache sessionBlacklist,
+    ISecurityEventEmitter eventEmitter)
 {
-    private readonly ILogger<TokenValidationService> _logger;
-    private readonly ISessionBlacklistCache _sessionBlacklist;
-    private readonly TimeProvider _timeProvider;
-    private readonly IJtiReplayCache? _replayCache;
-    private readonly ISecurityEventEmitter? _securityEventEmitter;
-    private readonly bool _jtiReplayEnforcementEnabled;
-
-    /// <summary>
-    ///     Primary constructor with explicit dependencies injection.
-    ///     The replay cache, security event emitter and feature flag are optional so that hosts that have not
-    ///     opted into access-token jti single-use enforcement (FeatureFlags:Auth:JtiReplayEnforcement) keep the
-    ///     previous session-blacklist-only behaviour.
-    /// </summary>
-    public TokenValidationService(
-        ISessionBlacklistCache sessionBlacklist,
-        ILogger<TokenValidationService> logger,
-        TimeProvider? timeProvider = null,
-        IJtiReplayCache? replayCache = null,
-        ISecurityEventEmitter? securityEventEmitter = null,
-        IConfiguration? configuration = null)
-    {
-        _sessionBlacklist = sessionBlacklist ?? throw new ArgumentNullException(nameof(sessionBlacklist));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _timeProvider = timeProvider ?? TimeProvider.System;
-        _replayCache = replayCache;
-        _securityEventEmitter = securityEventEmitter;
-        _jtiReplayEnforcementEnabled = configuration?.GetValue<bool>("FeatureFlags:Auth:JtiReplayEnforcement") ?? false;
-    }
-
-    /// <summary>
-    ///     Performs atomic, parallel verification of token expiration and session blacklist status.
-    /// </summary>
-    /// <returns>A ValueTask containing the outcome of the token validation.</returns>
-    public async ValueTask<TokenValidationOutcome> ValidateAsync(
-        ClaimsPrincipal principal,
-        HttpContext context,
+    public async Task<TokenValidationOutcome> ValidateAsync(ClaimsPrincipal principal, HttpContext context,
         CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(principal);
-
         try
         {
-            var expClaim = principal.FindFirst("exp");
-            if (expClaim is null || string.IsNullOrWhiteSpace(expClaim.Value))
+            var jti = principal.FindFirst("jti")?.Value;
+            var exp = principal.FindFirst("exp")?.Value;
+
+            if (string.IsNullOrWhiteSpace(jti) || string.IsNullOrWhiteSpace(exp))
             {
-                _logSecurityWarning(_logger, "Missing required exp claim.", null);
-                return TokenValidationOutcome.Fail("Missing required exp claim.");
+                return TokenValidationOutcome.Fail("Missing required token claims (jti or exp).");
             }
 
-            if (!long.TryParse(expClaim.Value, out var expUnix))
+            if (!long.TryParse(exp, out var expUnix))
             {
-                _logSecurityWarning(_logger, "Invalid exp claim format.", null);
                 return TokenValidationOutcome.Fail("Invalid exp claim.");
             }
 
             var expTime = DateTimeOffset.FromUnixTimeSeconds(expUnix);
-            if (expTime <= _timeProvider.GetUtcNow())
+            var remainingTtl = expTime - DateTimeOffset.UtcNow;
+            if (remainingTtl <= TimeSpan.Zero)
             {
-                _logSecurityWarning(_logger, "Submitted token has expired.", null);
                 return TokenValidationOutcome.Fail("Token is already expired.");
             }
 
-            var sub = principal.FindFirst("sub")?.Value;
+            var stored = await replayCache.TryStoreIfNotExistsAsync(jti, remainingTtl, ct);
+            if (!stored)
+            {
+                eventEmitter.EmitTokenReplay(jti, principal.FindFirst("sub")?.Value, "sentinel-api-client",
+                    SecurityContextHasher.HashIp(context));
+                return TokenValidationOutcome.Fail("Token replay detected.");
+            }
+
             var sid = principal.FindFirst("sid")?.Value;
-
-            var subjectCheckTask = Task.FromResult(false);
-            var sessionCheckTask = Task.FromResult(false);
-
-            if (!string.IsNullOrWhiteSpace(sub))
-            {
-                subjectCheckTask = _sessionBlacklist.IsBlacklistedAsync(sub, ct);
-            }
-
-            if (!string.IsNullOrWhiteSpace(sid))
-            {
-                sessionCheckTask = _sessionBlacklist.IsBlacklistedAsync(sid, ct);
-            }
-
-            await Task.WhenAll(subjectCheckTask, sessionCheckTask).ConfigureAwait(false);
-
-            if (await subjectCheckTask)
-            {
-                _logSecurityAlert(_logger, "Subject (user) globally revoked or locked.", null);
-                return TokenValidationOutcome.Fail("User account has been globally revoked or locked.");
-            }
-
-            if (_jtiReplayEnforcementEnabled && _replayCache is not null)
-            {
-                var jti = principal.FindFirst("jti")?.Value;
-                if (string.IsNullOrWhiteSpace(jti))
-                {
-                    _logSecurityWarning(_logger, "Missing jti claim.", null);
-                    return TokenValidationOutcome.Fail("Token is missing a jti claim.");
-                }
-
-                bool replayDetected;
-                try
-                {
-                    // Fail-closed: consumes the jti atomically; false means the jti was already used (replay).
-                    replayDetected = !await _replayCache.TryMarkUsedAsync(jti, expTime, ct).ConfigureAwait(false);
-                }
-                catch (ReplayCacheUnavailableException ex)
-                {
-                    _logCriticalFailure(_logger, "Fail-closed triggered due to replay cache unavailability.", ex);
-                    return TokenValidationOutcome.Fail(ex);
-                }
-
-                if (replayDetected)
-                {
-                    var clientId = principal.FindFirst("azp")?.Value ?? principal.FindFirst("client_id")?.Value;
-                    _securityEventEmitter?.EmitTokenReplay(
-                        jti,
-                        principal.FindFirst("sub")?.Value,
-                        clientId,
-                        SecurityContextHasher.HashIp(context));
-                    _logSecurityAlert(_logger, "Token replay detected (jti already consumed).", null);
-                    return TokenValidationOutcome.Fail("Token replay detected.");
-                }
-            }
-
-            if (!await sessionCheckTask)
+            if (string.IsNullOrWhiteSpace(sid))
             {
                 return TokenValidationOutcome.Success;
             }
 
-            _logSecurityAlert(_logger, "Session identifier is blacklisted.", null);
-            return TokenValidationOutcome.Fail("Session has been terminated.");
+            var isBlacklisted = await sessionBlacklist.IsSessionBlacklistedAsync(sid, ct);
+            if (!isBlacklisted)
+            {
+                return TokenValidationOutcome.Success;
+            }
 
+            eventEmitter.EmitAuthFailure("revoked_session_usage_attempt", principal.FindFirst("sub")?.Value,
+                SecurityContextHasher.HashIp(context));
+            return TokenValidationOutcome.Fail("Session has been terminated.");
         }
-        catch (SessionBlacklistUnavailableException ex)
+        catch (ReplayCacheUnavailableException ex)
         {
-            _logCriticalFailure(_logger, "Fail-closed triggered due to session store unavailability.", ex);
+            eventEmitter.EmitAuthFailure("replay_cache_unavailable", principal.FindFirst("sub")?.Value,
+                SecurityContextHasher.HashIp(context));
             return TokenValidationOutcome.Fail(ex);
         }
     }
-
-    #region High-Performance Logging (Zero-Allocation Logging Messages)
-
-    private static readonly Action<ILogger, string, Exception?> _logSecurityWarning =
-        LoggerMessage.Define<string>(LogLevel.Warning, new EventId(3001, "TokenValidationWarning"),
-            "Security boundary warning: {Reason}");
-
-    private static readonly Action<ILogger, string, Exception?> _logSecurityAlert =
-        LoggerMessage.Define<string>(LogLevel.Critical, new EventId(3002, "TokenRevocationAlert"),
-            "SECURITY ALERT: {Reason}");
-
-    private static readonly Action<ILogger, string, Exception?> _logCriticalFailure =
-        LoggerMessage.Define<string>(LogLevel.Error, new EventId(3003, "TokenValidationCriticalFailure"),
-            "Critical operational failure: {Reason}");
-
-    #endregion
 }
 
-/// <summary>
-///     Represents the outcome of a token validation operation.
-/// </summary>
 public sealed record TokenValidationOutcome(bool IsSuccess, string? FailureReason, Exception? FailureException)
 {
     public static TokenValidationOutcome Success { get; } = new(true, null, null);
+
     public static TokenValidationOutcome Fail(string failureReason) => new(false, failureReason, null);
+
     public static TokenValidationOutcome Fail(Exception failureException) => new(false, null, failureException);
 }

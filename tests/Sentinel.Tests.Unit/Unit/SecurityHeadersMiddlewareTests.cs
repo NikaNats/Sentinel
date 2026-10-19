@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Moq;
-using Sentinel.AspNetCore.Middleware;
+using Sentinel.Middleware;
 
-namespace Sentinel.Tests.Unit.Unit;
+namespace Sentinel.Tests.Unit;
 
 public sealed class SecurityHeadersMiddlewareTests
 {

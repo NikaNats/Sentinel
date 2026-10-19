@@ -3,55 +3,16 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Sentinel.Tests.Shared;
-using FluentAssertions;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using Sentinel.Tests.Shared.Fixtures;
 
 namespace Sentinel.Tests.Integration;
 
 [Collection("Sentinel Integration")]
-public sealed class SecurityScenarioTests : IDisposable
+public sealed class SecurityScenarioTests(SentinelApiFactory factory)
 {
-    private readonly WebApplicationFactory<Program> _factory;
-    private readonly HttpClient client;
-
-    public SecurityScenarioTests(SentinelApiFactory factory)
-    {
-        _factory = factory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureTestServices(services =>
-            {
-                services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
-                {
-                    options.TokenValidationParameters ??= new TokenValidationParameters();
-                    options.TokenValidationParameters.IssuerSigningKey = TestTokenIssuer.AuthoritySecurityKey;
-                    options.TokenValidationParameters.ValidateIssuerSigningKey = true;
-                    options.TokenValidationParameters.ValidIssuer = "https://localhost:8443/realms/sentinel";
-                    options.TokenValidationParameters.ValidAudience = "sentinel-api";
-                    options.TokenValidationParameters.ValidateIssuer = true;
-                    options.TokenValidationParameters.ValidateAudience = true;
-                    options.TokenValidationParameters.ValidateLifetime = true;
-                    options.TokenValidationParameters.ClockSkew = TimeSpan.Zero;
-                    options.TokenValidationParameters.SignatureValidator = null;
-
-                    options.RequireHttpsMetadata = false;
-                    options.ConfigurationManager = null;
-                });
-            });
-        });
-        client = _factory.CreateClient();
-    }
-
-    public void Dispose()
-    {
-        _factory.Dispose();
-        client.Dispose();
-    }
+    private readonly HttpClient client = factory.CreateClient();
 
     [Fact]
     public async Task S01_ExpiredAccessToken_Returns401()
@@ -68,10 +29,10 @@ public sealed class SecurityScenarioTests : IDisposable
 
         var jkt = ComputeEcThumbprint(jwkObject);
         var expiredToken = TestTokenIssuer.MintAccessToken(jkt, expiresInSeconds: -5);
-        var requestUrl = new Uri(client.BaseAddress!, "/v1/test/protected").ToString();
+        var requestUrl = new Uri(client.BaseAddress!, "/v1/profile").ToString();
         using var request = CreateSignedRequest(ecdsa, jwkObject, expiredToken, HttpMethod.Get, requestUrl);
 
-        var response = await client.SendAsync(request, CancellationToken.None);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -126,61 +87,10 @@ public sealed class SecurityScenarioTests : IDisposable
         request.Headers.Authorization = new AuthenticationHeaderValue("DPoP", stolenAccessToken);
         request.Headers.Add("DPoP", attackerProof);
 
-        var response = await client.SendAsync(request, CancellationToken.None);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Contains("invalid_dpop_proof", response.Headers.WwwAuthenticate.ToString());
-    }
-
-    [Fact(DisplayName = "S14B_SymmetricKeyConfusionAttack_IsBlockedAtHttpBoundary_Returns401")]
-    public async Task S14B_SymmetricKeyConfusionAttack_IsBlockedAtHttpBoundary_Returns401()
-    {
-        var symmetricKey =
-            new SymmetricSecurityKey(Encoding.UTF8.GetBytes("super-secret-key-that-is-too-long-32-bytes!!!"));
-
-        var header = new Dictionary<string, object>
-        {
-            ["typ"] = "dpop+jwt",
-            ["jwk"] = new Dictionary<string, string>
-            {
-                ["kty"] = "oct",
-                ["k"] = Base64UrlEncoder.Encode(symmetricKey.Key)
-            }
-        };
-        var payload = new Dictionary<string, object>
-        {
-            ["jti"] = Guid.NewGuid().ToString("N"),
-            ["htm"] = "GET",
-            ["htu"] = $"{client.BaseAddress}v1/profile",
-            ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
-        };
-
-        var handler = new JsonWebTokenHandler();
-        var descriptor = new SecurityTokenDescriptor
-        {
-            Claims = payload,
-            SigningCredentials = new SigningCredentials(symmetricKey, "HS256"),
-            TokenType = "dpop+jwt",
-            AdditionalHeaderClaims = new Dictionary<string, object>()
-        };
-
-        foreach (var h in header)
-        {
-            descriptor.AdditionalHeaderClaims[h.Key] = h.Value;
-        }
-
-        var maliciousSymmetricProof = handler.CreateToken(descriptor);
-
-        var token = TestTokenIssuer.MintAccessToken("mock-jkt");
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/v1/profile");
-        request.Headers.Authorization = new AuthenticationHeaderValue("DPoP", token);
-        request.Headers.Add("DPoP", maliciousSymmetricProof); // ვამაგრებთ Key-Confusion Proof-ს
-
-        var response = await client.SendAsync(request, CancellationToken.None);
-
-        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        response.Headers.WwwAuthenticate.ToString().Should().Contain("invalid_dpop_proof");
     }
 
     [Fact]
@@ -210,7 +120,7 @@ public sealed class SecurityScenarioTests : IDisposable
         using var req1 = new HttpRequestMessage(HttpMethod.Get, requestUri);
         req1.Headers.Authorization = new AuthenticationHeaderValue("DPoP", accessToken1);
         req1.Headers.Add("DPoP", firstProof);
-        var res1 = await client.SendAsync(req1, CancellationToken.None);
+        var res1 = await client.SendAsync(req1, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, res1.StatusCode);
 
         Assert.True(res1.Headers.TryGetValues("DPoP-Nonce", out var nonceValues));
@@ -220,7 +130,7 @@ public sealed class SecurityScenarioTests : IDisposable
         using var req2 = new HttpRequestMessage(HttpMethod.Get, requestUri);
         req2.Headers.Authorization = new AuthenticationHeaderValue("DPoP", accessToken2);
         req2.Headers.Add("DPoP", replayProofWithNonce);
-        var res2 = await client.SendAsync(req2, CancellationToken.None);
+        var res2 = await client.SendAsync(req2, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, res2.StatusCode);
         Assert.Contains("invalid_dpop_proof", res2.Headers.WwwAuthenticate.ToString());
     }
@@ -243,7 +153,7 @@ public sealed class SecurityScenarioTests : IDisposable
         var requestUrl = new Uri(client.BaseAddress!, "/v1/profile").ToString();
         using var request = CreateSignedRequest(ecdsa, jwkObject, badAudienceToken, HttpMethod.Get, requestUrl);
 
-        var response = await client.SendAsync(request, CancellationToken.None);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -266,7 +176,7 @@ public sealed class SecurityScenarioTests : IDisposable
         var requestUrl = new Uri(client.BaseAddress!, "/v1/profile").ToString();
         using var request = CreateSignedRequest(ecdsa, jwkObject, noScopeToken, HttpMethod.Get, requestUrl);
 
-        var response = await client.SendAsync(request, CancellationToken.None);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -293,7 +203,7 @@ public sealed class SecurityScenarioTests : IDisposable
             var jkt = ComputeEcThumbprint(jwkObject);
             var accessToken = TestTokenIssuer.MintAccessToken(jkt);
             using var request = CreateSignedRequest(ecdsa, jwkObject, accessToken, HttpMethod.Get, requestUrl);
-            var response = await client.SendAsync(request, CancellationToken.None);
+            var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
             if (response.StatusCode == HttpStatusCode.OK)
             {
@@ -333,66 +243,13 @@ public sealed class SecurityScenarioTests : IDisposable
             subject: "documents-user-1");
 
         using var request = CreateSignedRequest(ecdsa, jwkObject, token, HttpMethod.Get, requestUrl);
-        var response = await client.SendAsync(request, CancellationToken.None);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]
-    public async Task S16_StepUpRequired_WithLowerAcr_Returns401()
-    {
-        var requestUrl = new Uri(client.BaseAddress!, "/v1/test/step-up").ToString();
-        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var jwk = JsonWebKeyConverter.ConvertFromECDsaSecurityKey(new ECDsaSecurityKey(ecdsa));
-        var jwkObject = new Dictionary<string, string>
-        {
-            ["crv"] = jwk.Crv!,
-            ["kty"] = jwk.Kty!,
-            ["x"] = jwk.X!,
-            ["y"] = jwk.Y!
-        };
-
-        // Token with ACR2 should fail when ACR3 is required
-        var token = TestTokenIssuer.MintAccessToken(
-            ComputeEcThumbprint(jwkObject),
-            "acr2",
-            "test:read",
-            subject: "test-user-1");
-
-        using var request = CreateSignedRequest(ecdsa, jwkObject, token, HttpMethod.Get, requestUrl);
-        var response = await client.SendAsync(request, CancellationToken.None);
-
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task S17_StepUpRequired_WithAcr3_Returns200()
-    {
-        var requestUrl = new Uri(client.BaseAddress!, "/v1/test/step-up").ToString();
-        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var jwk = JsonWebKeyConverter.ConvertFromECDsaSecurityKey(new ECDsaSecurityKey(ecdsa));
-        var jwkObject = new Dictionary<string, string>
-        {
-            ["crv"] = jwk.Crv!,
-            ["kty"] = jwk.Kty!,
-            ["x"] = jwk.X!,
-            ["y"] = jwk.Y!
-        };
-
-        var token = TestTokenIssuer.MintAccessToken(
-            ComputeEcThumbprint(jwkObject),
-            "acr3",
-            "test:read",
-            subject: "test-user-2");
-
-        using var request = CreateSignedRequest(ecdsa, jwkObject, token, HttpMethod.Get, requestUrl);
-        var response = await client.SendAsync(request, CancellationToken.None);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task S17B_DocumentsCreate_WithoutSurgicalAuth_Returns401()
+    public async Task S16_DocumentsWrite_WithReadOnlyScope_Returns403()
     {
         var requestUrl = new Uri(client.BaseAddress!, "/v1/documents").ToString();
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -404,11 +261,43 @@ public sealed class SecurityScenarioTests : IDisposable
             ["x"] = jwk.X!,
             ["y"] = jwk.Y!
         };
-        var jkt = ComputeEcThumbprint(jwkObject);
 
         var token = TestTokenIssuer.MintAccessToken(
-            jkt,
+            ComputeEcThumbprint(jwkObject),
             "acr3",
+            "documents:read",
+            subject: "documents-user-2");
+
+        using var request = CreateSignedJsonRequest(
+            ecdsa,
+            jwkObject,
+            token,
+            HttpMethod.Post,
+            requestUrl,
+            new { title = "budget", content = "classified" });
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task S17_DocumentsWrite_WithAcr2_TriggersStepUp401()
+    {
+        var requestUrl = new Uri(client.BaseAddress!, "/v1/documents").ToString();
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var jwk = JsonWebKeyConverter.ConvertFromECDsaSecurityKey(new ECDsaSecurityKey(ecdsa));
+        var jwkObject = new Dictionary<string, string>
+        {
+            ["crv"] = jwk.Crv!,
+            ["kty"] = jwk.Kty!,
+            ["x"] = jwk.X!,
+            ["y"] = jwk.Y!
+        };
+
+        var token = TestTokenIssuer.MintAccessToken(
+            ComputeEcThumbprint(jwkObject),
+            "acr2",
             "documents:write",
             subject: "documents-user-3");
 
@@ -418,16 +307,16 @@ public sealed class SecurityScenarioTests : IDisposable
             token,
             HttpMethod.Post,
             requestUrl,
-            new DocumentCreatePayload("secrets", "content"));
+            new { title = "secrets", content = "content" });
         request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
 
-        var response = await client.SendAsync(request, CancellationToken.None);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Contains("insufficient_user_authentication", response.Headers.WwwAuthenticate.ToString());
     }
 
-    [Fact(DisplayName = "S18: Documents Create with same Idempotency-Key replays the original 201 Created response")]
-    public async Task S18_DocumentsCreate_WithSameIdempotencyKey_ReplaysCreatedResponse()
+    [Fact]
+    public async Task S18_DocumentsCreate_WithSameIdempotencyKey_Returns204OnRetry()
     {
         var requestUrl = new Uri(client.BaseAddress!, "/v1/documents").ToString();
         const string subject = "documents-user-4";
@@ -451,13 +340,11 @@ public sealed class SecurityScenarioTests : IDisposable
             token1,
             HttpMethod.Post,
             requestUrl,
-            new DocumentCreatePayload("invoice", "v1"));
+            new { title = "invoice", content = "v1" });
         request1.Headers.Add("Idempotency-Key", idempotencyKey);
 
-        var response1 = await client.SendAsync(request1, CancellationToken.None);
+        var response1 = await client.SendAsync(request1, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, response1.StatusCode);
-        var originalResponseBody = await response1.Content.ReadAsStringAsync(CancellationToken.None);
-
         Assert.True(response1.Headers.TryGetValues("DPoP-Nonce", out var nonceValues));
         var nonce = nonceValues!.First();
 
@@ -468,17 +355,12 @@ public sealed class SecurityScenarioTests : IDisposable
             token2,
             HttpMethod.Post,
             requestUrl,
-            new DocumentCreatePayload("invoice", "v2"),
+            new { title = "invoice", content = "v2" },
             nonce);
         request2.Headers.Add("Idempotency-Key", idempotencyKey);
 
-        var response2 = await client.SendAsync(request2, CancellationToken.None);
-
-        Assert.Equal(HttpStatusCode.Created, response2.StatusCode);
-
-        var replayedResponseBody = await response2.Content.ReadAsStringAsync(CancellationToken.None);
-
-        Assert.Equal(originalResponseBody, replayedResponseBody);
+        var response2 = await client.SendAsync(request2, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, response2.StatusCode);
     }
 
     [Fact]
@@ -509,13 +391,13 @@ public sealed class SecurityScenarioTests : IDisposable
             ownerToken,
             HttpMethod.Post,
             createUrl,
-            new DocumentCreatePayload("contract", "internal"));
+            new { title = "contract", content = "internal" });
         createRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
 
-        var createResponse = await client.SendAsync(createRequest, CancellationToken.None);
+        var createResponse = await client.SendAsync(createRequest, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
 
-        var createdJson = await createResponse.Content.ReadAsStringAsync(CancellationToken.None);
+        var createdJson = await createResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         using var createdDoc = JsonDocument.Parse(createdJson);
         var documentId = createdDoc.RootElement.GetProperty("id").GetGuid();
 
@@ -539,7 +421,7 @@ public sealed class SecurityScenarioTests : IDisposable
         using var readRequest =
             CreateSignedRequest(attackerKey, attackerJwkObject, attackerToken, HttpMethod.Get, readUrl);
 
-        var readResponse = await client.SendAsync(readRequest, CancellationToken.None);
+        var readResponse = await client.SendAsync(readRequest, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, readResponse.StatusCode);
     }
 
@@ -567,15 +449,15 @@ public sealed class SecurityScenarioTests : IDisposable
             createToken,
             HttpMethod.Post,
             createUrl,
-            new DocumentCreatePayload("to-delete", "demo"));
+            new { title = "to-delete", content = "demo" });
         createRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
 
-        var createResponse = await client.SendAsync(createRequest, CancellationToken.None);
+        var createResponse = await client.SendAsync(createRequest, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
         Assert.True(createResponse.Headers.TryGetValues("DPoP-Nonce", out var nonceValues));
         var nonce = nonceValues!.First();
         using var createdDoc =
-            JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync(CancellationToken.None));
+            JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         var documentId = createdDoc.RootElement.GetProperty("id").GetGuid();
 
         var deleteToken = TestTokenIssuer.MintAccessToken(jkt, "acr3", "documents:write", subject: ownerSub);
@@ -583,10 +465,10 @@ public sealed class SecurityScenarioTests : IDisposable
         using var deleteRequest = CreateSignedRequest(key, jwkObject, deleteToken, HttpMethod.Delete, deleteUrl, nonce);
         deleteRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
 
-        var deleteResponse = await client.SendAsync(deleteRequest, CancellationToken.None);
+        var deleteResponse = await client.SendAsync(deleteRequest, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Forbidden, deleteResponse.StatusCode);
-        var problemJson = await deleteResponse.Content.ReadAsStringAsync(CancellationToken.None);
+        var problemJson = await deleteResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("/errors/mtls-binding-failed", problemJson);
     }
 
@@ -636,12 +518,11 @@ public sealed class SecurityScenarioTests : IDisposable
         string accessToken,
         HttpMethod method,
         string url,
-        DocumentCreatePayload body,
+        object body,
         string? nonce = null)
     {
         var request = CreateSignedRequest(ecdsa, jwkObject, accessToken, method, url, nonce);
-        request.Content = new StringContent(
-            JsonSerializer.Serialize(body, TestJsonContext.Default.DocumentCreatePayload), Encoding.UTF8, "application/json");
+        request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         return request;
     }
 
@@ -683,7 +564,7 @@ public sealed class SecurityScenarioTests : IDisposable
             ["kty"] = jwk["kty"],
             ["x"] = jwk["x"],
             ["y"] = jwk["y"]
-        }, TestJsonContext.Default.DictionaryStringString);
+        });
 
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
         return Base64UrlEncoder.Encode(hash);

@@ -5,7 +5,7 @@ using System.Security.Cryptography;
 using FluentAssertions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using Sentinel.Tests.Shared;
+using Sentinel.Tests.Shared.Fixtures;
 
 namespace Sentinel.Tests.Integration.Federation;
 
@@ -19,8 +19,7 @@ public sealed class TokenExchangeWithRealKeycloakTests(RealKeycloakApiFactory fa
     {
         var response = await apiClient.PostAsJsonAsync(
             "/v1/auth/token-exchange",
-            new TokenExchangeRequestPayload("fake-google-token", "google", "pkce-verifier-123"),
-            TestJsonContext.Default.Options,
+            new { externalToken = "fake-google-token", providerName = "google", codeVerifier = "pkce-verifier-123" },
             CancellationToken.None);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -34,9 +33,8 @@ public sealed class TokenExchangeWithRealKeycloakTests(RealKeycloakApiFactory fa
         var requestUrl = new Uri(apiClient.BaseAddress!, "/v1/auth/token-exchange").ToString();
         using var request = new HttpRequestMessage(HttpMethod.Post, requestUrl)
         {
-            Content = JsonContent.Create(
-                new TokenExchangeRequestPayload("fake-google-token", "google", "pkce-verifier-123"),
-                TestJsonContext.Default.TokenExchangeRequestPayload)
+            Content = JsonContent.Create(new
+                { externalToken = "fake-google-token", providerName = "google", codeVerifier = "pkce-verifier-123" })
         };
         request.Headers.Add("DPoP", CreateDpopProof(requestUrl));
 
@@ -52,30 +50,32 @@ public sealed class TokenExchangeWithRealKeycloakTests(RealKeycloakApiFactory fa
         var realmName = authority.Split('/', StringSplitOptions.RemoveEmptyEntries).Last();
         var host = authority[..authority.IndexOf("/realms/", StringComparison.OrdinalIgnoreCase)];
 
-        using var adminClient = RealKeycloakApiFactory.CreateKeycloakHttpClient();
+        using var adminClient = new HttpClient();
         adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
 
-        var payload = new KeycloakIdentityProviderPayload(
-            "google",
-            "Google",
-            "google",
-            true,
-            true,
-            true,
-            "first broker login",
-            new Dictionary<string, string>
+        var payload = new
+        {
+            alias = "google",
+            displayName = "Google",
+            providerId = "google",
+            enabled = true,
+            trustEmail = true,
+            storeToken = true,
+            firstBrokerLoginFlowAlias = "first broker login",
+            config = new Dictionary<string, string>
             {
                 ["clientId"] = "test-client-id",
                 ["clientSecret"] = "test-client-secret",
                 ["defaultScope"] = "openid profile email",
                 ["useJwksUrl"] = "true",
                 ["syncMode"] = "IMPORT"
-            });
+            }
+        };
 
         using var upsert =
             new HttpRequestMessage(HttpMethod.Post, $"{host}/admin/realms/{realmName}/identity-provider/instances")
             {
-                Content = JsonContent.Create(payload, TestJsonContext.Default.KeycloakIdentityProviderPayload)
+                Content = JsonContent.Create(payload)
             };
 
         var result = await adminClient.SendAsync(upsert, CancellationToken.None);
@@ -93,7 +93,7 @@ public sealed class TokenExchangeWithRealKeycloakTests(RealKeycloakApiFactory fa
         var host = authority[..authority.IndexOf("/realms/", StringComparison.OrdinalIgnoreCase)];
         var tokenEndpoint = $"{host}/realms/master/protocol/openid-connect/token";
 
-        using var client = RealKeycloakApiFactory.CreateKeycloakHttpClient();
+        using var client = new HttpClient();
         using var request = new HttpRequestMessage(HttpMethod.Post, tokenEndpoint)
         {
             Content = new FormUrlEncodedContent(
@@ -108,8 +108,7 @@ public sealed class TokenExchangeWithRealKeycloakTests(RealKeycloakApiFactory fa
         using var response = await client.SendAsync(request, CancellationToken.None);
         response.EnsureSuccessStatusCode();
 
-        var json = await response.Content.ReadFromJsonAsync(
-            TestJsonContext.Default.DictionaryStringObject, CancellationToken.None);
+        var json = await response.Content.ReadFromJsonAsync<Dictionary<string, object>>(CancellationToken.None);
         return json?["access_token"]?.ToString() ?? throw new InvalidOperationException("Missing access_token");
     }
 

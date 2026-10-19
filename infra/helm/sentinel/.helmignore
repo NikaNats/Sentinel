@@ -1,8 +1,0 @@
-.git/
-*.swp
-*.bak
-*.tmp
-*~
-.DS_Store
-.idea/
-.vscode/

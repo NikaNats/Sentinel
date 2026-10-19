@@ -1,4 +1,4 @@
-using Sentinel.Keycloak;
+using Sentinel.Infrastructure.Auth;
 
 namespace Sentinel.Tests.Unit;
 
@@ -11,7 +11,8 @@ public sealed class KeycloakOptionsExtensionsTests
         {
             Authority = "https://keycloak.example",
             Audience = "sentinel-api",
-            SsoSessionMaxLifespanSeconds = 7200
+            SsoSessionMaxLifespanSeconds = 7200,
+            SessionMaxLifespanSeconds = 3600
         };
 
         var ttl = options.ResolveSessionBlacklistTtl();
@@ -20,18 +21,19 @@ public sealed class KeycloakOptionsExtensionsTests
     }
 
     [Fact]
-    public void ResolveSessionBlacklistTtl_WhenSsoInvalid_UsesDefault()
+    public void ResolveSessionBlacklistTtl_WhenSsoInvalid_UsesLegacySessionValue()
     {
         var options = new KeycloakOptions
         {
             Authority = "https://keycloak.example",
             Audience = "sentinel-api",
-            SsoSessionMaxLifespanSeconds = 0
+            SsoSessionMaxLifespanSeconds = 0,
+            SessionMaxLifespanSeconds = 1800
         };
 
         var ttl = options.ResolveSessionBlacklistTtl();
 
-        Assert.Equal(TimeSpan.FromSeconds(28_800), ttl);
+        Assert.Equal(TimeSpan.FromSeconds(1800), ttl);
     }
 
     [Fact]
@@ -41,7 +43,8 @@ public sealed class KeycloakOptionsExtensionsTests
         {
             Authority = "https://keycloak.example",
             Audience = "sentinel-api",
-            SsoSessionMaxLifespanSeconds = -1
+            SsoSessionMaxLifespanSeconds = -1,
+            SessionMaxLifespanSeconds = 0
         };
 
         var ttl = options.ResolveSessionBlacklistTtl();

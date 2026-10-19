@@ -1,16 +1,10 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <InvariantGlobalization>true</InvariantGlobalization>
-
-    <!-- NuGet Package Metadata -->
-    <IsPackable>true</IsPackable>
-    <PackageId>NikaNats.Sentinel.Application</PackageId>
-    <Description>Application service layer for Sentinel OAuth 2.0 &amp; OpenID Connect including business logic orchestration, command and query handlers, and domain services.</Description>
-    <PackageTags>sentinel;application;services;oauth2;openid;business-logic;domain-services;</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
@@ -19,9 +13,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Sentinel.Domain\Sentinel.Domain.csproj" />
-    <ProjectReference Include="..\Sentinel.Rar\Sentinel.Rar.csproj" />
-    <ProjectReference Include="..\Sentinel.SSF\Sentinel.SSF.csproj" />
-    <ProjectReference Include="..\Sentinel.Security.Abstractions\Sentinel.Security.Abstractions.csproj" />
   </ItemGroup>
 
 </Project>

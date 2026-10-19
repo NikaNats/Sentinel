@@ -1,11 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
-using Sentinel.Tests.Shared;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using Sentinel.DPoP;
+using Sentinel.Tests.Shared.Fixtures;
 
 namespace Sentinel.Tests.Integration;
 
@@ -17,7 +17,7 @@ public sealed class AuthFlowIntegrationTests(SentinelApiFactory factory)
     [Fact]
     public async Task ProtectedEndpoint_WithoutToken_Returns401()
     {
-        var response = await client.GetAsync("/v1/Profile", CancellationToken.None);
+        var response = await client.GetAsync("/v1/Profile", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -36,10 +36,14 @@ public sealed class AuthFlowIntegrationTests(SentinelApiFactory factory)
             ["y"] = jwk.Y!
         };
 
-        var thumbprintComputer = new DpopThumbprintComputer();
-        using var jwkDoc = JsonDocument.Parse(JsonSerializer.Serialize(jwkObject, TestJsonContext.Default.DictionaryStringString));
-        var jkt = thumbprintComputer.Compute(jwkDoc.RootElement);
-
+        var canonical = JsonSerializer.Serialize(new Dictionary<string, string>
+        {
+            ["crv"] = jwkObject["crv"],
+            ["kty"] = jwkObject["kty"],
+            ["x"] = jwkObject["x"],
+            ["y"] = jwkObject["y"]
+        });
+        var jkt = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
         var accessToken = TestTokenIssuer.MintAccessToken(jkt);
 
         var requestUrl = new Uri(client.BaseAddress!, "/v1/profile").ToString();
@@ -65,7 +69,7 @@ public sealed class AuthFlowIntegrationTests(SentinelApiFactory factory)
         request.Headers.Authorization = new AuthenticationHeaderValue("DPoP", accessToken);
         request.Headers.Add("DPoP", dpopProof);
 
-        var response = await client.SendAsync(request, CancellationToken.None);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         response.EnsureSuccessStatusCode();
         Assert.True(response.Headers.Contains("DPoP-Nonce"));

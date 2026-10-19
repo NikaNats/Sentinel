@@ -1,11 +1,12 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Sentinel.Application.Common.Abstractions;
 
 namespace Sentinel.Infrastructure.Auth;
 
-internal sealed class LogoutTokenValidator(
+public sealed class LogoutTokenValidator(
     IOptionsMonitor<JwtBearerOptions> jwtOptionsMonitor,
     ILogger<LogoutTokenValidator> logger) : ILogoutTokenValidator
 {

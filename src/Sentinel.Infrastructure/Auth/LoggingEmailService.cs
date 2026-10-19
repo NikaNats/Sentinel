@@ -1,10 +1,11 @@
+using Microsoft.Extensions.Options;
 using Sentinel.Application.Auth.Interfaces;
 using Sentinel.Application.Common.Abstractions;
 using Sentinel.Domain.Notifications;
 
 namespace Sentinel.Infrastructure.Auth;
 
-internal sealed class LoggingEmailService(
+public sealed class LoggingEmailService(
     ILogger<LoggingEmailService> logger,
     IOptions<RegistrationOptions> registrationOptions,
     INotificationService notificationService) : IEmailService
