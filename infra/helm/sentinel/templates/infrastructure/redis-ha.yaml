@@ -9,33 +9,48 @@ metadata:
 data:
   init.sh: |
     #!/bin/sh
-    set -e
-    INDEX="${HOSTNAME##*-}"
-    if [ "$INDEX" = "0" ]; then
-      echo "Configuring as Initial Primary..."
-      echo "bind 0.0.0.0" > /data/redis.conf
-      echo "port 6379" >> /data/redis.conf
-      echo "protected-mode no" >> /data/redis.conf
-      echo "dir /data" >> /data/redis.conf
-    else
-      echo "Configuring as Replica of redis-ha-0..."
-      echo "bind 0.0.0.0" > /data/redis.conf
-      echo "port 6379" >> /data/redis.conf
-      echo "protected-mode no" >> /data/redis.conf
-      echo "dir /data" >> /data/redis.conf
-      echo "replicaof {{ include "sentinel.fullname" . }}-redis-ha-0.{{ include "sentinel.fullname" . }}-redis-ha.{{ .Values.global.namespace }}.svc.cluster.local 6379" >> /data/redis.conf
+    set -eu
+    umask 077
+    case "$REDISCLI_AUTH" in *[!A-Za-z0-9_-]*) exit 1 ;; esac
+    test "${#REDISCLI_AUTH}" -ge 32
+    service="{{ include "sentinel.fullname" . }}-redis-ha"
+    primary="$service-0.$service.{{ .Values.global.namespace }}.svc.cluster.local"
+    # Preserve Sentinel epochs and rewritten primary/replica roles on restart.
+    if [ ! -s /data/redis.conf ]; then
+      {
+        echo "bind 0.0.0.0"
+        echo "protected-mode yes"
+        echo "dir /data"
+        echo "appendonly yes"
+        echo "appendfsync always"
+        echo "replica-announce-ip $HOSTNAME.$service.{{ .Values.global.namespace }}.svc.cluster.local"
+        if [ "${HOSTNAME##*-}" != 0 ]; then echo "replicaof $primary 6379"; fi
+      } > /data/redis.conf.tmp
+      mv /data/redis.conf.tmp /data/redis.conf
     fi
-
-    # Sentinel Configuration
-    echo "port 26379" > /data/sentinel.conf
-    echo "bind 0.0.0.0" >> /data/sentinel.conf
-    echo "dir /data" >> /data/sentinel.conf
-    echo "sentinel resolve-hostnames yes" >> /data/sentinel.conf
-    echo "sentinel announce-hostnames yes" >> /data/sentinel.conf
-    echo "sentinel monitor mymaster {{ include "sentinel.fullname" . }}-redis-ha-0.{{ include "sentinel.fullname" . }}-redis-ha.{{ .Values.global.namespace }}.svc.cluster.local 6379 2" >> /data/sentinel.conf
-    echo "sentinel down-after-milliseconds mymaster 2000" >> /data/sentinel.conf
-    echo "sentinel failover-timeout mymaster 5000" >> /data/sentinel.conf
-    echo "sentinel parallel-syncs mymaster 1" >> /data/sentinel.conf
+    if [ ! -s /data/sentinel.conf ]; then
+      {
+        echo "port 26379"
+        echo "bind 0.0.0.0"
+        echo "dir /data"
+        echo "sentinel resolve-hostnames yes"
+        echo "sentinel announce-hostnames yes"
+        echo "sentinel monitor mymaster $primary 6379 2"
+        echo "sentinel down-after-milliseconds mymaster 5000"
+        echo "sentinel failover-timeout mymaster 30000"
+      } > /data/sentinel.conf.tmp
+      mv /data/sentinel.conf.tmp /data/sentinel.conf
+    fi
+    for file in /data/redis.conf /data/sentinel.conf; do
+      sed '/^requirepass /d; /^masterauth /d; /^sentinel auth-pass /d; /^user default /d' "$file" > "$file.tmp"
+      echo "requirepass $REDISCLI_AUTH" >> "$file.tmp"
+      if [ "$file" = /data/redis.conf ]; then
+        echo "masterauth $REDISCLI_AUTH" >> "$file.tmp"
+      else
+        echo "sentinel auth-pass mymaster $REDISCLI_AUTH" >> "$file.tmp"
+      fi
+      mv "$file.tmp" "$file"
+    done
 ---
 apiVersion: v1
 kind: Service
@@ -69,6 +84,7 @@ metadata:
 spec:
   serviceName: {{ include "sentinel.fullname" . }}-redis-ha
   replicas: 3
+  podManagementPolicy: Parallel
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ include "sentinel.name" . }}-redis-ha
@@ -89,6 +105,12 @@ spec:
       initContainers:
         - name: init-config
           image: busybox:1.36
+          env: &redisAuth
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.secrets.existingSecret }}
+                  key: {{ .Values.api.secrets.redisPasswordKey }}
           command: ["/bin/sh", "/config/init.sh"]
           securityContext:
             allowPrivilegeEscalation: false
@@ -105,6 +127,7 @@ spec:
         # Container 1: Redis Server (Primary / Replica)
         - name: redis
           image: redis:7.4-alpine
+          env: *redisAuth
           command: ["redis-server", "/data/redis.conf"]
           ports:
             - name: redis
@@ -127,18 +150,19 @@ spec:
               mountPath: /data
           readinessProbe:
             exec:
-              command: ["redis-cli", "ping"]
+              command: ["sh", "-c", "redis-cli ping | grep -qx PONG"]
             initialDelaySeconds: 3
             periodSeconds: 3
           livenessProbe:
             exec:
-              command: ["redis-cli", "ping"]
+              command: ["sh", "-c", "redis-cli ping | grep -qx PONG"]
             initialDelaySeconds: 5
             periodSeconds: 5
 
         # Container 2: Sentinel Monitor (Sidecar)
         - name: sentinel
           image: redis:7.4-alpine
+          env: *redisAuth
           command: ["redis-sentinel", "/data/sentinel.conf"]
           ports:
             - name: sentinel
@@ -161,20 +185,48 @@ spec:
               mountPath: /data
           readinessProbe:
             exec:
-              command: ["redis-cli", "-p", "26379", "ping"]
+              command: ["sh", "-c", "redis-cli -p 26379 ping | grep -qx PONG"]
             initialDelaySeconds: 3
             periodSeconds: 3
           livenessProbe:
             exec:
-              command: ["redis-cli", "-p", "26379", "ping"]
+              command: ["sh", "-c", "redis-cli -p 26379 ping | grep -qx PONG"]
             initialDelaySeconds: 5
             periodSeconds: 5
       volumes:
         - name: config
           configMap:
             name: {{ include "sentinel.fullname" . }}-redis-ha-config
-        - name: data
-          emptyDir:
-            medium: Memory
-            sizeLimit: 256Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.bundledServices.redisHA.storage | quote }}
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  namespace: {{ .Values.global.namespace }}
+  name: {{ include "sentinel.fullname" . }}-redis-ha
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "sentinel.name" . }}-redis-ha
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "sentinel.selectorLabels" . | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ include "sentinel.name" . }}-redis-ha
+      ports:
+        - port: 6379
+        - port: 26379
+{{- end }}
 {{- end }}

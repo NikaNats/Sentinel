@@ -413,6 +413,7 @@ builder.Services.AddAuthorizationBuilder()
 // Sentinel__RateLimiting__* env vars so load signal is not drowned in 429s.
 // Quota ENFORCEMENT itself is covered by dedicated tests (S07, bypass suites),
 // not by the load gate. Defaults preserve the documented demo behavior.
+builder.Services.AddSingleton<Sentinel.Redis.RedisRequestQuota>();
 var rateLimitSection = builder.Configuration.GetSection("Sentinel:RateLimiting");
 var primaryPermitLimit = rateLimitSection.GetValue<int?>("PrimaryPermitLimit") ?? 20;
 var primaryQueueLimit = rateLimitSection.GetValue<int?>("PrimaryQueueLimit") ?? 5;
@@ -484,6 +485,8 @@ builder.Services.AddSentinelAspNetCore().AddAll().ConfigureAcrRanking();
 builder.Services.AddSingleton<DocumentRepository>();
 
 var app = builder.Build();
+if (!string.IsNullOrWhiteSpace(app.Configuration["Keycloak:DpopPrivateKeyPath"]))
+    _ = app.Services.GetRequiredService<Sentinel.Keycloak.Dpop.KeycloakDpopProofFactory>();
 
 if (trustedCa is not null)
 {
@@ -527,6 +530,25 @@ if (allowedCorsOrigins.Length > 0)
     app.UseCors();
 }
 
+app.MapGet("/health/live", () => Results.Ok()).ShortCircuit();
+app.MapGet("/health/ready", async (Sentinel.Redis.RedisRequestQuota redis, HttpContext context) =>
+{
+    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+    timeout.CancelAfter(TimeSpan.FromSeconds(2));
+    try
+    {
+        var tls = context.RequestServices.GetService<Sentinel.AspNetCore.Infrastructure.KestrelCertificateReloader>();
+        if ((tls == null || tls.CurrentCertificate?.NotAfter.ToUniversalTime() > DateTime.UtcNow) &&
+            await redis.IsReadyAsync(timeout.Token))
+            return Results.Ok();
+    }
+    catch (Exception ex) when (ex is StackExchange.Redis.RedisException or TimeoutException or OperationCanceledException)
+    {
+        // Keep the process live while its primary is unavailable.
+    }
+    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+}).ShortCircuit();
+
 app.Lifetime.ApplicationStopped.Register(networkFloor.Dispose);
 app.Use(async (context, next) =>
 {
@@ -542,6 +564,29 @@ app.Use(async (context, next) =>
 app.UseSentinelPreAuthenticationSecurity();
 app.UseAuthentication();
 app.UseRateLimiter();
+if (rateLimitSection.GetValue<bool>("Distributed"))
+{
+    var quota = app.Services.GetRequiredService<Sentinel.Redis.RedisRequestQuota>();
+    app.Use(async (context, next) =>
+    {
+        try
+        {
+            if (!await quota.TryAcquireAsync(ResolveRateLimitPartitionKey(context), primaryPermitLimit,
+                    primaryWindowSeconds, context.RequestAborted))
+            {
+                await RejectQuotaAsync(context, context.RequestAborted);
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is StackExchange.Redis.RedisException or TimeoutException)
+        {
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return;
+        }
+
+        await next(context);
+    });
+}
 app.UseSentinelPostAuthenticationSecurity();
 app.UseAuthorization();
 app.MapOpenApi();

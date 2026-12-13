@@ -1,3 +1,4 @@
+using Sentinel.Security.Abstractions.DPoP;
 ﻿using System.Text.Json;
 using AdversarialTestHost;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -109,6 +110,25 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
+if (app.Configuration["SENTINEL_AOT_PROBE"] == "1")
+{
+    using var scope = app.Services.CreateScope();
+    using var signer = new Sentinel.Keycloak.Dpop.KeycloakDpopProofFactory();
+    const string target = "https://localhost/resource";
+    using var header = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(signer.CreateProof("GET", target).Split('.')[0]));
+    var thumbprint = scope.ServiceProvider.GetRequiredService<IDpopThumbprintComputer>()
+        .Compute(header.RootElement.GetProperty("jwk"));
+    // Synthetic access token only exercises binding. Authentication is tested separately.
+    var token = "eyJhbGciOiJQUzI1NiJ9." + Base64UrlEncoder.Encode("{\"cnf\":{\"jkt\":\"" + thumbprint + "\"}}") + ".AA";
+    var proof = new DpopValidationRequest(signer.CreateProof("GET", target, token), "GET", new Uri(target), token);
+    var validator = scope.ServiceProvider.GetRequiredService<IDpopProofValidator>();
+    var first = await validator.ValidateAsync(proof);
+    if (!first.IsSuccess || (await validator.ValidateAsync(proof)).ErrorMessage != "jti_replay_detected")
+        throw new InvalidOperationException("DPoP binding or Redis replay check failed. " + first.ErrorMessage);
+    Console.WriteLine("DPoP binding and Redis replay check passed.");
+    if (args.Contains("--probe-only")) return;
+}
+
 app.Use(async (context, next) =>
 {
     await next();
@@ -209,7 +229,7 @@ app.MapGet("/api/v1/showcase/test/step-up", () =>
     return TypedResults.Ok(response);
 }).RequireAuthorization();
 
-app.Run();
+await app.RunAsync();
 
 internal sealed class LoadTestPrivacyKeyManager : IPrivacyKeyManager
 {

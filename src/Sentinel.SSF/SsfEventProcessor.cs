@@ -127,33 +127,47 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
             var identity = Encoding.UTF8.GetBytes($"{token.Issuer.Length}:{token.Issuer}{token.Jti}");
             var key = $"ssf:{Convert.ToHexString(SHA256.HashData(identity))}";
             var expiry = token.IssuedAtDateTimeOffset.Add(maxAge).AddSeconds(1);
-            if (!await _replayCache.TryMarkUsedAsync(key, expiry, cancellationToken))
+            var inbox = _replayCache as ISsfReplayCache;
+            var owner = Guid.NewGuid().ToString("N");
+            var cursor = 0;
+            if (inbox != null)
+            {
+                var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(setToken)));
+                var start = await inbox.BeginAsync(key, digest, owner, expiry, cancellationToken);
+                if (!start.HasValue) return SecurityResult.Failure("SET replay detected.");
+                cursor = start.Value;
+                if (token.Events.Count == 0)
+                    await inbox.CheckpointAsync(key, owner, 0, false, true, cancellationToken);
+            }
+            else if (!await _replayCache.TryMarkUsedAsync(key, expiry, cancellationToken))
             {
                 return SecurityResult.Failure("SET replay detected.");
             }
 
             var ttl = TimeSpan.FromSeconds(_options.SessionRevocationTtlSeconds);
-            var hasFailures = false;
-
-            foreach (var (eventType, payload) in validation.Token.Events)
+            var failed = false;
+            var index = 0;
+            foreach (var (eventType, payload) in token.Events)
             {
-                var success = await ProcessEventAsync(eventType, payload, validation.Token, ttl, cancellationToken);
-                if (!success)
-                {
-                    hasFailures = true;
-                }
+                if (index++ < cursor) continue;
+                var success = await ProcessEventAsync(eventType, payload, token, ttl, cancellationToken);
+                if (inbox != null)
+                    await inbox.CheckpointAsync(key, owner, success ? index : index - 1,
+                        !success, success && index == token.Events.Count, cancellationToken);
+                if (success) continue;
+                failed = true;
+                if (inbox != null) break;
             }
 
-            // ✅ FIX: Do not return Success if an underlying infrastructure failure occurred.
-            // Returning failure translates to HTTP 500/400, forcing the IdP to retry the webhook later.
-            return hasFailures
+            return failed
                 ? SecurityResult.Failure("One or more events failed to process due to infrastructure errors.")
+                    with { IsRetryable = inbox != null }
                 : SecurityResult.CreateSuccess();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Catastrophic failure processing SSF token.");
-            return SecurityResult.Failure("SSF processing failed due to internal error.");
+            return SecurityResult.Failure("SSF processing failed due to internal error.") with { IsRetryable = true };
         }
     }
 

@@ -66,7 +66,10 @@ public sealed class KeycloakDpopProofFactory : IDisposable
     ///     When refreshing, the access token to stamp as the RFC 9449 <c>ath</c>
     ///     claim; otherwise <see langword="null"/>.
     /// </param>
-    public string CreateProof(string httpMethod, string htu, string? accessToken = null)
+    public string CreateProof(string httpMethod, string htu, string? accessToken = null) =>
+        CreateProof(httpMethod, htu, accessToken, null);
+
+    internal string CreateProof(string httpMethod, string htu, string? accessToken, string? nonce)
     {
         var parameters = _proofKey.ExportParameters(false);
 
@@ -87,6 +90,7 @@ public sealed class KeycloakDpopProofFactory : IDisposable
             ["jti"] = Guid.NewGuid().ToString(),
             ["iat"] = _time.GetUtcNow().ToUnixTimeSeconds()
         };
+        if (nonce is not null) payload["nonce"] = nonce;
         if (accessToken is not null)
         {
             payload["ath"] = Base64Url(SHA256.HashData(Encoding.UTF8.GetBytes(accessToken)));

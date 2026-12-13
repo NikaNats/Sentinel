@@ -24,6 +24,7 @@ internal static class SsfEndpoints
         ssfGroup.MapPost("/events", ReceiveEventAsync)
             .AllowAnonymous()
             .Produces(StatusCodes.Status202Accepted)
+            .Produces(StatusCodes.Status503ServiceUnavailable)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound);
@@ -67,6 +68,12 @@ internal static class SsfEndpoints
         // receiver must answer 404 even when the SSF processing graph is not registered.
         var processor = request.HttpContext.RequestServices.GetRequiredService<ISsfEventProcessor>();
         var result = await processor.ProcessAsync(setToken, ct);
+        if (result.IsRetryable)
+        {
+            request.HttpContext.Response.Headers.RetryAfter = "5";
+            return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
         if (result.IsSuccess)
         {
             return TypedResults.StatusCode(StatusCodes.Status202Accepted);

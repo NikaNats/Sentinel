@@ -37,6 +37,37 @@ public sealed class RedisConnectionProviderIntegrationTests : IAsyncLifetime
         await _redisContainer.DisposeAsync();
     }
 
+    [Fact]
+    public async Task SharedQuotaBoundsConcurrentCallsAcrossConnections()
+    {
+        var options = new RedisOptions { EndPoint = _connectionString };
+        await using var other = new RedisConnectionProvider(options, NullLogger<RedisConnectionProvider>.Instance);
+        var a = new RedisRequestQuota(_sut, options);
+        var b = new RedisRequestQuota(other, options);
+        Assert.True(await b.IsReadyAsync(TestCancellationToken));
+        var results = await Task.WhenAll(Enumerable.Range(0, 30).Select(i =>
+            (i % 2 == 0 ? a : b).TryAcquireAsync("subject", 5, 10, TestCancellationToken)));
+        Assert.Equal(5, results.Count(x => x));
+        Assert.True(await b.TryAcquireAsync("other", 5, 10, TestCancellationToken));
+    }
+
+    [Fact]
+    public async Task DeliveryResumesOnlyForTheSameTokenAndRejectsStaleOwners()
+    {
+        var cache = new Redis.Stores.RedisJtiReplayCache(_sut, new RedisOptions(),
+            NullLogger<Redis.Stores.RedisJtiReplayCache>.Instance);
+        var ct = TestCancellationToken;
+        var expiry = DateTimeOffset.UtcNow.AddMinutes(5);
+        Assert.Equal(0, await cache.BeginAsync("ssf:a", "hash", "A", expiry, ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => cache.BeginAsync("ssf:a", "hash", "B", expiry, ct));
+        await cache.CheckpointAsync("ssf:a", "A", 1, true, false, ct);
+        Assert.Null(await cache.BeginAsync("ssf:a", "different", "B", expiry, ct));
+        Assert.Equal(1, await cache.BeginAsync("ssf:a", "hash", "B", expiry, ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => cache.CheckpointAsync("ssf:a", "A", 2, true, true, ct));
+        await cache.CheckpointAsync("ssf:a", "B", 2, true, true, ct);
+        Assert.Null(await cache.BeginAsync("ssf:a", "hash", "C", expiry, ct));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

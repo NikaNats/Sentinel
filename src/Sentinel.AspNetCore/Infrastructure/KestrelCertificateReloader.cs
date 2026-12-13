@@ -17,6 +17,7 @@ public sealed class KestrelCertificateReloaderOptions
     ///     Supports both PEM (certificate + private key in one file) and PFX formats.
     /// </summary>
     public string? Path { get; set; }
+    public string? KeyPath { get; set; }
 
     /// <summary>
     ///     Password for PFX certificate (not needed for PEM).
@@ -48,7 +49,9 @@ public sealed class KestrelCertificateReloaderOptions
 /// </summary>
 public sealed class KestrelCertificateReloader : IDisposable
 {
-    private readonly KestrelCertificateReloaderOptions _options;
+    private KestrelCertificateReloaderOptions _options;
+    private readonly IDisposable? _subscription;
+    private bool _disposed;
     private readonly FileSystemWatcher _watcher;
     private CancellationTokenSource _debounceCts = new();
     private readonly object _swapLock = new();
@@ -75,14 +78,16 @@ public sealed class KestrelCertificateReloader : IDisposable
     {
         _options = optionsMonitor.CurrentValue;
 
-        optionsMonitor.OnChange(opts => _ = ReloadAsync(opts));
+        using var startup = new CancellationTokenSource(_options.StartupTimeout);
+        var initial = LoadCertificateFromFileAsync(_options, startup.Token).GetAwaiter().GetResult()
+            ?? throw new InvalidOperationException("Initial TLS certificate is missing.");
 
         // Watch the whole directory, not just the file name: Kubernetes secret/cert-manager mounts rotate
         // by atomically re-pointing a "..data" symlink (a rename), which never touches the file name itself.
         // Events are debounced, so sibling writes (e.g. the key file) collapse into one reload.
         _watcher = new FileSystemWatcher
         {
-            Path = System.IO.Path.GetDirectoryName(_options.Path!) ?? ".",
+            Path = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_options.Path!))!,
             NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime
                            | NotifyFilters.FileName | NotifyFilters.DirectoryName
         };
@@ -90,39 +95,45 @@ public sealed class KestrelCertificateReloader : IDisposable
         _watcher.Created += OnFileChanged;
         _watcher.Renamed += OnFileChanged;
 
-        // Initial load
-        _ = LoadCertificateAsync(_options);
-
+        SwapCertificate(initial);
         _watcher.EnableRaisingEvents = true;
+        _subscription = optionsMonitor.OnChange(opts => ScheduleReload(opts));
     }
 
-    private void OnFileChanged(object sender, FileSystemEventArgs e)
+    private void OnFileChanged(object sender, FileSystemEventArgs e) => ScheduleReload(null);
+
+    private void ScheduleReload(KestrelCertificateReloaderOptions? options)
     {
-        // Watcher events arrive concurrently on thread-pool threads; capture this burst's token locally.
-        var cts = new CancellationTokenSource();
-        var previous = Interlocked.Exchange(ref _debounceCts, cts);
-        previous.Cancel();
-        previous.Dispose();
-
-        var token = cts.Token;
-        Task.Delay(_options.DebounceInterval, token)
-            .ContinueWith(t =>
+        lock (_swapLock)
+        {
+            if (_disposed) return;
+            if (options != null)
             {
-                if (!t.IsCanceled)
-                {
-                    _ = ReloadAsync(_options);
-                }
-            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+                if (string.IsNullOrWhiteSpace(options.Path)) return;
+                var directory = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(options.Path));
+                if (!Directory.Exists(directory)) return;
+                _watcher.Path = directory;
+                _options = options;
+            }
+
+            _debounceCts.Cancel();
+            _debounceCts.Dispose();
+            _debounceCts = new CancellationTokenSource();
+            _ = ReloadAsync(_options, _debounceCts.Token);
+        }
     }
 
-    private async Task ReloadAsync(KestrelCertificateReloaderOptions options)
+    private async Task ReloadAsync(KestrelCertificateReloaderOptions options, CancellationToken token)
     {
         try
         {
-            var cert = await LoadCertificateFromFileAsync(options, CancellationToken.None);
-            if (cert != null)
+            await Task.Delay(options.DebounceInterval, token).ConfigureAwait(false);
+            var cert = await LoadCertificateFromFileAsync(options, token).ConfigureAwait(false);
+            if (cert == null) return;
+            lock (_swapLock)
             {
-                SwapCertificate(cert);
+                if (_disposed || token.IsCancellationRequested) cert.Dispose();
+                else SwapCertificate(cert);
             }
         }
 #pragma warning disable CA1031
@@ -154,18 +165,28 @@ public sealed class KestrelCertificateReloader : IDisposable
                 if (path.EndsWith(".pfx", StringComparison.OrdinalIgnoreCase) ||
                     path.EndsWith(".p12", StringComparison.OrdinalIgnoreCase))
                 {
-                    var bytes = await File.ReadAllBytesAsync(path, ct);
+                    var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
                     cert = X509CertificateLoader.LoadPkcs12(bytes, options.Password,
-                        X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.EphemeralKeySet);
+                        OperatingSystem.IsWindows() ? X509KeyStorageFlags.DefaultKeySet : X509KeyStorageFlags.EphemeralKeySet);
                 }
                 else
                 {
-                    cert = X509CertificateLoader.LoadCertificateFromFile(path);
+                    cert = X509Certificate2.CreateFromPemFile(path, options.KeyPath);
+                    if (OperatingSystem.IsWindows())
+                    {
+                        // Schannel requires a key container for server handshakes.
+                        using var pem = cert;
+                        var pfx = pem.Export(X509ContentType.Pfx);
+                        try { cert = X509CertificateLoader.LoadPkcs12(pfx, null); }
+                        finally { CryptographicOperations.ZeroMemory(pfx); }
+                    }
                 }
 
-                if (cert.NotAfter <= DateTime.UtcNow)
+                var now = DateTime.UtcNow;
+                if (!cert.HasPrivateKey || cert.NotBefore.ToUniversalTime() > now || cert.NotAfter.ToUniversalTime() <= now)
                 {
-                    throw new InvalidOperationException($"Certificate at {path} has expired.");
+                    cert.Dispose();
+                    throw new InvalidOperationException("TLS certificate needs a private key and a current validity period.");
                 }
 
                 return cert;
@@ -173,25 +194,16 @@ public sealed class KestrelCertificateReloader : IDisposable
 #pragma warning disable CA1031
             catch (CryptographicException) when (attempt < maxRetries - 1)
             {
-                await Task.Delay(baseDelayMs * (attempt + 1), ct);
+                await Task.Delay(baseDelayMs * (attempt + 1), ct).ConfigureAwait(false);
             }
             catch (IOException) when (attempt < maxRetries - 1)
             {
-                await Task.Delay(baseDelayMs * (attempt + 1), ct);
+                await Task.Delay(baseDelayMs * (attempt + 1), ct).ConfigureAwait(false);
             }
 #pragma warning restore CA1031
         }
 
         return null;
-    }
-
-    private async Task LoadCertificateAsync(KestrelCertificateReloaderOptions options)
-    {
-        var cert = await LoadCertificateFromFileAsync(options, CancellationToken.None);
-        if (cert != null)
-        {
-            SwapCertificate(cert);
-        }
     }
 
     private void SwapCertificate(X509Certificate2 newCert)
@@ -209,7 +221,7 @@ public sealed class KestrelCertificateReloader : IDisposable
                 });
             }
 
-            var daysRemaining = (newCert.NotAfter - DateTime.UtcNow).TotalDays;
+            var daysRemaining = (newCert.NotAfter.ToUniversalTime() - DateTime.UtcNow).TotalDays;
             _daysRemaining = daysRemaining;
             AuthTelemetry.TlsCertDaysRemaining = Interlocked.Exchange(ref _daysRemaining, daysRemaining);
 
@@ -219,6 +231,12 @@ public sealed class KestrelCertificateReloader : IDisposable
 
     public void Dispose()
     {
+        lock (_swapLock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+        }
+        _subscription?.Dispose();
         _watcher.EnableRaisingEvents = false;
         _watcher.Dispose();
         _debounceCts.Cancel();

@@ -170,6 +170,43 @@ public sealed class KeycloakDpopProofFactoryTests : IDisposable
         capturedRequest!.Headers.GetValues("DPoP").Single().Should().Be(callerProof);
     }
 
+    [Theory]
+    [InlineData("use_dpop_nonce", 2)]
+    [InlineData("invalid_grant", 1)]
+    public async Task TokenChallengeRetriesOnlyOnceWithFreshProof(string error, int count)
+    {
+        using var server = new ChallengeHandler(error);
+        using var client = new HttpClient(new DpopProofDelegatingHandler(_factory) { InnerHandler = server });
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string> { ["k"] = "v" });
+        using var response = await client.PostAsync("https://id.local/token?q=1", form, TestContext.Current.CancellationToken);
+        server.Proofs.Count.Should().Be(count);
+        if (count == 2)
+        {
+            var (_, first) = DecodeJwtParts(server.Proofs[0]);
+            var (_, second) = DecodeJwtParts(server.Proofs[1]);
+            second.GetProperty("nonce").GetString().Should().Be("abc");
+            second.GetProperty("htu").GetString().Should().Be("https://id.local/token");
+            second.GetProperty("jti").GetString().Should().NotBe(first.GetProperty("jti").GetString());
+        }
+    }
+
+    private sealed class ChallengeHandler(string error) : HttpMessageHandler
+    {
+        public List<string> Proofs { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            (await request.Content!.ReadAsStringAsync(ct)).Should().Be("k=v");
+            Proofs.Add(request.Headers.GetValues("DPoP").Single());
+            var result = new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent($$"""{"error":"{{error}}"}""")
+            };
+            result.Headers.Add("DPoP-Nonce", "abc");
+            return result;
+        }
+    }
+
     private static (JsonElement Header, JsonElement Payload) DecodeJwtParts(string jwt)
     {
         var segments = jwt.Split('.');

@@ -45,7 +45,9 @@ internal sealed class RedisConnectionProvider : IRedisConnectionProvider
         });
 
         _options.ClientName = "Sentinel_Security_Gateway_Node";
-        _options.ChannelPrefix = RedisChannel.Literal("sentinel");
+        // Sentinel control channels must retain their server-defined names.
+        if (string.IsNullOrWhiteSpace(redisOptions.ServiceName))
+            _options.ChannelPrefix = RedisChannel.Literal("sentinel");
     }
 
     // The DI container disposes the raw singleton when requested. Otherwise this provider owns it.

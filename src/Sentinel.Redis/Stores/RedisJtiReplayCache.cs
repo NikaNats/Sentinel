@@ -9,7 +9,7 @@ namespace Sentinel.Redis.Stores;
 ///     This ensures replay protection never degrades to unsafe fallback behavior.
 ///     Clients receive 503 Service Unavailable, not a false positive authorization.
 /// </summary>
-public sealed class RedisJtiReplayCache : IJtiReplayCache
+public sealed class RedisJtiReplayCache : ISsfReplayCache
 {
     private readonly string _keyPrefix;
     private readonly ILogger<RedisJtiReplayCache> _logger;
@@ -90,5 +90,53 @@ public sealed class RedisJtiReplayCache : IJtiReplayCache
             _logger.LogError(ex, "Redis unavailable during cleanup (Fail-Closed)");
             throw new ReplayCacheUnavailableException("Redis is unavailable for cleanup. System is Fail-Closed.", ex);
         }
+    }
+
+    private const string DeliveryScript = """
+        local key = KEYS[1]
+        local t = redis.call('TIME')
+        local now = tonumber(t[1])
+        if ARGV[1] == 'begin' then
+            if tonumber(ARGV[4]) <= now then return -1 end
+            if redis.call('EXISTS', key) == 0 then
+                redis.call('HSET', key, 'digest', ARGV[3], 'next', 0)
+                redis.call('EXPIREAT', key, ARGV[4])
+            elseif redis.call('TYPE', key).ok ~= 'hash' or redis.call('HGET', key, 'digest') ~= ARGV[3] then
+                return -1
+            end
+            if redis.call('HGET', key, 'next') == '-1' then return -1 end
+            if tonumber(redis.call('HGET', key, 'until') or '0') > now then return -2 end
+        else
+            if redis.call('HGET', key, 'owner') ~= ARGV[2] or
+               tonumber(redis.call('HGET', key, 'until') or '0') <= now then return -2 end
+            redis.call('HSET', key, 'next', ARGV[3])
+            if ARGV[4] == '1' then
+                redis.call('HDEL', key, 'until', 'owner')
+                return 0
+            end
+        end
+        redis.call('HSET', key, 'owner', ARGV[2], 'until', now + 60)
+        return tonumber(redis.call('HGET', key, 'next'))
+        """;
+
+    public async Task<int?> BeginAsync(string key, string digest, string owner, DateTimeOffset expiry, CancellationToken ct)
+    {
+        var db = (await _provider.GetConnectionAsync(ct)).GetDatabase();
+        var cursor = (int)await db.ScriptEvaluateAsync(DeliveryScript, [$"{_keyPrefix}jti:{key}"],
+            ["begin", owner, digest, expiry.ToUnixTimeSeconds()]).WaitAsync(ct);
+        return cursor switch
+        {
+            -2 => throw new InvalidOperationException("SET delivery is in progress."),
+            -1 => null,
+            _ => cursor
+        };
+    }
+
+    public async Task CheckpointAsync(string key, string owner, int next, bool release, bool completed, CancellationToken ct)
+    {
+        var db = (await _provider.GetConnectionAsync(ct)).GetDatabase();
+        var result = (int)await db.ScriptEvaluateAsync(DeliveryScript, [$"{_keyPrefix}jti:{key}"],
+            ["checkpoint", owner, completed ? -1 : next, release || completed ? 1 : 0]).WaitAsync(ct);
+        if (result < 0) throw new InvalidOperationException("SET delivery lease lost.");
     }
 }

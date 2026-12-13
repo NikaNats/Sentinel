@@ -21,7 +21,9 @@ api:
       authority: "https://auth.agency.gov.ge/realms/sentinel"
       audience: "sentinel-api"
       requireHttpsMetadata: true
+      dpopPrivateKeySecretKey: "dpop-private-key.der"
     redis:
+      distributedQuota: true
       # Redis Sentinel HA pool (3 Quorum nodes)
       endpoint: "sentinel-redis-ha-0.sentinel-redis-ha:26379,sentinel-redis-ha-1.sentinel-redis-ha:26379,sentinel-redis-ha-2.sentinel-redis-ha:26379"
       serviceName: "mymaster"

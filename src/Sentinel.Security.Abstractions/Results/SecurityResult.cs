@@ -5,6 +5,8 @@ namespace Sentinel.Security.Abstractions.Results;
 /// </summary>
 public readonly record struct SecurityResult
 {
+    public bool IsRetryable { get; init; }
+
     /// <summary>
     ///     A shared pre-constructed successful result.
     /// </summary>
