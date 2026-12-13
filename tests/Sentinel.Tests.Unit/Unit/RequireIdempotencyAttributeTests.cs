@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Sentinel.AspNetCore.Filters;
+using Sentinel.AspNetCore.Stores;
 using Sentinel.Security.Abstractions.Idempotency;
 
 namespace Sentinel.Tests.Unit.Unit;
@@ -30,7 +31,7 @@ public sealed class RequireIdempotencyAttributeTests
         var store = new Mock<IIdempotencyStore>();
 
         store.Setup(x => x.TryAcquireAsync(
-                It.IsAny<string>(),
+                It.IsAny<IdempotencyLease>(),
                 It.IsAny<TimeSpan>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((IdempotencyAcquireResult.InProgress, (CachedHttpResponse?)null));
@@ -53,7 +54,7 @@ public sealed class RequireIdempotencyAttributeTests
         var cachedResponse = new CachedHttpResponse(201, "application/json", "{\"id\":\"doc-123\"}"u8.ToArray());
 
         store.Setup(x => x.TryAcquireAsync(
-                It.IsAny<string>(),
+                It.IsAny<IdempotencyLease>(),
                 It.IsAny<TimeSpan>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((IdempotencyAcquireResult.Completed, cachedResponse));
@@ -79,13 +80,13 @@ public sealed class RequireIdempotencyAttributeTests
     {
         var store = new Mock<IIdempotencyStore>();
         store.Setup(x => x.TryAcquireAsync(
-                It.IsAny<string>(),
+                It.IsAny<IdempotencyLease>(),
                 It.IsAny<TimeSpan>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((IdempotencyAcquireResult.Acquired, (CachedHttpResponse?)null));
 
         store.Setup(x => x.MarkCompletedAsync(
-                It.IsAny<string>(),
+                It.IsAny<IdempotencyLease>(),
                 It.IsAny<CachedHttpResponse>(),
                 It.IsAny<TimeSpan>(),
                 It.IsAny<CancellationToken>()))
@@ -104,7 +105,7 @@ public sealed class RequireIdempotencyAttributeTests
         await saveResult.ExecuteAsync(context.HttpContext);
 
         store.Verify(x => x.MarkCompletedAsync(
-                It.IsAny<string>(),
+                It.IsAny<IdempotencyLease>(),
                 It.IsAny<CachedHttpResponse>(),
                 It.IsAny<TimeSpan>(),
                 It.IsAny<CancellationToken>()),
@@ -116,7 +117,7 @@ public sealed class RequireIdempotencyAttributeTests
     {
         var store = new Mock<IIdempotencyStore>();
         store.Setup(x => x.TryAcquireAsync(
-                It.IsAny<string>(),
+                It.IsAny<IdempotencyLease>(),
                 It.IsAny<TimeSpan>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((IdempotencyAcquireResult.Acquired, (CachedHttpResponse?)null));
@@ -129,9 +130,85 @@ public sealed class RequireIdempotencyAttributeTests
             await filter.InvokeAsync(context, _ => throw new InvalidOperationException("endpoint failure")));
 
         store.Verify(x => x.ReleaseAsync(
-                "idempotency:user-1:6f836f95-7f22-4eb9-b854-8e8be2df40e8",
+                It.Is<IdempotencyLease>(x => x.Key.EndsWith(":6f836f957f224eb9b8548e8be2df40e8", StringComparison.Ordinal)),
                 CancellationToken.None),
             Times.Once);
+    }
+
+    [Theory]
+    [InlineData("PUT", "/transfer", """{"a":1,"b":2}""", 409)]
+    [InlineData("POST", "/other", """{"a":1,"b":2}""", 409)]
+    [InlineData("POST", "/transfer", """{"a":1,"b":3}""", 409)]
+    [InlineData("POST", "/transfer", """{ "b":2, "a":1 }""", 200)]
+    [InlineData("POST", "/transfer", """{"a":1,"a":2}""", 400)]
+    public async Task Reuse_ValidatesMethodTargetAndCanonicalBody(string method, string path, string json, int expected)
+    {
+        var filter = new IdempotencyFilter(new InMemoryIdempotencyStore(), NullLogger<IdempotencyFilter>.Instance);
+        var key = Guid.NewGuid();
+        var first = CreateContext();
+        var second = CreateContext();
+        foreach (var context in new[] { first, second })
+        {
+            var request = context.HttpContext.Request;
+            request.Method = context == first ? "POST" : method;
+            request.Path = context == first ? "/transfer" : path;
+            request.ContentType = "application/json";
+            request.Headers["Idempotency-Key"] = key.ToString(context == first ? "N" : "D");
+            request.Body = new MemoryStream(context == first
+                ? """{"a":1,"b":2}"""u8.ToArray()
+                : System.Text.Encoding.UTF8.GetBytes(json));
+            request.Body.Position = request.Body.Length;
+            context.HttpContext.Response.Body = new MemoryStream();
+        }
+
+        var result = await filter.InvokeAsync(first, _ => ValueTask.FromResult<object?>(TypedResults.Text("ok")));
+        await Assert.IsType<IdempotencySaveResult>(result).ExecuteAsync(first.HttpContext);
+        var replay = await filter.InvokeAsync(second, _ => throw new InvalidOperationException("must not execute"));
+        Assert.Equal(second.HttpContext.Request.Body.Length, second.HttpContext.Request.Body.Position);
+        if (expected == 200)
+        {
+            await Assert.IsType<IdempotencyReplayResult>(replay).ExecuteAsync(second.HttpContext);
+            Assert.Equal("ok"u8.ToArray(), ((MemoryStream)second.HttpContext.Response.Body).ToArray());
+        }
+        else
+        {
+            Assert.Equal(expected, Assert.IsAssignableFrom<IStatusCodeHttpResult>(replay).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Reuse_SameSubjectInDifferentIssuers_DoesNotShareResults()
+    {
+        var filter = new IdempotencyFilter(new InMemoryIdempotencyStore(), NullLogger<IdempotencyFilter>.Instance);
+        var key = Guid.NewGuid().ToString();
+        foreach (var issuer in new[] { "one", "two" })
+        {
+            var context = CreateContext();
+            var http = context.HttpContext;
+            ((ClaimsIdentity)http.User.Identity!).AddClaim(new Claim("iss", issuer));
+            http.Request.Headers["Idempotency-Key"] = key;
+            http.Response.Body = new MemoryStream();
+            var result = await filter.InvokeAsync(context, _ => ValueTask.FromResult<object?>(TypedResults.Text(issuer)));
+            await Assert.IsType<IdempotencySaveResult>(result).ExecuteAsync(http);
+            Assert.Equal(issuer, System.Text.Encoding.UTF8.GetString(((MemoryStream)http.Response.Body).ToArray()));
+        }
+    }
+
+    [Fact]
+    public async Task LostLease_DoesNotForwardUnconfirmedSuccess()
+    {
+        var store = new Mock<IIdempotencyStore>(MockBehavior.Strict);
+        store.Setup(s => s.MarkCompletedAsync(It.IsAny<IdempotencyLease>(), It.IsAny<CachedHttpResponse>(),
+                It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Sentinel.Security.Abstractions.Exceptions.IdempotencyStoreUnavailableException("Expired"));
+        var context = CreateContext().HttpContext;
+        context.Response.Body = new MemoryStream();
+        var result = new IdempotencySaveResult(TypedResults.Text("ok"), store.Object,
+            new IdempotencyLease("key", "fingerprint"), TimeSpan.FromHours(1), NullLogger.Instance);
+        await result.ExecuteAsync(context);
+        Assert.Equal(503, context.Response.StatusCode);
+        Assert.Equal(0, context.Response.Body.Length);
+        store.VerifyAll();
     }
 
     private static IdempotencyFilter CreateFilter(Mock<IIdempotencyStore> store)

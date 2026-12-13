@@ -1,10 +1,12 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Sentinel.AspNetCore.Stores;
 using Sentinel.Redis;
 using Sentinel.Security.Abstractions.Idempotency;
 using Sentinel.Security.Abstractions.Nonce;
 using Sentinel.Security.Abstractions.Replay;
+using Sentinel.Security.Diagnostics;
 
 namespace Sentinel.AspNetCore.Infrastructure;
 
@@ -50,7 +52,9 @@ internal sealed class SecurityInvariantsStartupFilter(IServiceProvider servicePr
                 }
             }
 
-            var idempotencyStore = _serviceProvider.GetService<IIdempotencyStore>();
+            using var scope = _serviceProvider.CreateScope();
+            var services = scope.ServiceProvider;
+            var idempotencyStore = services.GetService<IIdempotencyStore>();
             if (idempotencyStore is null or InMemoryIdempotencyStore)
             {
                 const string errorMsg =
@@ -60,8 +64,18 @@ internal sealed class SecurityInvariantsStartupFilter(IServiceProvider servicePr
                 throw new InvalidOperationException(errorMsg);
             }
 
-            var nonceStore = _serviceProvider.GetService<IDpopNonceStore>();
-            var jtiCache = _serviceProvider.GetService<IJtiReplayCache>();
+            var nonceStore = services.GetService<IDpopNonceStore>();
+            var jtiCache = services.GetService<IJtiReplayCache>();
+            if (jtiCache is null &&
+                services.GetService<IConfiguration>()?.GetValue<bool>("FeatureFlags:Auth:JtiReplayEnforcement") == true)
+            {
+                throw new InvalidOperationException("FeatureFlags:Auth:JtiReplayEnforcement requires IJtiReplayCache outside Development.");
+            }
+
+            if (_env.IsProduction() && services.GetService<IPrivacyPreservingHasher>() is not PrivacyPreservingHasher)
+            {
+                throw new InvalidOperationException("Production requires PrivacyPreservingHasher and an IPrivacyKeyManager.");
+            }
 
             if (nonceStore != null && nonceStore.GetType().Name.StartsWith("Ef", StringComparison.OrdinalIgnoreCase))
             {

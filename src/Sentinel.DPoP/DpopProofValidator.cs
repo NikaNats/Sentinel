@@ -14,7 +14,7 @@ public sealed class DpopProofValidator : IDpopProofValidator
 
     private static readonly HashSet<string> GloballyAllowedAlgorithms = new(StringComparer.OrdinalIgnoreCase)
     {
-        "PS256", "ES256", "EdDSA", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"
+        "PS256", "ES256", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"
     };
 
     private readonly DPoPOptions _options;
@@ -55,8 +55,15 @@ public sealed class DpopProofValidator : IDpopProofValidator
         _pqcFactory = new PqcCryptoProviderFactory(verifier);
     }
 
-    public async Task<SecurityResult<DpopValidationSuccess>> ValidateAsync(
+    public Task<SecurityResult<DpopValidationSuccess>> ValidateAsync(
         DpopValidationRequest request,
+        CancellationToken cancellationToken = default) =>
+        ValidateWithNonceLookupAsync(request, null, cancellationToken);
+
+    /// <summary>Defer the remote nonce lookup until the signature and HTTP binding have been verified.</summary>
+    public async Task<SecurityResult<DpopValidationSuccess>> ValidateWithNonceLookupAsync(
+        DpopValidationRequest request,
+        Func<CancellationToken, Task<string?>>? lookupNonce,
         CancellationToken cancellationToken = default)
     {
         if (request == null)
@@ -122,7 +129,6 @@ public sealed class DpopProofValidator : IDpopProofValidator
             {
                 "EC" => alg.StartsWith("ES", StringComparison.Ordinal),
                 "RSA" => alg.StartsWith("PS", StringComparison.Ordinal),
-                "OKP" => string.Equals(alg, "EdDSA", StringComparison.Ordinal),
                 "ML-DSA" => alg.StartsWith("ML-DSA", StringComparison.Ordinal),
                 _ => false
             };
@@ -195,6 +201,12 @@ public sealed class DpopProofValidator : IDpopProofValidator
                 proofNonce = string.Empty;
             }
 
+            var expectedNonce = request.ExpectedNonce;
+            if (expectedNonce is null && lookupNonce is not null)
+            {
+                expectedNonce = await lookupNonce(cancellationToken).ConfigureAwait(false);
+            }
+
             var nonceInProofExists = !string.IsNullOrWhiteSpace(proofNonce);
 
             if (_options.RequireNonce)
@@ -204,19 +216,19 @@ public sealed class DpopProofValidator : IDpopProofValidator
                     return SecurityResultFactory.Failure<DpopValidationSuccess>("use_dpop_nonce");
                 }
 
-                if (string.IsNullOrWhiteSpace(request.ExpectedNonce))
+                if (string.IsNullOrWhiteSpace(expectedNonce))
                 {
                     return SecurityResultFactory.Failure<DpopValidationSuccess>("use_dpop_nonce");
                 }
 
-                if (!string.Equals(proofNonce, request.ExpectedNonce, StringComparison.Ordinal))
+                if (!string.Equals(proofNonce, expectedNonce, StringComparison.Ordinal))
                 {
                     return SecurityResultFactory.Failure<DpopValidationSuccess>("use_dpop_nonce");
                 }
             }
-            else if (!string.IsNullOrWhiteSpace(request.ExpectedNonce))
+            else if (!string.IsNullOrWhiteSpace(expectedNonce))
             {
-                if (!nonceInProofExists || !string.Equals(proofNonce, request.ExpectedNonce, StringComparison.Ordinal))
+                if (!nonceInProofExists || !string.Equals(proofNonce, expectedNonce, StringComparison.Ordinal))
                 {
                     return SecurityResultFactory.Failure<DpopValidationSuccess>("use_dpop_nonce");
                 }
@@ -243,11 +255,19 @@ public sealed class DpopProofValidator : IDpopProofValidator
                 return SecurityResultFactory.Failure<DpopValidationSuccess>("unsupported_key_type");
             }
 
-            if (!string.IsNullOrEmpty(request.AccessToken))
+            if (request.AccessToken is not null)
             {
-                if (!TokenHandler.CanReadToken(request.AccessToken))
+                if (string.IsNullOrWhiteSpace(request.AccessToken) || !TokenHandler.CanReadToken(request.AccessToken))
                 {
                     return SecurityResultFactory.Failure<DpopValidationSuccess>("invalid_access_token");
+                }
+
+                // RFC 9449 section 7.1 binds the proof to this exact serialized access token.
+                var expectedAth = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(request.AccessToken)));
+                if (!dpopToken.TryGetPayloadValue<string>("ath", out var ath) ||
+                    !string.Equals(ath, expectedAth, StringComparison.Ordinal))
+                {
+                    return SecurityResultFactory.Failure<DpopValidationSuccess>("invalid_ath");
                 }
 
                 var accessJwt = TokenHandler.ReadJsonWebToken(request.AccessToken);

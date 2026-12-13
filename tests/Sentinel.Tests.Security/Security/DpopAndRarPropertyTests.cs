@@ -91,10 +91,10 @@ public sealed class DpopAndRarPropertyTests
                 "urn:sentinel:finance:transfer",
                 TransactionId: "txn-property-test",
                 Amount: authAmount,
-                Currency: "USD");
+                Currency: "USD", DestinationAccount: "acc-1");
 
             var payload = JsonSerializer.Serialize(
-                new RarTransferPayload("txn-property-test", exceededAmount, "USD"),
+                new RarTransferPayload("txn-property-test", exceededAmount, "USD", "acc-1"),
                 TestJsonContext.Default.RarTransferPayload);
 
             var result = _rarValidator.Validate(detail, payload);

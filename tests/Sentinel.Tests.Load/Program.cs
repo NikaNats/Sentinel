@@ -11,6 +11,7 @@ using Sentinel.Infrastructure.DependencyInjection;
 using Sentinel.Redis.Extensions;
 using Sentinel.SdJwt;
 using Sentinel.Security.Abstractions.SSF;
+using Sentinel.Security.Diagnostics;
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
@@ -87,6 +88,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 
 builder.Services.AddAuthorizationBuilder();
+builder.Services.AddSingleton<IPrivacyKeyManager, LoadTestPrivacyKeyManager>();
+builder.Services.AddSingleton<IPrivacyPreservingHasher, PrivacyPreservingHasher>();
 
 builder.Services
     .AddRedisSecurityCaches(builder.Configuration.GetSection("Sentinel:Redis"))
@@ -149,14 +152,6 @@ app.MapDelete("/api/system/security/auth/sessions/{sessionId}", (string sessionI
     .RequireAuthorization();
 app.MapPost("/api/system/security/auth/logout-all", () => TypedResults.NoContent()).RequireAuthorization();
 app.MapDelete("/api/system/security/auth/account", () => TypedResults.NoContent()).RequireAuthorization();
-app.MapPost("/api/system/security/auth/mfa/totp/setup", (TotpSetupRequest request) => Results.StatusCode(501))
-    .RequireAuthorization();
-app.MapPost("/api/system/security/auth/mfa/totp/verify", (TotpVerifyRequest request) => Results.StatusCode(501))
-    .RequireAuthorization();
-app.MapDelete("/api/system/security/auth/mfa/totp", () => Results.StatusCode(501)).RequireAuthorization();
-app.MapGet("/api/system/security/auth/mfa/recovery-codes", () => Results.StatusCode(501)).RequireAuthorization();
-app.MapPost("/api/system/security/auth/mfa/recovery-codes/regenerate", () => Results.StatusCode(501))
-    .RequireAuthorization();
 app.MapPost("/api/system/security/auth/token-exchange",
     (TokenExchangeRequest request) => TypedResults.Ok(new TokenExchangeResponse("mock-access-token",
         "mock-refresh-token", "Bearer", 3600, "openid profile"))).AllowAnonymous();
@@ -215,3 +210,10 @@ app.MapGet("/api/v1/showcase/test/step-up", () =>
 }).RequireAuthorization();
 
 app.Run();
+
+internal sealed class LoadTestPrivacyKeyManager : IPrivacyKeyManager
+{
+    private readonly byte[] _pepper = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+
+    public ReadOnlySpan<byte> GetMasterPepper() => _pepper;
+}

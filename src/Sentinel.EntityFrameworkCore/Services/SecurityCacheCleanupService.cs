@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Sentinel.Security.Abstractions.Nonce;
 using Sentinel.Security.Abstractions.Replay;
@@ -17,22 +18,15 @@ namespace Sentinel.EntityFrameworkCore.Services;
 internal sealed class SecurityCacheCleanupService : BackgroundService
 {
     private static readonly TimeSpan CleanupInterval = TimeSpan.FromMinutes(15);
-    private readonly IJtiReplayCache _jtiCache;
-
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<SecurityCacheCleanupService> _logger;
-    private readonly IDpopNonceStore _nonceStore;
-    private readonly ISessionBlacklistCache _sessionBlacklist;
 
     public SecurityCacheCleanupService(
         ILogger<SecurityCacheCleanupService> logger,
-        IJtiReplayCache jtiCache,
-        IDpopNonceStore nonceStore,
-        ISessionBlacklistCache sessionBlacklist)
+        IServiceScopeFactory scopeFactory)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _jtiCache = jtiCache ?? throw new ArgumentNullException(nameof(jtiCache));
-        _nonceStore = nonceStore ?? throw new ArgumentNullException(nameof(nonceStore));
-        _sessionBlacklist = sessionBlacklist ?? throw new ArgumentNullException(nameof(sessionBlacklist));
+        _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
     }
 
     /// <summary>
@@ -58,17 +52,17 @@ internal sealed class SecurityCacheCleanupService : BackgroundService
                 // If one fails, the others still execute (fail-closed semantics).
                 var jtiTask = CleanupCacheAsync(
                     "JTI replay cache",
-                    () => _jtiCache.CleanupExpiredAsync(stoppingToken),
+                    sp => sp.GetRequiredService<IJtiReplayCache>().CleanupExpiredAsync(stoppingToken),
                     stoppingToken);
 
                 var nonceTask = CleanupCacheAsync(
                     "DPoP nonce store",
-                    () => _nonceStore.CleanupExpiredAsync(stoppingToken),
+                    sp => sp.GetRequiredService<IDpopNonceStore>().CleanupExpiredAsync(stoppingToken),
                     stoppingToken);
 
                 var sessionTask = CleanupCacheAsync(
                     "Session blacklist",
-                    () => _sessionBlacklist.CleanupExpiredAsync(stoppingToken),
+                    sp => sp.GetRequiredService<ISessionBlacklistCache>().CleanupExpiredAsync(stoppingToken),
                     stoppingToken);
 
                 await Task.WhenAll(jtiTask, nonceTask, sessionTask);
@@ -102,12 +96,13 @@ internal sealed class SecurityCacheCleanupService : BackgroundService
 #pragma warning disable CA1031 // Do not catch general exception types
     private async Task CleanupCacheAsync(
         string cacheName,
-        Func<Task> cleanupOperation,
+        Func<IServiceProvider, Task> cleanupOperation,
         CancellationToken cancellationToken)
     {
         try
         {
-            await cleanupOperation();
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            await cleanupOperation(scope.ServiceProvider);
             _logger.LogDebug("{CacheName} cleanup completed successfully", cacheName);
         }
         catch (OperationCanceledException)

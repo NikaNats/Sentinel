@@ -68,13 +68,13 @@ public sealed class KeycloakDpopTokenClient(string tokenEndpoint)
     {
         var request = new HttpRequestMessage(method, url);
         request.Headers.Authorization = new AuthenticationHeaderValue("DPoP", accessToken);
-        request.Headers.Add("DPoP", CreateProof(method.Method, url.ToString()));
+        request.Headers.Add("DPoP", CreateProof(method.Method, url.GetLeftPart(UriPartial.Path), accessToken));
         return request;
     }
 
     public string CreateProofForTokenEndpoint(HttpMethod method) => CreateProof(method.Method, tokenEndpoint);
 
-    private string CreateProof(string method, string url)
+    private string CreateProof(string method, string url, string? accessToken = null)
     {
         var key = new ECDsaSecurityKey(signingKey) { KeyId = Guid.NewGuid().ToString("N") };
         var jwk = JsonWebKeyConverter.ConvertFromECDsaSecurityKey(key);
@@ -103,6 +103,12 @@ public sealed class KeycloakDpopTokenClient(string tokenEndpoint)
                 ["jwk"] = jwkObject
             }
         };
+
+        if (accessToken is not null)
+        {
+            descriptor.Claims["ath"] = Base64UrlEncoder.Encode(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(accessToken)));
+        }
 
         return new JsonWebTokenHandler().CreateToken(descriptor);
     }

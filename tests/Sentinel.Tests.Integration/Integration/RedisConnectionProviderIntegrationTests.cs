@@ -1,6 +1,9 @@
 ﻿using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Sentinel.Redis;
+using Sentinel.Redis.Extensions;
+using Sentinel.Security.Abstractions.Token;
 using StackExchange.Redis;
 using Testcontainers.Redis;
 
@@ -32,6 +35,24 @@ public sealed class RedisConnectionProviderIntegrationTests : IAsyncLifetime
     {
         await _sut.DisposeAsync();
         await _redisContainer.DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RawAndAsyncConsumers_ShareOneConnection(bool rawFirst)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddRedisSecurityCaches(o => o.EndPoint = _connectionString).AddRedisEmailVerificationTokens();
+        await using var provider = services.BuildServiceProvider();
+        var connectionProvider = provider.GetRequiredService<IRedisConnectionProvider>();
+        var first = rawFirst
+            ? provider.GetRequiredService<IConnectionMultiplexer>()
+            : await connectionProvider.GetConnectionAsync(TestCancellationToken);
+        Assert.Same(first, provider.GetRequiredService<IConnectionMultiplexer>());
+        Assert.Same(first, await connectionProvider.GetConnectionAsync(TestCancellationToken));
+        Assert.NotNull(provider.GetRequiredService<IEmailVerificationTokenStore>());
     }
 
     [Fact(DisplayName =

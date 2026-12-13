@@ -47,7 +47,7 @@
 #   PLAN_NAME         plan name (default fapi2-security-profile-final-test-plan)
 #   ARTIFACTS_DIR     evidence output dir (default artifacts/fapi)
 #
-# Exit codes: 0 = PASSED (or REVIEW), 1 = FAILED/ERROR/timeout/provisioning required.
+# Exit codes: 0 = PASSED, 1 = FAILED/ERROR/timeout/provisioning required.
 set -euo pipefail
 
 # Load local settings when invoked from PowerShell through WSL/Git Bash.
@@ -321,13 +321,11 @@ if [ "$ALL_FINISHED" != true ]; then
   STATUS="ERROR"
   echo "::error::FAPI conformance timed out after ${MAX_POLL}s" >&2
 else
-  STATUS=$(printf '%s' "$RESULT_JSON" | jq -r 'if any(.[]; .result == "FAILED" or .result == "UNKNOWN") then "FAILED" elif any(.[]; .result == "REVIEW" or .result == "WARNING") then "REVIEW" else "PASSED" end')
-fi
-
-if [ "$STATUS" != "PASSED" ] && [ "$STATUS" != "FAILED" ] && [ "$STATUS" != "REVIEW" ] && \
-   [ "$STATUS" != "ERROR" ] && [ "$STATUS" != "INTERRUPTED" ] && [ "$STATUS" != "COMPLETED" ]; then
-  echo "::error::FAPI conformance timed out after ${MAX_POLL}s (last status: ${STATUS})" >&2
-  exit 1
+  STATUS=$(jq -r --argjson expected "$MODULE_COUNT" '
+    if $expected > 0 and length == $expected and
+       (map(.id) | unique | length) == $expected and
+       all(.[]; .status == "FINISHED" and .result == "PASSED")
+    then "PASSED" else "FAILED" end' <<< "$RESULT_JSON")
 fi
 
 # ---------------------------------------------------------------------------
@@ -352,7 +350,7 @@ else
 fi
 
 CERT_FILE="$ARTIFACTS_DIR/fapi-certificate.pdf"
-if [ "$STATUS" = "PASSED" ] || [ "$STATUS" = "COMPLETED" ]; then
+if [ "$STATUS" = "PASSED" ]; then
   if curl -kfsS "$SUITE_URL/api/plan/$PLAN_ID/certificate" \
       "${AUTH_HDR[@]}" -H 'Accept: application/pdf' \
       -o "$CERT_FILE" 2>/dev/null && [ -s "$CERT_FILE" ]; then
@@ -383,15 +381,12 @@ fi
     | sort -z | xargs -0 sha256sum | sed "s|$ARTIFACTS_DIR/|    |"
 } > "$ARTIFACTS_DIR/fapi-evidence-manifest.txt"
 
-if [ "$STATUS" = "PASSED" ] || [ "$STATUS" = "COMPLETED" ]; then
+if [ "$STATUS" = "PASSED" ]; then
   echo "==> FAPI 2.0 Conformance: PASSED. Certificate + evidence archived in ${ARTIFACTS_DIR}"
-  exit 0
-elif [ "$STATUS" = "REVIEW" ]; then
-  echo "::warning::FAPI 2.0 Conformance requires manual review (REVIEW). Evidence archived; audit the report before release."
   exit 0
 else
   echo "::error::FAPI 2.0 Conformance ${STATUS} - release blocked. Inspect ${ARTIFACTS_DIR}/fapi-result.json"
-  printf '%s' "$RESULT_JSON" | jq -r '.modules[]? | select(.result != "PASSED") | "    FAILING MODULE: \(.testModule // .name) -> \(.result)"' 2>/dev/null \
+  printf '%s' "$RESULT_JSON" | jq -r '.[] | select(.result != "PASSED" or .status != "FINISHED") | "    FAILING MODULE: \(.module) -> \(.result)"' 2>/dev/null \
     | head -40 || true
   echo "::error::Plan detail: ${SUITE_URL}/plan-detail.html?plan=${PLAN_ID}" >&2
   exit 1

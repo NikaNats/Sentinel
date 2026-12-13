@@ -38,12 +38,9 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
     // Strict 1-second cache used ONLY to prevent PostgreSQL stampedes when Redis is offline.
     private static readonly TimeSpan DegradedActiveTtl = TimeSpan.FromSeconds(1);
 
-    // Thread-safe singleton fields for the background revocation listener.
-    // The subscription SHARES the lifetime of the IConnectionMultiplexer and MUST NOT be
-    // torn down by any per-request (scoped/transient) instance disposal.
-    private static readonly Lock SubscriptionLock = new();
-    private static ISubscriber? _globalSubscriber;
-    private static bool _isSubscribed;
+    private readonly Lock _subscriptionLock = new();
+    private ChannelMessageQueue? _subscription;
+    private bool _disposed;
 
     private readonly IDbContextFactory<SentinelSecurityDbContext> _dbContextFactory;
     private readonly bool _hasSizeLimit;
@@ -88,13 +85,16 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
     }
 
     /// <summary>
-    ///     Instance disposal MUST NOT unsubscribe the static cross-node listener. The subscription is
-    ///     tied to the singleton <see cref="IConnectionMultiplexer" /> lifecycle and tearing it down from
-    ///     an instance would silently disable the only cross-node revocation mechanism.
+    ///     Unsubscribe this cache's queue only, preserving other listeners on the shared multiplexer.
     /// </summary>
     public void Dispose()
     {
-        // Intentionally a no-op for instance-level disposal.
+        lock (_subscriptionLock)
+        {
+            _disposed = true;
+            _subscription?.Unsubscribe(CommandFlags.FireAndForget);
+            _subscription = null;
+        }
     }
 
     /// <summary>
@@ -111,7 +111,7 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
 
         EnsureSubscribed();
 
-        var l1RevokedKey = $"revoked_session:{hashedId}";
+        var l1RevokedKey = $"{_pubSubChannel}:revoked_session:{hashedId}";
 
         // 1. Immediately fail-closed locally to prevent TOCTOU races on this specific node.
         //    L1 stores a CONFIRMED revocation (positive marker), never an "active" state.
@@ -213,7 +213,7 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
 
         var hashedId = ComputeSha256(sessionId);
-        var l1RevokedKey = $"revoked_session:{hashedId}";
+        var l1RevokedKey = $"{_pubSubChannel}:revoked_session:{hashedId}";
 
         // --- LEVEL 1: Local Revocation Cache (0-RTT Fail-Closed Fast Path) ---
         // If the key is present, the session is CONFIRMED revoked. Absence is NOT cached as "active".
@@ -255,7 +255,7 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
         // "active-not-found" decision to overcome request storms. This bounds the maximum
         // fail-open window during a Redis outage to exactly 1 second; L2/L3 are still
         // consulted once Redis recovers.
-        var degradedKey = $"degraded_active:{hashedId}";
+        var degradedKey = $"{_pubSubChannel}:degraded_active:{hashedId}";
         if (redisFailed && _memoryCache is not null && _memoryCache.TryGetValue(degradedKey, out _))
         {
             return false;
@@ -346,21 +346,21 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
     }
 
     /// <summary>
-    ///     Thread-safely initializes the shared distributed revocation listener ONCE per process.
+    ///     Initializes one distributed revocation listener per cache instance.
     ///     Pub/Sub is used proactively to pre-populate OTHER nodes' L1 caches with revocations. Because
     ///     L1 only holds positive revocations, a missed broadcast never causes a fail-open window.
     ///     Invoked eagerly from the constructor (idle-node protection) and re-entrantly guarded.
     /// </summary>
     private void EnsureSubscribed()
     {
-        if (_isSubscribed || _redisMultiplexer is null)
+        if (_redisMultiplexer is null)
         {
             return;
         }
 
-        lock (SubscriptionLock)
+        lock (_subscriptionLock)
         {
-            if (_isSubscribed)
+            if (_disposed || _subscription is not null)
             {
                 return;
             }
@@ -368,9 +368,7 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
 #pragma warning disable CA1031 // Intercept background connection glitches during startup gracefully
             try
             {
-                _globalSubscriber = _redisMultiplexer.GetSubscriber();
-                var channelQueue =
-                    _globalSubscriber.Subscribe(new RedisChannel(_pubSubChannel, RedisChannel.PatternMode.Literal));
+                var channelQueue = _redisMultiplexer.GetSubscriber().Subscribe(RedisChannel.Literal(_pubSubChannel));
 
                 channelQueue.OnMessage(message =>
                 {
@@ -389,7 +387,7 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
                     }
 
                     var hashedIdSpan = payloadSpan[..separatorIndex];
-                    var l1Key = string.Concat("revoked_session:", hashedIdSpan);
+                    var l1Key = $"{_pubSubChannel}:revoked_session:{hashedIdSpan}";
 
                     // Default to a 5-minute pre-population if the expiry is not parseable. If the entry
                     // expires sooner, L2/L3 still confirm the source of truth.
@@ -408,7 +406,7 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
                     SetL1Cache(l1Key, true, ttl);
                 });
 
-                _isSubscribed = true;
+                _subscription = channelQueue;
                 _logger.LogInformation(
                     "Thread-safe distributed L1 proactive-revocation subscription initialized on channel {Channel}.",
                     _pubSubChannel);

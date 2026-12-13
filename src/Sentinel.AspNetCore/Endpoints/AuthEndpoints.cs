@@ -90,27 +90,6 @@ internal static class AuthEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
-
-        // MFA Endpoints (501 Not Implemented - reserved for future)
-        authGroup.MapPost("/mfa/totp/setup", SetupTotpAsync)
-            .RequireAuthorization()
-            .Produces(StatusCodes.Status501NotImplemented);
-
-        authGroup.MapPost("/mfa/totp/verify", VerifyTotpAsync)
-            .RequireAuthorization()
-            .Produces(StatusCodes.Status501NotImplemented);
-
-        authGroup.MapDelete("/mfa/totp", DeleteTotpAsync)
-            .RequireAuthorization()
-            .Produces(StatusCodes.Status501NotImplemented);
-
-        authGroup.MapGet("/mfa/recovery-codes", GetRecoveryCodesAsync)
-            .RequireAuthorization()
-            .Produces(StatusCodes.Status501NotImplemented);
-
-        authGroup.MapPost("/mfa/recovery-codes/regenerate", RegenerateRecoveryCodesAsync)
-            .RequireAuthorization()
-            .Produces(StatusCodes.Status501NotImplemented);
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -407,57 +386,6 @@ internal static class AuthEndpoints
         return TypedResults.NoContent();
     }
 
-    // MFA Endpoints - 501 Not Implemented (reserved for future phases)
-
-    private static Task<IResult> SetupTotpAsync(
-        [FromBody] TotpSetupRequest request)
-    {
-        _ = request;
-        return Task.FromResult<IResult>(TypedResults.StatusCode(StatusCodes.Status501NotImplemented)
-            as IResult ?? TypedResults.Problem(
-            type: ErrorCodes.MfaNotConfigured,
-            title: "MFA management endpoints are not configured yet.",
-            statusCode: StatusCodes.Status501NotImplemented));
-    }
-
-    private static Task<IResult> VerifyTotpAsync(
-        [FromBody] TotpVerifyRequest request)
-    {
-        _ = request;
-        return Task.FromResult<IResult>(TypedResults.StatusCode(StatusCodes.Status501NotImplemented)
-            as IResult ?? TypedResults.Problem(
-            type: ErrorCodes.MfaNotConfigured,
-            title: "MFA management endpoints are not configured yet.",
-            statusCode: StatusCodes.Status501NotImplemented));
-    }
-
-    private static Task<IResult> DeleteTotpAsync()
-    {
-        return Task.FromResult<IResult>(TypedResults.StatusCode(StatusCodes.Status501NotImplemented)
-            as IResult ?? TypedResults.Problem(
-            type: ErrorCodes.MfaNotConfigured,
-            title: "MFA management endpoints are not configured yet.",
-            statusCode: StatusCodes.Status501NotImplemented));
-    }
-
-    private static Task<IResult> GetRecoveryCodesAsync()
-    {
-        return Task.FromResult<IResult>(TypedResults.StatusCode(StatusCodes.Status501NotImplemented)
-            as IResult ?? TypedResults.Problem(
-            type: ErrorCodes.MfaNotConfigured,
-            title: "MFA management endpoints are not configured yet.",
-            statusCode: StatusCodes.Status501NotImplemented));
-    }
-
-    private static Task<IResult> RegenerateRecoveryCodesAsync()
-    {
-        return Task.FromResult<IResult>(TypedResults.StatusCode(StatusCodes.Status501NotImplemented)
-            as IResult ?? TypedResults.Problem(
-            type: ErrorCodes.MfaNotConfigured,
-            title: "MFA management endpoints are not configured yet.",
-            statusCode: StatusCodes.Status501NotImplemented));
-    }
-
     // ─────────────────────────────────────────────────────────────────────────────
     // DTOs (Preserved for compatibility)
     // ─────────────────────────────────────────────────────────────────────────────
@@ -467,10 +395,6 @@ internal static class AuthEndpoints
     public sealed record RevokeRequest(string RefreshToken);
 
     public sealed record ChangePasswordRequest(string NewPassword);
-
-    public sealed record TotpSetupRequest(string DeviceName);
-
-    public sealed record TotpVerifyRequest(string Code);
 
     public sealed record TokenResponseDto(
         [property: System.Text.Json.Serialization.JsonPropertyName("access_token")] string AccessToken,

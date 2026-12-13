@@ -501,6 +501,43 @@ public sealed class DpopProofValidatorTests : IDisposable
         result.IsSuccess.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("different-token")]
+    [InlineData("matching")]
+    public async Task ResourceProofRequiresExactAccessTokenHash(string? binding)
+    {
+        const string url = "https://api.io/resource";
+        var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Claims = new Dictionary<string, object>
+            {
+                ["cnf"] = new Dictionary<string, string> { ["jkt"] = Base64UrlEncoder.Encode(_securityKey.ComputeJwkThumbprint()) }
+            },
+            SigningCredentials = new SigningCredentials(_securityKey, SecurityAlgorithms.EcdsaSha256)
+        });
+        var matches = binding == "matching";
+        var proof = TestJwtBuilder.CreateValidProof(_securityKey, "ES256", _publicJwk, "GET", url,
+            accessToken: matches ? token : binding);
+        if (matches)
+        {
+            _replayCache.ExpectSuccess();
+        }
+        else
+        {
+            _replayCache.ExpectNoCalls();
+        }
+
+        var result = await _validator.ValidateAsync(new DpopValidationRequest(proof, "GET", new Uri(url), token),
+            TestCancellationToken);
+        result.IsSuccess.Should().Be(matches);
+        if (!matches)
+        {
+            result.ErrorMessage.Should().Be("invalid_ath");
+        }
+        _replayCache.Verify();
+    }
+
     private string CreateSignedProof(
         string method,
         string uri,

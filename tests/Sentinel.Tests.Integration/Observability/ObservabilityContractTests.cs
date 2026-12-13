@@ -47,7 +47,7 @@ public sealed class ObservabilityContractTests(ObservabilityContractFactory fact
         var rawJti = new JsonWebToken(accessToken).GetPayloadValue<string>("jti");
 
         // Request 1: valid proof (no stored nonce yet) -> 200 + DPoP-Nonce rotation.
-        var firstProof = CreateDpopProof(securityKey, jwkObject, Guid.NewGuid().ToString("N"), requestUrl, null);
+        var firstProof = CreateDpopProof(securityKey, jwkObject, Guid.NewGuid().ToString("N"), requestUrl, null, accessToken);
         using var req1 = new HttpRequestMessage(HttpMethod.Get, requestUri);
         req1.Headers.Authorization = new AuthenticationHeaderValue("DPoP", accessToken);
         req1.Headers.Add("DPoP", firstProof);
@@ -58,7 +58,7 @@ public sealed class ObservabilityContractTests(ObservabilityContractFactory fact
         var nonce = nonceValues!.First();
 
         // Request 2: SAME access token (jti replay), fresh proof jti, consumed nonce -> 401.
-        var replayProof = CreateDpopProof(securityKey, jwkObject, Guid.NewGuid().ToString("N"), requestUrl, nonce);
+        var replayProof = CreateDpopProof(securityKey, jwkObject, Guid.NewGuid().ToString("N"), requestUrl, nonce, accessToken);
         using var req2 = new HttpRequestMessage(HttpMethod.Get, requestUri);
         req2.Headers.Authorization = new AuthenticationHeaderValue("DPoP", accessToken);
         req2.Headers.Add("DPoP", replayProof);
@@ -112,7 +112,7 @@ public sealed class ObservabilityContractTests(ObservabilityContractFactory fact
         // Validly signed proof bound to the WRONG URL: passes parse + signature checks,
         // fails RFC 9449 htu binding inside validator.ValidateAsync.
         var wrongUrl = new Uri(client.BaseAddress!, "/v1/other").ToString();
-        var proof = CreateDpopProof(securityKey, jwkObject, Guid.NewGuid().ToString("N"), wrongUrl, null);
+        var proof = CreateDpopProof(securityKey, jwkObject, Guid.NewGuid().ToString("N"), wrongUrl, null, accessToken);
 
         using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
         request.Headers.Authorization = new AuthenticationHeaderValue("DPoP", accessToken);
@@ -166,11 +166,13 @@ public sealed class ObservabilityContractTests(ObservabilityContractFactory fact
     }
 
     private static string CreateDpopProof(ECDsaSecurityKey securityKey, Dictionary<string, string> jwkObject,
-        string jti, string url, string? nonce)
+        string jti, string url, string? nonce, string accessToken)
     {
         var claims = new Dictionary<string, object>
         {
             ["jti"] = jti,
+            ["ath"] = Base64UrlEncoder.Encode(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(accessToken))),
             ["htm"] = "GET",
             ["htu"] = url,
             ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()

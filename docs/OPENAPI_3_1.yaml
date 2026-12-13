@@ -102,12 +102,6 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
-    Problem501:
-      description: MFA management not configured
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/ProblemDetails'
   schemas:
     ProblemDetails:
       type: object
@@ -197,20 +191,6 @@ components:
       - newPassword
       properties:
         newPassword:
-          type: string
-    TotpSetupRequest:
-      type: object
-      required:
-      - deviceName
-      properties:
-        deviceName:
-          type: string
-    TotpVerifyRequest:
-      type: object
-      required:
-      - code
-      properties:
-        code:
           type: string
     TokenExchangeRequest:
       type: object
@@ -553,88 +533,6 @@ paths:
           $ref: '#/components/responses/Problem500'
         '503':
           $ref: '#/components/responses/Problem503'
-  /api/system/security/auth/mfa/totp/setup:
-    post:
-      tags:
-      - MFA
-      summary: Reserved endpoint for TOTP setup (not implemented)
-      operationId: setupTotp
-      security:
-      - BearerAuth: []
-        DPoPProof: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TotpSetupRequest'
-      responses:
-        '401':
-          $ref: '#/components/responses/Problem401'
-        '501':
-          $ref: '#/components/responses/Problem501'
-  /api/system/security/auth/mfa/totp/verify:
-    post:
-      tags:
-      - MFA
-      summary: Reserved endpoint for TOTP verification (not implemented)
-      operationId: verifyTotp
-      security:
-      - BearerAuth: []
-        DPoPProof: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TotpVerifyRequest'
-      responses:
-        '401':
-          $ref: '#/components/responses/Problem401'
-        '501':
-          $ref: '#/components/responses/Problem501'
-  /api/system/security/auth/mfa/totp:
-    delete:
-      tags:
-      - MFA
-      summary: Reserved endpoint for TOTP deletion (not implemented)
-      operationId: deleteTotp
-      security:
-      - BearerAuth: []
-        DPoPProof: []
-      responses:
-        '401':
-          $ref: '#/components/responses/Problem401'
-        '501':
-          $ref: '#/components/responses/Problem501'
-  /api/system/security/auth/mfa/recovery-codes:
-    get:
-      tags:
-      - MFA
-      summary: Reserved endpoint for recovery code retrieval (not implemented)
-      operationId: getRecoveryCodes
-      security:
-      - BearerAuth: []
-        DPoPProof: []
-      responses:
-        '401':
-          $ref: '#/components/responses/Problem401'
-        '501':
-          $ref: '#/components/responses/Problem501'
-  /api/system/security/auth/mfa/recovery-codes/regenerate:
-    post:
-      tags:
-      - MFA
-      summary: Reserved endpoint for recovery code regeneration (not implemented)
-      operationId: regenerateRecoveryCodes
-      security:
-      - BearerAuth: []
-        DPoPProof: []
-      responses:
-        '401':
-          $ref: '#/components/responses/Problem401'
-        '501':
-          $ref: '#/components/responses/Problem501'
   /api/system/security/auth/token-exchange:
     post:
       tags:

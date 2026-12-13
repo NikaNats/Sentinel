@@ -89,7 +89,9 @@ public static class KeycloakModuleBuilderExtensions
             })
             .AddHttpMessageHandler<KeycloakAdminCircuitBreakerHandler>()
             .AddHttpMessageHandler<KeycloakAdminAuthHandler>();
-        _ = builder.Services.AddHttpClient<IIdentityFederationProvider, KeycloakFederationService>((sp, client) =>
+        // The startup configurator is a singleton. Create a named client per federation operation.
+        builder.Services.TryAddSingleton<IIdentityFederationProvider, KeycloakFederationService>();
+        _ = builder.Services.AddHttpClient(nameof(IIdentityFederationProvider), (sp, client) =>
             {
                 var keycloakOptions = sp.GetRequiredService<IOptions<KeycloakOptions>>().Value;
                 if (!KeycloakAuthorityEndpoints.TryBuild(keycloakOptions.Authority.TrimEnd('/'), out _,

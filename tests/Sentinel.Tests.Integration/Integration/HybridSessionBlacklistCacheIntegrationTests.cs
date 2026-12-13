@@ -108,6 +108,34 @@ public sealed class HybridSessionBlacklistCacheIntegrationTests : IAsyncLifetime
             _redisContainer.DisposeAsync().AsTask());
     }
 
+    [Fact]
+    public async Task SeparateSubscriptions_IsolatePrefixesAndDisposeIndependently()
+    {
+        using var other = new HybridSessionBlacklistCache(
+            _redisCache, NullLogger<HybridSessionBlacklistCache>.Instance, _dbContextFactory,
+            TimeProvider.System, "other:", _memoryCache, _memoryCacheOptions, _redisConnection);
+        var subscriber = _redisConnection!.GetSubscriber();
+        var expires = DateTimeOffset.UtcNow.AddMinutes(2).ToUnixTimeSeconds();
+        var hashedId = ComputeSha256("session");
+        await subscriber.PublishAsync(RedisChannel.Literal("other:session:invalidations"), $"{hashedId}|{expires}");
+        await WaitForMarkerAsync("other:");
+        Assert.False(_memoryCache.TryGetValue($"{_redisOptions.KeyPrefix}session:invalidations:revoked_session:{hashedId}", out _));
+
+        other.Dispose();
+        await subscriber.PublishAsync(RedisChannel.Literal($"{_redisOptions.KeyPrefix}session:invalidations"), $"{hashedId}|{expires}");
+        await WaitForMarkerAsync(_redisOptions.KeyPrefix);
+
+        async Task WaitForMarkerAsync(string prefix)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            while (!_memoryCache.TryGetValue($"{prefix}session:invalidations:revoked_session:{hashedId}", out _))
+            {
+                await Task.Delay(20, timeout.Token);
+            }
+        }
+    }
+
     [Fact(DisplayName =
         "✅ Write-Through: Session persists to real Postgres, propagates to Redis, and sets L1 revoked marker")]
     public async Task Production_WriteThrough_PersistsToPostgres_AndCachesInRedis_AndSetsL1Revoked()
@@ -140,7 +168,7 @@ public sealed class HybridSessionBlacklistCacheIntegrationTests : IAsyncLifetime
         isCached.Should().BeTrue();
 
         // SECURITY INVARIANT: L1 stores a CONFIRMED revocation (fail-closed), never an "active" state.
-        _memoryCache.TryGetValue($"revoked_session:{hashedId}", out _).Should().BeTrue();
+        _memoryCache.TryGetValue($"{_redisOptions.KeyPrefix}session:invalidations:revoked_session:{hashedId}", out _).Should().BeTrue();
         _memoryCache.TryGetValue($"active_session:{hashedId}", out _).Should().BeFalse();
     }
 
@@ -153,7 +181,7 @@ public sealed class HybridSessionBlacklistCacheIntegrationTests : IAsyncLifetime
         var hashedId = ComputeSha256(sessionId);
 
         // Pre-populate the shared L1 with a CONFIRMED revocation.
-        _memoryCache.Set($"revoked_session:{hashedId}", true, new MemoryCacheEntryOptions().SetSize(1));
+        _memoryCache.Set($"{_redisOptions.KeyPrefix}session:invalidations:revoked_session:{hashedId}", true, new MemoryCacheEntryOptions().SetSize(1));
 
         var crashingDbFactoryMock = new Mock<IDbContextFactory<SentinelSecurityDbContext>>(MockBehavior.Strict);
         var crashingRedisMock = new Mock<IRedisConnectionProvider>(MockBehavior.Strict);

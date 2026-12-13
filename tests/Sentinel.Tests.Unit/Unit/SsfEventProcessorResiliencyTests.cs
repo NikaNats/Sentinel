@@ -1,3 +1,4 @@
+using Sentinel.Security.Abstractions.Replay;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -11,6 +12,15 @@ namespace Sentinel.Tests.Unit.Unit;
 
 public sealed class SsfEventProcessorResiliencyTests
 {
+    private static IJtiReplayCache CreateReplayCache()
+    {
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        var cache = new Mock<IJtiReplayCache>();
+        cache.Setup(x => x.TryMarkUsedAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string key, DateTimeOffset _, CancellationToken _) => used.Add(key));
+        return cache.Object;
+    }
+
     private const string SessionRevokedEventType =
         "https://schemas.openid.net/secevent/caep/event-type/session-revoked";
 
@@ -36,6 +46,7 @@ public sealed class SsfEventProcessorResiliencyTests
             revocation,
             options,
             NullLogger<SsfEventProcessor>.Instance,
+            CreateReplayCache(),
             timeProvider ?? TimeProvider.System);
     }
 

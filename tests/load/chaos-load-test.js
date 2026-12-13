@@ -62,7 +62,7 @@ export const options = {
 };
 
 async function doTransfer(entry, token, nonce) {
-  const proof = await signProofFor(entry, 'POST', `${BASE_URL}/api/v1/finance/transfer`, nonce);
+  const proof = await signProofFor(entry, 'POST', `${BASE_URL}/api/v1/finance/transfer`, nonce, token);
   const params = {
     headers: {
       'Authorization': `DPoP ${token}`,

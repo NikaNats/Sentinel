@@ -1,0 +1,8 @@
+<Project>
+  <ItemGroup>
+    <!-- Service the pinned SDK's Native AOT compiler (GHSA-p3jp-9v83-76w9). -->
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler">
+      <ILCompilerPackVersion Condition="'%(TargetFramework)' == 'net10.0'">$(SentinelILCompilerVersion)</ILCompilerPackVersion>
+    </KnownILCompilerPack>
+  </ItemGroup>
+</Project>

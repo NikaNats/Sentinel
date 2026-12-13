@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using Sentinel.Security.Abstractions.Replay;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -25,6 +28,7 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
     private readonly ISessionBlacklistCache _blacklistCache;
     private readonly ILogger<SsfEventProcessor> _logger;
     private readonly SsfProcessingOptions _options;
+    private readonly IJtiReplayCache _replayCache;
     private readonly TimeProvider _timeProvider;
     private readonly ISsfTokenValidator _tokenValidator;
 
@@ -36,6 +40,7 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
     /// <param name="authRevocationService">Revokes auth for entire subjects.</param>
     /// <param name="options">Configuration for event processing (from DI).</param>
     /// <param name="logger">Logger for diagnostics and security events.</param>
+    /// <param name="replayCache">Shared store for issuer-scoped SET identifiers.</param>
     /// <param name="timeProvider">Time provider for testability; defaults to System.</param>
     /// <remarks>
     ///     ✅ FIX: Strict DI injection, no nullable options, use TimeProvider for testability.
@@ -47,6 +52,7 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
         IAuthRevocationService authRevocationService,
         IOptions<SsfProcessingOptions> options,
         ILogger<SsfEventProcessor> logger,
+        IJtiReplayCache replayCache,
         TimeProvider? timeProvider = null)
     {
         _tokenValidator = tokenValidator ?? throw new ArgumentNullException(nameof(tokenValidator));
@@ -56,6 +62,7 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
         _options = options?.Value ??
                    throw new ArgumentNullException(nameof(options)); // ✅ FIX: Let DI container guarantee presence
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _replayCache = replayCache ?? throw new ArgumentNullException(nameof(replayCache));
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
@@ -110,6 +117,21 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
             }
 
             // ✅ FIX: Eliminate inline magic numbers, trust Options
+            var token = validation.Token;
+            if (string.IsNullOrWhiteSpace(token.Issuer) || string.IsNullOrWhiteSpace(token.Jti))
+            {
+                return SecurityResult.Failure("SET issuer and jti are required.");
+            }
+
+            // Reserve before any revocation. A partial failure must not replay completed side effects.
+            var identity = Encoding.UTF8.GetBytes($"{token.Issuer.Length}:{token.Issuer}{token.Jti}");
+            var key = $"ssf:{Convert.ToHexString(SHA256.HashData(identity))}";
+            var expiry = token.IssuedAtDateTimeOffset.Add(maxAge).AddSeconds(1);
+            if (!await _replayCache.TryMarkUsedAsync(key, expiry, cancellationToken))
+            {
+                return SecurityResult.Failure("SET replay detected.");
+            }
+
             var ttl = TimeSpan.FromSeconds(_options.SessionRevocationTtlSeconds);
             var hasFailures = false;
 

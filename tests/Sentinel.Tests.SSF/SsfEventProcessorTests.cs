@@ -1,3 +1,4 @@
+using Sentinel.Security.Abstractions.Replay;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -21,6 +22,15 @@ namespace Sentinel.Tests.SSF;
 public sealed class SsfEventProcessorTests
 {
     // IANA-registered CAEP event URIs per the specification
+    private static IJtiReplayCache CreateReplayCache()
+    {
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        var cache = new Mock<IJtiReplayCache>();
+        cache.Setup(x => x.TryMarkUsedAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string key, DateTimeOffset _, CancellationToken _) => used.Add(key));
+        return cache.Object;
+    }
+
     private const string SessionRevokedUri = "https://schemas.openid.net/secevent/caep/event-type/session-revoked";
 
     private const string UserStatusChangedUri =
@@ -52,6 +62,7 @@ public sealed class SsfEventProcessorTests
             _revocation,
             _options,
             NullLogger<SsfEventProcessor>.Instance,
+            CreateReplayCache(),
             TimeProvider.System);
     }
 
@@ -171,6 +182,7 @@ public sealed class SsfEventProcessorTests
             _revocation,
             _options,
             NullLogger<SsfEventProcessor>.Instance,
+            CreateReplayCache(),
             TimeProvider.System);
 
         // Act
@@ -255,6 +267,19 @@ public sealed class SsfEventProcessorTests
     }
 
     // Helper: Creates a token with full control over temporal and event values
+    [Fact]
+    public async Task ProcessAsync_RejectsMissingAndDuplicateJtiButScopesByIssuer()
+    {
+        var token = CreateToken([]);
+        _validator.CustomResult = SsfValidationResult.Success(token with { Jti = " " });
+        (await _sut.ProcessAsync("missing", TestCancellationToken)).IsSuccess.Should().BeFalse();
+        _validator.CustomResult = SsfValidationResult.Success(token);
+        (await _sut.ProcessAsync("first", TestCancellationToken)).IsSuccess.Should().BeTrue();
+        (await _sut.ProcessAsync("repeat", TestCancellationToken)).IsSuccess.Should().BeFalse();
+        _validator.CustomResult = SsfValidationResult.Success(token with { Issuer = "https://other.example" });
+        (await _sut.ProcessAsync("other", TestCancellationToken)).IsSuccess.Should().BeTrue();
+    }
+
     private static SsfEventToken CreateToken(
         Dictionary<string, JsonElement> events,
         string sub = "user-1",

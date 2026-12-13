@@ -86,6 +86,8 @@ public sealed class RateLimitingBypassAttemptsTests(SentinelApiFactory factory)
         var claims = new Dictionary<string, object>
         {
             ["jti"] = Guid.NewGuid().ToString("N"),
+            ["ath"] = Base64UrlEncoder.Encode(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(accessToken))),
             ["htm"] = method.Method,
             ["htu"] = requestUrl,
             ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()

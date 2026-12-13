@@ -4,7 +4,7 @@ using Sentinel.Security.Abstractions.Identity;
 
 namespace Sentinel.Keycloak.Services;
 
-internal sealed class KeycloakFederationService(HttpClient httpClient) : IIdentityFederationProvider
+internal sealed class KeycloakFederationService(IHttpClientFactory clientFactory) : IIdentityFederationProvider
 {
     public async Task ConfigureGoogleProviderAsync(
         string clientId,
@@ -77,6 +77,7 @@ internal sealed class KeycloakFederationService(HttpClient httpClient) : IIdenti
 
     private async Task UpsertIdentityProviderAsync(KeycloakIdentityProviderPayload payload, CancellationToken ct)
     {
+        using var httpClient = clientFactory.CreateClient(nameof(IIdentityFederationProvider));
         var instancePath = $"identity-provider/instances/{Uri.EscapeDataString(payload.Alias)}";
         using var getResponse = await httpClient.GetAsync(instancePath, ct);
 

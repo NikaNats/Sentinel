@@ -12,6 +12,9 @@ namespace Sentinel.Tests.Unit.Unit;
 public sealed class RedisIdempotencyStoreTests
 {
     private const string RequestKey = "idempotency:user-1:payment-txn-999";
+    private readonly IdempotencyLease _lease = new(RequestKey, "fingerprint");
+    private string LockValue => $"IN_PROGRESS:{_lease.Fingerprint}:{_lease.Owner:N}";
+
     private readonly Mock<IDatabase> _databaseMock;
     private readonly TimeSpan _inProgressTtl = TimeSpan.FromSeconds(5);
     private readonly Mock<IConnectionMultiplexer> _multiplexerMock;
@@ -42,7 +45,7 @@ public sealed class RedisIdempotencyStoreTests
         _databaseMock
             .SetupSequence(x => x.StringSetAsync(
                 RequestKey,
-                "IN_PROGRESS",
+                LockValue,
                 _inProgressTtl,
                 When.NotExists,
                 CommandFlags.None))
@@ -54,7 +57,7 @@ public sealed class RedisIdempotencyStoreTests
             .ReturnsAsync(RedisValue.Null);
 
         // Act
-        var (state, cachedResponse) = await _sut.TryAcquireAsync(RequestKey, _inProgressTtl, CancellationToken.None);
+        var (state, cachedResponse) = await _sut.TryAcquireAsync(_lease, _inProgressTtl, CancellationToken.None);
 
         // Assert
         state.Should().Be(IdempotencyAcquireResult.Acquired,
@@ -62,7 +65,7 @@ public sealed class RedisIdempotencyStoreTests
         cachedResponse.Should().BeNull();
 
         _databaseMock.Verify(
-            x => x.StringSetAsync(RequestKey, "IN_PROGRESS", _inProgressTtl, When.NotExists, CommandFlags.None),
+            x => x.StringSetAsync(RequestKey, LockValue, _inProgressTtl, When.NotExists, CommandFlags.None),
             Times.Exactly(2));
         _databaseMock.Verify(x => x.StringGetAsync(RequestKey, CommandFlags.None), Times.Once);
     }
@@ -75,7 +78,7 @@ public sealed class RedisIdempotencyStoreTests
         _databaseMock
             .Setup(x => x.StringSetAsync(
                 RequestKey,
-                "IN_PROGRESS",
+                LockValue,
                 _inProgressTtl,
                 When.NotExists,
                 CommandFlags.None))
@@ -86,7 +89,7 @@ public sealed class RedisIdempotencyStoreTests
             .ReturnsAsync(RedisValue.Null);
 
         // Act
-        var (state, cachedResponse) = await _sut.TryAcquireAsync(RequestKey, _inProgressTtl, CancellationToken.None);
+        var (state, cachedResponse) = await _sut.TryAcquireAsync(_lease, _inProgressTtl, CancellationToken.None);
 
         // Assert
         state.Should().Be(IdempotencyAcquireResult.InProgress,
@@ -94,7 +97,7 @@ public sealed class RedisIdempotencyStoreTests
         cachedResponse.Should().BeNull();
 
         _databaseMock.Verify(
-            x => x.StringSetAsync(RequestKey, "IN_PROGRESS", _inProgressTtl, When.NotExists, CommandFlags.None),
+            x => x.StringSetAsync(RequestKey, LockValue, _inProgressTtl, When.NotExists, CommandFlags.None),
             Times.Exactly(3));
         _databaseMock.Verify(x => x.StringGetAsync(RequestKey, CommandFlags.None), Times.Exactly(3));
     }
@@ -109,7 +112,7 @@ public sealed class RedisIdempotencyStoreTests
         _databaseMock
             .Setup(x => x.StringSetAsync(
                 RequestKey,
-                "IN_PROGRESS",
+                LockValue,
                 _inProgressTtl,
                 When.NotExists,
                 CommandFlags.None))
@@ -117,10 +120,10 @@ public sealed class RedisIdempotencyStoreTests
 
         _databaseMock
             .Setup(x => x.StringGetAsync(RequestKey, CommandFlags.None))
-            .ReturnsAsync(json);
+            .ReturnsAsync($"COMPLETED:{_lease.Fingerprint}:{json}");
 
         // Act
-        var (state, response) = await _sut.TryAcquireAsync(RequestKey, _inProgressTtl, CancellationToken.None);
+        var (state, response) = await _sut.TryAcquireAsync(_lease, _inProgressTtl, CancellationToken.None);
 
         // Assert
         state.Should().Be(IdempotencyAcquireResult.Completed);
@@ -128,5 +131,43 @@ public sealed class RedisIdempotencyStoreTests
         response!.StatusCode.Should().Be(200);
         response.ContentType.Should().Be("application/json");
         response.Body.Should().BeEquivalentTo(cachedResponse.Body);
+    }
+
+    [Theory]
+    [InlineData("IN_PROGRESS:other:owner")]
+    [InlineData("COMPLETED:other:{}")]
+    [InlineData("IN_PROGRESS")]
+    public async Task DifferentOrMissingFingerprintNeverReplays(string value)
+    {
+        _databaseMock.Setup(x => x.StringSetAsync(RequestKey, LockValue, _inProgressTtl,
+            When.NotExists, CommandFlags.None)).ReturnsAsync(false);
+        _databaseMock.Setup(x => x.StringGetAsync(RequestKey, CommandFlags.None)).ReturnsAsync(value);
+        var result = await _sut.TryAcquireAsync(_lease, _inProgressTtl, TestContext.Current.CancellationToken);
+        Assert.Equal(IdempotencyAcquireResult.Mismatch, result.State);
+        Assert.Null(result.Response);
+    }
+
+    [Fact]
+    public async Task LostLeaseUsesOwnerCheckedScriptsAndDoesNotReportCompletion()
+    {
+        _databaseMock.Setup(x => x.ScriptEvaluateAsync(
+                It.Is<string>(s => s.Contains("GET") && s.Contains("PSETEX")),
+                It.Is<RedisKey[]>(keys => keys.Length == 1 && keys[0] == RequestKey),
+                It.Is<RedisValue[]>(values => values.Length == 3 && values[0] == LockValue && values[1] == 5000),
+                CommandFlags.None))
+            .ReturnsAsync(RedisResult.Create((long)0));
+
+        _databaseMock.Setup(x => x.ScriptEvaluateAsync(
+                It.Is<string>(s => s.Contains("GET") && s.Contains("DEL")),
+                It.Is<RedisKey[]>(keys => keys.Length == 1 && keys[0] == RequestKey),
+                It.Is<RedisValue[]>(values => values.Length == 1 && values[0] == LockValue),
+                CommandFlags.None))
+            .ReturnsAsync(RedisResult.Create((long)0));
+
+        await Assert.ThrowsAsync<Sentinel.Security.Abstractions.Exceptions.IdempotencyStoreUnavailableException>(
+            () => _sut.MarkCompletedAsync(_lease, new CachedHttpResponse(200, "text/plain", []),
+                _inProgressTtl, TestContext.Current.CancellationToken));
+        await _sut.ReleaseAsync(_lease, TestContext.Current.CancellationToken);
+        _databaseMock.VerifyAll();
     }
 }

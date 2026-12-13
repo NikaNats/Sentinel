@@ -204,6 +204,8 @@ public sealed class DpopValidationMiddlewareTests : IDisposable
         var payload = new Dictionary<string, object>
         {
             ["jti"] = Guid.NewGuid().ToString("N"),
+            ["ath"] = Base64UrlEncoder.Encode(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes("access-token-abc"))),
             ["htm"] = "POST",
             ["htu"] = TargetUrl,
             ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
@@ -235,7 +237,7 @@ public sealed class DpopValidationMiddlewareTests : IDisposable
         const string expectedNonce = "active-nonce-777";
         const string newNonce = "new-nonce-888";
         var dpopProof = CreateValidDpopProof("GET", TargetUrl, expectedNonce);
-        var context = CreateHttpContextWithHeaders("DPoP token", dpopProof);
+        var context = CreateHttpContextWithHeaders("DPoP access-token-abc", dpopProof);
 
         var responseFeature = new FakeHttpResponseFeature();
         context.Features.Set<IHttpResponseFeature>(responseFeature);
@@ -279,7 +281,7 @@ public sealed class DpopValidationMiddlewareTests : IDisposable
         const string expectedNonce = "active-nonce-777";
         const string newNonce = "new-nonce-888";
         var dpopProof = CreateValidDpopProof("GET", TargetUrl, expectedNonce);
-        var context = CreateHttpContextWithHeaders("DPoP token", dpopProof);
+        var context = CreateHttpContextWithHeaders("DPoP access-token-abc", dpopProof);
 
         var responseFeature = new FakeHttpResponseFeature();
         context.Features.Set<IHttpResponseFeature>(responseFeature);
@@ -375,11 +377,36 @@ public sealed class DpopValidationMiddlewareTests : IDisposable
         await act.Should().NotThrowAsync();
     }
 
+    [Fact]
+    public async Task InvalidSignatureDoesNotBlacklistKeyAndFailureIsPaddedBeforeWrite()
+    {
+        var proof = CreateValidDpopProof("POST", TargetUrl);
+        var signature = proof.LastIndexOf('.') + 1;
+        var forged = proof[..signature] + (proof[signature] == 'A' ? "B" : "A") + proof[(signature + 1)..];
+        var context = CreateHttpContextWithHeaders("DPoP access-token-abc", forged);
+        var middleware = new DpopValidationMiddleware(_ => throw new InvalidOperationException(),
+            _thumbprintComputer, _timeProvider, _l1Cache, _logger, _dpopOptions);
+
+        var validator = new DpopProofValidator(
+            Mock.Of<Sentinel.Security.Abstractions.Replay.IJtiReplayCache>(), _dpopOptions);
+        var pending = middleware.InvokeAsync(context, validator, _nonceStoreMock.Object);
+        context.Response.Body.Length.Should().Be(0);
+        await pending;
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+        context.Response.Body.Length.Should().BePositive();
+        _l1Cache.IsTemporarilyBlacklisted(_thumbprint).Should().BeFalse();
+        _l1Cache.IsTemporarilyBlacklisted(Base64UrlEncoder.Encode(
+            SHA256.HashData(Encoding.UTF8.GetBytes(forged)))).Should().BeTrue();
+    }
+
     private string CreateValidDpopProof(string method, string url, string? nonce = null)
     {
         var claims = new Dictionary<string, object>
         {
             ["jti"] = Guid.NewGuid().ToString("N"),
+            ["ath"] = Base64UrlEncoder.Encode(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes("access-token-abc"))),
             ["htm"] = method,
             ["htu"] = url,
             ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()

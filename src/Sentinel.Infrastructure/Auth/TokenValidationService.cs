@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Sentinel.Security.Abstractions.Exceptions;
 using Sentinel.Security.Abstractions.Replay;
 using Sentinel.Security.Abstractions.Security;
@@ -35,6 +36,19 @@ public sealed class TokenValidationService
         IJtiReplayCache? replayCache = null,
         ISecurityEventEmitter? securityEventEmitter = null,
         IConfiguration? configuration = null)
+        : this(null, sessionBlacklist, logger, timeProvider, replayCache, securityEventEmitter, configuration)
+    {
+    }
+
+    /// <summary>Only an explicit Development environment permits a missing replay store.</summary>
+    public TokenValidationService(
+        IHostEnvironment? environment,
+        ISessionBlacklistCache sessionBlacklist,
+        ILogger<TokenValidationService> logger,
+        TimeProvider? timeProvider = null,
+        IJtiReplayCache? replayCache = null,
+        ISecurityEventEmitter? securityEventEmitter = null,
+        IConfiguration? configuration = null)
     {
         _sessionBlacklist = sessionBlacklist ?? throw new ArgumentNullException(nameof(sessionBlacklist));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -42,6 +56,10 @@ public sealed class TokenValidationService
         _replayCache = replayCache;
         _securityEventEmitter = securityEventEmitter;
         _jtiReplayEnforcementEnabled = configuration?.GetValue<bool>("FeatureFlags:Auth:JtiReplayEnforcement") ?? false;
+        if (_jtiReplayEnforcementEnabled && replayCache is null && environment?.IsDevelopment() != true)
+        {
+            throw new InvalidOperationException("FeatureFlags:Auth:JtiReplayEnforcement requires IJtiReplayCache outside Development.");
+        }
     }
 
     /// <summary>

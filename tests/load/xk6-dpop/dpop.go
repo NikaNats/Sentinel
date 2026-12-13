@@ -150,6 +150,9 @@ func signES256(method, url, jwkJSON string, opts map[string]interface{}) (string
 		`{"alg":"ES256","typ":"dpop+jwt","jwk":{"kty":"EC","crv":"P-256","x":%q,"y":%q}}`,
 		jwk.X, jwk.Y)
 	payload := fmt.Sprintf(`{"jti":%q,"htm":%q,"htu":%q,"iat":%d`, jti, method, url, iat)
+	if ath, ok := opts["ath"].(string); ok && ath != "" {
+		payload += `,"ath":` + strconv.Quote(ath)
+	}
 	if nonce != "" {
 		payload += `,"nonce":` + strconv.Quote(nonce)
 	}

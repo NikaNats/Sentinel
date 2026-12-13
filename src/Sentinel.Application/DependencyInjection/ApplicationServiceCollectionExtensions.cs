@@ -17,7 +17,7 @@ public static class ApplicationServiceCollectionExtensions
         // When called without configuration, register handlers but skip configuration binding
         services.AddSingleton<IAuthorizationHandler, ScopeAuthorizationHandler>();
         services.AddSingleton<IAuthorizationHandler, AcrAuthorizationHandler>();
-        services.AddSingleton<IAuthorizationHandler, UmaResourceAuthorizationHandler>();
+        services.AddScoped<IAuthorizationHandler, UmaResourceAuthorizationHandler>();
         services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
 
         // Register default options
@@ -55,7 +55,7 @@ public static class ApplicationServiceCollectionExtensions
         // Register authorization handlers
         services.AddSingleton<IAuthorizationHandler, ScopeAuthorizationHandler>();
         services.AddSingleton<IAuthorizationHandler, AcrAuthorizationHandler>();
-        services.AddSingleton<IAuthorizationHandler, UmaResourceAuthorizationHandler>();
+        services.AddScoped<IAuthorizationHandler, UmaResourceAuthorizationHandler>();
         services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
 
         // Bind configuration options from appsettings.json

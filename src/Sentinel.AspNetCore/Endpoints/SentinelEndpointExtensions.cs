@@ -39,10 +39,25 @@ public static class SentinelEndpointExtensions
 
     /// <summary>
     ///     Adds Redis-backed idempotency enforcement to the endpoint.
-    ///     Requires Idempotency-Key header (UUID format) and caches request state with 5-minute TTL.
+    ///     Requires Idempotency-Key (UUID). Leases last 5 minutes and successful results persist for 24 hours.
     /// </summary>
     public static RouteHandlerBuilder RequireIdempotency(this RouteHandlerBuilder builder)
-        => builder.AddEndpointFilter<IdempotencyFilter>();
+    {
+        // Minimal APIs bind the body before invoking filters. Wrap just this endpoint so the filter
+        // can rewind the original payload, including JSON members omitted by the DTO binder.
+        builder.Finally(endpoint =>
+        {
+            var handler = endpoint.RequestDelegate ??
+                throw new InvalidOperationException("Idempotent endpoint requires a request delegate.");
+            endpoint.RequestDelegate = context =>
+            {
+                context.Request.EnableBuffering();
+                return handler(context);
+            };
+        });
+
+        return builder.AddEndpointFilter<IdempotencyFilter>();
+    }
 
     /// <summary>
     ///     Adds ACR step-up authorization check requiring acr3 (multi-factor auth).

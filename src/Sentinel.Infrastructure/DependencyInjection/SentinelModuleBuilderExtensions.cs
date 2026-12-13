@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Sentinel.Application.Auth.Interfaces;
 using Sentinel.Application.Common.Abstractions;
 using Sentinel.DPoP.Extensions;
@@ -61,17 +62,21 @@ public static class SentinelModuleBuilderExtensions
 
         _ = services.Configure<RegistrationOptions>(configuration.GetSection("Registration"));
 
-        _ = services.AddSingleton<IEncryptionService, AesGcmEncryptionService>();
+        services.AddSingleton<AesGcmEncryptionService>();
+        services.AddSingleton<IEncryptionService>(sp => sp.GetRequiredService<AesGcmEncryptionService>());
 
         _ = services.AddSingleton<IEnvelopeEncryptionService>(sp =>
             sp.GetRequiredService<AesGcmEncryptionService>());
 
         _ = services.AddSingleton<ILogoutTokenValidator, LogoutTokenValidator>();
 
-        services.TryAddSingleton<IPrivacyPreservingHasher, BypassPrivacyPreservingHasher>();
+        services.TryAddSingleton<IPrivacyPreservingHasher>(sp =>
+            sp.GetService<IHostEnvironment>()?.IsProduction() == true
+                ? throw new InvalidOperationException("Production requires PrivacyPreservingHasher and an IPrivacyKeyManager.")
+                : new BypassPrivacyPreservingHasher());
 
         _ = services.AddSingleton<ISecurityEventEmitter, SecurityEventEmitter>();
-        _ = services.AddSingleton<TokenValidationService>();
+        services.TryAddScoped<TokenValidationService>();
 
         return new SentinelSecurityBuilder(services);
     }

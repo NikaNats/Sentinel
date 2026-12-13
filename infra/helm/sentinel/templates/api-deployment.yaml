@@ -55,6 +55,14 @@ spec:
               value: {{ .Values.api.config.keycloak.requireHttpsMetadata | quote }}
             - name: Sentinel__Redis__EndPoint
               value: {{ .Values.api.config.redis.endpoint | quote }}
+            {{- with .Values.api.config.redis.serviceName }}
+            - name: Sentinel__Redis__ServiceName
+              value: {{ . | quote }}
+            {{- end }}
+            - name: Sentinel__Redis__ConnectTimeout
+              value: {{ .Values.api.config.redis.connectTimeout | default 5000 | quote }}
+            - name: Sentinel__Redis__SyncTimeout
+              value: {{ .Values.api.config.redis.syncTimeout | default 5000 | quote }}
             - name: Sentinel__Redis__KeyPrefix
               value: {{ .Values.api.config.redis.keyPrefix | quote }}
             - name: OTEL_EXPORTER_OTLP_ENDPOINT

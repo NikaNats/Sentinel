@@ -10,7 +10,7 @@
 // Corrections vs the 2026 Enterprise guide:
 //   1. REAL ES256 DPoP proofs. The guide's HMAC-SHA256 "proof" with a
 //      hardcoded symmetric demo key can never pass: Sentinel only accepts
-//      ES256/PS256/EdDSA/ML-DSA (DpopProofValidator.cs:17) and requires
+//      ES256/PS256/ML-DSA (DpopProofValidator.cs:17) and requires
 //      cnf.jkt == proof-key thumbprint (jkt_mismatch, DpopProofValidator.cs:254).
 //      Each VU signs with a real P-256 key from the pool minted by
 //      tests/scripts/mint-dpop-pool.mjs. k6/experimental/webcrypto ECDSA
@@ -124,10 +124,11 @@ async function keyFor(vu) {
   return vuKeyCache[vu];
 }
 
-async function signProof(entry, cryptoKey, method, url, nonce) {
+async function signProof(entry, cryptoKey, method, url, nonce, ath) {
   const t0 = Date.now();
   const header = { alg: 'ES256', typ: 'dpop+jwt', jwk: { kty: 'EC', crv: entry.jwk.crv, x: entry.jwk.x, y: entry.jwk.y } };
   const payload = { jti: `${__VU}-${__ITER}-${Date.now()}`, htm: method, htu: url, iat: Math.floor(Date.now() / 1000) };
+  if (ath) payload.ath = ath;
   if (nonce) payload.nonce = nonce;
   const signingInput = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(payload))}`;
   const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, cryptoKey, encoder.encode(signingInput));
@@ -136,10 +137,12 @@ async function signProof(entry, cryptoKey, method, url, nonce) {
   return proof;
 }
 
-export async function signProofFor(entry, method, url, nonce) {
+export async function signProofFor(entry, method, url, nonce, token = entry.token) {
+  const ath = token ? b64url(await crypto.subtle.digest('SHA-256', encoder.encode(token))) : '';
   if (signerOverride) {
     const t0 = Date.now();
     const proof = signerOverride(method, url, JSON.stringify(entry.jwk), {
+      ath,
       nonce: nonce || '',
       iat: Math.floor(Date.now() / 1000),
       jti: `${__VU}-${__ITER}-${Date.now()}`,
@@ -148,7 +151,7 @@ export async function signProofFor(entry, method, url, nonce) {
     return proof;
   }
   const { cryptoKey } = await keyFor(__VU);
-  return signProof(entry, cryptoKey, method, url, nonce);
+  return signProof(entry, cryptoKey, method, url, nonce, ath);
 }
 
 function requestHeaders(token, proof, nonce) {
@@ -179,7 +182,7 @@ function newUuid() {
 
 async function doTransfer(token, nonce) {
   const entry = poolKeys[__VU % poolKeys.length];
-  const proof = await signProofFor(entry, 'POST', TRANSFER_URL, nonce);
+  const proof = await signProofFor(entry, 'POST', TRANSFER_URL, nonce, token);
   const payload = JSON.stringify({
     transactionId: `txn-${__VU}-${__ITER}-${Date.now()}`,
     amount: 250.5,

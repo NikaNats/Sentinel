@@ -54,7 +54,13 @@ public static class RedisServiceExtensions
         services.AddSingleton<IOptions<RedisOptions>>(new OptionsWrapper<RedisOptions>(options));
         services.AddSingleton<IValidateOptions<RedisOptions>, RedisOptionsValidator>();
 
-        services.AddSingleton<IRedisConnectionProvider, RedisConnectionProvider>();
+        services.TryAddSingleton<IRedisConnectionProvider, RedisConnectionProvider>();
+        // Only synchronous consumers (Hybrid Pub/Sub, verification tokens) request the raw connection.
+        // Ordinary stores continue to connect asynchronously on first use.
+        services.TryAddSingleton<IConnectionMultiplexer>(sp =>
+            sp.GetRequiredService<IRedisConnectionProvider>() is RedisConnectionProvider provider
+                ? provider.GetSharedConnection()
+                : throw new InvalidOperationException("A custom IRedisConnectionProvider must also register its IConnectionMultiplexer."));
         services.AddSingleton<IJtiReplayCache, RedisJtiReplayCache>();
         services.AddSingleton<IDpopNonceStore, RedisDpopNonceStore>();
 
@@ -102,6 +108,10 @@ public static class RedisServiceExtensions
         return new RedisOptions
         {
             EndPoint = configuration["EndPoint"],
+            ServiceName = configuration["ServiceName"],
+            ConnectTimeout = TryReadPositiveInt32(configuration["ConnectTimeout"], out var connectTimeout)
+                ? connectTimeout
+                : 5000,
             UseSsl = TryReadBoolean(configuration["UseSsl"], out var useSsl) && useSsl,
             Password = configuration["Password"],
             SyncTimeout = syncTimeout,

@@ -6,7 +6,8 @@ internal sealed class RedisConnectionProvider : IRedisConnectionProvider
     private readonly ILogger<RedisConnectionProvider> _logger;
     private readonly ConfigurationOptions _options;
     private bool _disposed;
-    private ConnectionMultiplexer? _multiplexer;
+    private volatile ConnectionMultiplexer? _multiplexer;
+    private bool _ownedByContainer;
 
     public RedisConnectionProvider(RedisOptions redisOptions, ILogger<RedisConnectionProvider> logger)
     {
@@ -47,11 +48,29 @@ internal sealed class RedisConnectionProvider : IRedisConnectionProvider
         _options.ChannelPrefix = RedisChannel.Literal("sentinel");
     }
 
+    // The DI container disposes the raw singleton when requested. Otherwise this provider owns it.
+    internal IConnectionMultiplexer GetSharedConnection()
+    {
+        _connectionLock.Wait();
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _multiplexer ??= ConfigureConnection(ConnectionMultiplexer.Connect(_options));
+            _ownedByContainer = true;
+            return _multiplexer;
+        }
+        finally
+        {
+            _connectionLock.Release();
+        }
+    }
+
     public async ValueTask<IConnectionMultiplexer> GetConnectionAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        if (_multiplexer is { IsConnected: true })
+        // StackExchange.Redis reconnects in place, preserving subscriptions and existing IDatabase handles.
+        if (_multiplexer is not null)
         {
             return _multiplexer;
         }
@@ -60,24 +79,14 @@ internal sealed class RedisConnectionProvider : IRedisConnectionProvider
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_multiplexer is { IsConnected: true })
+            if (_multiplexer is not null)
             {
                 return _multiplexer;
             }
 
             _logger.LogInformation("Establishing resilient connection to Redis cluster/sentinel pool...");
 
-            _multiplexer = await ConnectionMultiplexer.ConnectAsync(_options).ConfigureAwait(false);
-
-            _multiplexer.ConnectionRestored += (_, args) =>
-                _logger.LogInformation("Redis connection restored. Active Endpoint: {Endpoint}, FailureType: {Type}", args.EndPoint, args.FailureType);
-
-            _multiplexer.ConnectionFailed += (_, args) =>
-                _logger.LogWarning(args.Exception, "Redis connection failed on Endpoint: {Endpoint}, FailureType: {Type}", args.EndPoint, args.FailureType);
-
-            _multiplexer.ErrorMessage += (_, args) =>
-                _logger.LogError("Redis server emitted error on {Endpoint}: {Message}", args.EndPoint, args.Message);
-
+            _multiplexer = ConfigureConnection(await ConnectionMultiplexer.ConnectAsync(_options).ConfigureAwait(false));
             return _multiplexer;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -91,6 +100,17 @@ internal sealed class RedisConnectionProvider : IRedisConnectionProvider
         }
     }
 
+    private ConnectionMultiplexer ConfigureConnection(ConnectionMultiplexer connection)
+    {
+        connection.ConnectionRestored += (_, args) =>
+            _logger.LogInformation("Redis connection restored. Active Endpoint: {Endpoint}, FailureType: {Type}", args.EndPoint, args.FailureType);
+        connection.ConnectionFailed += (_, args) =>
+            _logger.LogWarning(args.Exception, "Redis connection failed on Endpoint: {Endpoint}, FailureType: {Type}", args.EndPoint, args.FailureType);
+        connection.ErrorMessage += (_, args) =>
+            _logger.LogError("Redis server emitted error on {Endpoint}: {Message}", args.EndPoint, args.Message);
+        return connection;
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_disposed)
@@ -102,7 +122,7 @@ internal sealed class RedisConnectionProvider : IRedisConnectionProvider
         try
         {
             _disposed = true;
-            if (_multiplexer != null)
+            if (!_ownedByContainer && _multiplexer != null)
             {
                 await _multiplexer.DisposeAsync().ConfigureAwait(false);
             }

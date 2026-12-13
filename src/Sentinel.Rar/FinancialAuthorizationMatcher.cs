@@ -6,7 +6,7 @@ namespace Sentinel.RAR;
 /// <summary>
 ///     High-assurance financial authorization matcher.
 ///     Matches financial transaction authorization constraints against request payloads.
-///     Supports transaction ID, amount, and currency bounds per RFC 9396.
+///     Supports transaction ID, amount, currency and destination account per RFC 9396.
 /// </summary>
 public sealed class FinancialAuthorizationMatcher : IAuthorizationDetailMatcher
 {
@@ -14,8 +14,6 @@ public sealed class FinancialAuthorizationMatcher : IAuthorizationDetailMatcher
     private const string FinancialTransferType = "urn:sentinel:finance:transfer";
 
     private readonly ILogger<FinancialAuthorizationMatcher> _logger;
-
-    private readonly RarValidationOptions _options;
 
     /// <summary>
     ///     Initializes a new instance of the FinancialAuthorizationMatcher.
@@ -30,72 +28,34 @@ public sealed class FinancialAuthorizationMatcher : IAuthorizationDetailMatcher
         IOptions<RarValidationOptions> options,
         ILogger<FinancialAuthorizationMatcher> logger)
     {
-        _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
+        _ = options?.Value ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <summary>
     ///     Matches financial authorization constraints against a request payload.
     /// </summary>
-    /// <remarks>
-    ///     Checks that:
-    ///     - transaction_id (if present in detail) matches payload.transactionId
-    ///     - amount (if present in detail) matches payload.amount (with precision tolerance)
-    ///     - currency (if present in detail) matches payload.currency
-    ///     ✅ FIX: Accepts RarValidationOptions to enable case sensitivity and precision settings.
-    /// </remarks>
     public bool Matches(AuthorizationDetail detail, JsonElement payload, RarValidationOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        if (detail is null || payload.ValueKind != JsonValueKind.Object)
+        if (detail is null || detail.Type != FinancialTransferType || payload.ValueKind != JsonValueKind.Object ||
+            string.IsNullOrWhiteSpace(detail.TransactionId) || detail.Amount is not > 0 ||
+            detail.Currency is not { Length: 3 } || !detail.Currency.All(char.IsAsciiLetterUpper) ||
+            string.IsNullOrWhiteSpace(detail.DestinationAccount))
         {
+            _logger.LogWarning("Incomplete or invalid financial authorization detail");
             return false;
         }
 
-        // Check transaction ID
-        if (!string.IsNullOrWhiteSpace(detail.TransactionId))
-        {
-            if (!TryGetPayloadString(payload, "transactionId", out var payloadTxId)
-                || !string.Equals(detail.TransactionId, payloadTxId, StringComparison.Ordinal))
-            {
-                _logger.LogWarning("Transaction ID mismatch (expected: {Expected}, got: {Actual})",
-                    detail.TransactionId, payloadTxId ?? "<missing>");
-                return false;
-            }
-        }
-
-        // Check amount (with precision tolerance for financial data)
-        if (detail.Amount.HasValue)
-        {
-            if (!TryGetPayloadDecimal(payload, "amount", out var payloadAmount))
-            {
-                _logger.LogWarning("Amount field missing or invalid in payload");
-                return false;
-            }
-
-            var tolerance = options.MonetaryPrecisionTolerance;
-            if (Math.Abs(detail.Amount.Value - payloadAmount) > tolerance)
-            {
-                _logger.LogWarning("Amount mismatch (expected: {Expected}, got: {Actual})",
-                    detail.Amount.Value, payloadAmount);
-                return false;
-            }
-        }
-
-        // Check currency (case-insensitive for ISO 4217 codes)
-        if (!string.IsNullOrWhiteSpace(detail.Currency))
-        {
-            if (!TryGetPayloadString(payload, "currency", out var payloadCurrency)
-                || !string.Equals(detail.Currency, payloadCurrency, StringComparison.OrdinalIgnoreCase))
-            {
-                _logger.LogWarning("Currency mismatch (expected: {Expected}, got: {Actual})",
-                    detail.Currency, payloadCurrency ?? "<missing>");
-                return false;
-            }
-        }
-
-        return true;
+        // Signed transfer amounts are exact. A configurable tolerance could authorize an overpayment.
+        return TryGetPayloadString(payload, "transactionId", out var transactionId) &&
+               transactionId == detail.TransactionId &&
+               payload.TryGetProperty("amount", out var amount) && amount.ValueKind == JsonValueKind.Number &&
+               amount.TryGetDecimal(out var value) && value == detail.Amount &&
+               TryGetPayloadString(payload, "currency", out var currency) && currency == detail.Currency &&
+               TryGetPayloadString(payload, "destinationAccount", out var destination) &&
+               destination == detail.DestinationAccount;
     }
 
     /// <summary>
@@ -132,36 +92,12 @@ public sealed class FinancialAuthorizationMatcher : IAuthorizationDetailMatcher
     {
         value = null;
 
-        if (!payload.TryGetProperty(propertyName, out var element))
+        if (!payload.TryGetProperty(propertyName, out var element) || element.ValueKind != JsonValueKind.String)
         {
             return false;
         }
 
         value = element.GetString();
         return !string.IsNullOrWhiteSpace(value);
-    }
-
-    /// <summary>
-    ///     Extracts a decimal value from the payload JSON object.
-    ///     Handles both JSON number and string representations of numbers.
-    /// </summary>
-    private static bool TryGetPayloadDecimal(
-        JsonElement payload,
-        string propertyName,
-        out decimal value)
-    {
-        value = 0m;
-
-        if (!payload.TryGetProperty(propertyName, out var element))
-        {
-            return false;
-        }
-
-        return element.ValueKind switch
-        {
-            JsonValueKind.Number => element.TryGetDecimal(out value),
-            JsonValueKind.String => decimal.TryParse(element.GetString(), out value),
-            _ => false
-        };
     }
 }

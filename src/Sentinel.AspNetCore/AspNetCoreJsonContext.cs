@@ -12,8 +12,6 @@ namespace Sentinel.AspNetCore;
 [JsonSerializable(typeof(AuthEndpoints.RefreshRequest))]
 [JsonSerializable(typeof(AuthEndpoints.RevokeRequest))]
 [JsonSerializable(typeof(AuthEndpoints.ChangePasswordRequest))]
-[JsonSerializable(typeof(AuthEndpoints.TotpSetupRequest))]
-[JsonSerializable(typeof(AuthEndpoints.TotpVerifyRequest))]
 [JsonSerializable(typeof(AuthEndpoints.TokenResponseDto))]
 [JsonSerializable(typeof(TokenExchangeEndpoints.TokenExchangeResponseDto))]
 [JsonSerializable(typeof(TokenExchangeEndpoints.TokenExchangeRequest))]

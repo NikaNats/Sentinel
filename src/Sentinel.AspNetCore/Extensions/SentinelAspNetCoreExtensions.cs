@@ -105,7 +105,7 @@ public sealed class SentinelAspNetCoreBuilder(IServiceCollection services)
 {
     private static readonly HashSet<string> GloballyAllowedAlgorithms = new(StringComparer.OrdinalIgnoreCase)
     {
-        "PS256", "ES256", "EdDSA", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"
+        "PS256", "ES256", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"
     };
 
     private int _dpopValidationAdded;
@@ -134,7 +134,7 @@ public sealed class SentinelAspNetCoreBuilder(IServiceCollection services)
 
                     return options.AllowedAlgorithms.All(alg => GloballyAllowedAlgorithms.Contains(alg));
                 },
-                "CRITICAL SECURITY INVARIANT VIOLATED: Configured DPoP algorithms must be restricted only to secure FAPI 2.0 Baseline/Advanced or FIPS 204 PQC profiles (PS256, ES256, EdDSA, ML-DSA). Weak algorithms (RS256, HS256, none) are strictly prohibited.")
+                "CRITICAL SECURITY INVARIANT VIOLATED: Configured DPoP algorithms must be restricted only to secure FAPI 2.0 Baseline/Advanced or FIPS 204 PQC profiles (PS256, ES256, ML-DSA). Weak algorithms (RS256, HS256, none) are strictly prohibited.")
             .ValidateDataAnnotations()
             .ValidateOnStart();
 

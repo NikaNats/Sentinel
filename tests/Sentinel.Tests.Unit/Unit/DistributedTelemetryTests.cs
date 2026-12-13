@@ -116,7 +116,7 @@ public sealed class DistributedTelemetryTests
                 It.IsAny<CommandFlags>()))
             .ReturnsAsync(false);
         dbMock.Setup(d => d.StringGetAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>()))
-            .ReturnsAsync((RedisValue)"IN_PROGRESS");
+            .ReturnsAsync((RedisValue)"IN_PROGRESS:fingerprint:other");
 
         var sut = new RedisIdempotencyStore(
             providerMock.Object,
@@ -124,7 +124,7 @@ public sealed class DistributedTelemetryTests
 
         using var probe = ListenToCounter(AuthTelemetry.IdempotencyLockContentions);
 
-        var (state, _) = await sut.TryAcquireAsync("key-1", TimeSpan.FromSeconds(5));
+        var (state, _) = await sut.TryAcquireAsync(new IdempotencyLease("key-1", "fingerprint"), TimeSpan.FromSeconds(5));
 
         state.Should().Be(IdempotencyAcquireResult.InProgress);
         probe.Measurements.Sum().Should().Be(1, "exactly one contention event must be recorded");
@@ -156,7 +156,7 @@ public sealed class DistributedTelemetryTests
 
         using var probe = ListenToCounter(AuthTelemetry.IdempotencyLockContentions);
 
-        var (state, _) = await sut.TryAcquireAsync("key-1", TimeSpan.FromSeconds(5));
+        var (state, _) = await sut.TryAcquireAsync(new IdempotencyLease("key-1", "fingerprint"), TimeSpan.FromSeconds(5));
 
         state.Should().Be(IdempotencyAcquireResult.Acquired);
         probe.Measurements.Should().BeEmpty("uncontended acquisition must not count as contention");

@@ -2,9 +2,11 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+    <SentinelILCompilerVersion>10.0.16</SentinelILCompilerVersion>
   </PropertyGroup>
   <ItemGroup>
     <!-- Versioning & Build -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="8.23.0" />
     <PackageVersion Include="Nerdbank.GitVersioning" Version="3.10.94" />
     <!-- Security & Analyzers -->

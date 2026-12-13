@@ -138,24 +138,32 @@ internal sealed class DpopValidationMiddleware
             return;
         }
 
-        if (!TryExtractProofDetails(dpopProofString, out var token, out var jwkElement, out var thumbprint))
+        if (dpopProofString.Length > 8192 ||
+            !TryExtractProofDetails(dpopProofString, out var token, out var jwkElement, out var thumbprint))
         {
             await EnforceConstantTimeFailureAsync(startTimestamp, context, "malformed_dpop_proof")
                 .ConfigureAwait(false);
             return;
         }
 
-        if (_l1AntiFloodCache.IsTemporarilyBlacklisted(thumbprint))
+        // Unverified JWKs are public. Suppress retries of the failed proof only.
+        var proofId = Base64Url.EncodeToString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(dpopProofString)));
+        if (_l1AntiFloodCache.IsTemporarilyBlacklisted(proofId))
         {
             await EnforceConstantTimeFailureAsync(startTimestamp, context, "l1_anti_flood_blocked")
                 .ConfigureAwait(false);
             return;
         }
 
-        if (!await ValidateDpopSignatureAsync(context, token, dpopProofString, jwkElement, context.RequestAborted)
-                .ConfigureAwait(false))
+        // The sealed built-in validator verifies the signature before accepting any claims.
+        // Keep the independent signature guard for third-party validators.
+        var builtIn = validator as Sentinel.DPoP.DpopProofValidator;
+        if (!_allowedAlgorithms.Contains(token.Alg) ||
+            (builtIn is null &&
+             !await ValidateDpopSignatureAsync(context, token, dpopProofString, jwkElement, context.RequestAborted)
+                 .ConfigureAwait(false)))
         {
-            _l1AntiFloodCache.RecordFailedAttempt(thumbprint);
+            _l1AntiFloodCache.RecordFailedAttempt(proofId);
             await EnforceConstantTimeFailureAsync(startTimestamp, context, "invalid_signature")
                 .ConfigureAwait(false);
             return;
@@ -167,7 +175,18 @@ internal sealed class DpopValidationMiddleware
             context.Request.PathBase,
             context.Request.Path);
 
-        var expectedNonce = await nonceStore.GetNonceAsync(thumbprint, context.RequestAborted).ConfigureAwait(false);
+        string? expectedNonce = null;
+        async Task<string?> LookupNonceAsync(CancellationToken ct)
+        {
+            expectedNonce = await nonceStore.GetNonceAsync(thumbprint, ct).ConfigureAwait(false);
+            return expectedNonce;
+        }
+
+        if (builtIn is null)
+        {
+            await LookupNonceAsync(context.RequestAborted).ConfigureAwait(false);
+        }
+
 
         var validationRequest = new DpopValidationRequest(
             dpopProofString,
@@ -176,8 +195,10 @@ internal sealed class DpopValidationMiddleware
             accessToken,
             expectedNonce);
 
-        var validationResult =
-            await validator.ValidateAsync(validationRequest, context.RequestAborted).ConfigureAwait(false);
+        var validationResult = builtIn is null
+            ? await validator.ValidateAsync(validationRequest, context.RequestAborted).ConfigureAwait(false)
+            : await builtIn.ValidateWithNonceLookupAsync(validationRequest, LookupNonceAsync, context.RequestAborted)
+                .ConfigureAwait(false);
 
         AuthTelemetry.ValidationDuration.Record(_timeProvider.GetElapsedTime(startTimestamp).TotalSeconds);
 
@@ -185,15 +206,10 @@ internal sealed class DpopValidationMiddleware
 
         if (!result.IsValid)
         {
-            // A nonce challenge is RFC 9449 protocol - not an attack signal.
-            // Recording it would blacklist the thumbprint and break the
-            // challenge-response round-trip for every conformant client that
-            // retries within the flood TTL. Malformed proofs, bad signatures
-            // and replayed JTIs are still recorded below; volumetric abuse is
-            // backstopped by the dual-partition rate limiter (429s).
+            // Nonce challenges are normal protocol traffic and must remain retryable.
             if (!string.Equals(result.Error, "use_dpop_nonce", StringComparison.Ordinal))
             {
-                _l1AntiFloodCache.RecordFailedAttempt(thumbprint);
+                _l1AntiFloodCache.RecordFailedAttempt(proofId);
             }
 
             if (string.Equals(result.Error, "use_dpop_nonce", StringComparison.Ordinal))
@@ -318,7 +334,7 @@ internal sealed class DpopValidationMiddleware
             thumbprint = _thumbprintComputer.Compute(jwkElement);
             return !string.IsNullOrWhiteSpace(thumbprint);
         }
-        catch (Exception ex) when (ex is ArgumentException or SecurityTokenException or JsonException)
+        catch (Exception ex) when (ex is ArgumentException or SecurityTokenException or JsonException or InvalidOperationException)
         {
             return false;
         }
@@ -473,20 +489,6 @@ internal sealed class DpopValidationMiddleware
             Instance = context.Request.Path
         };
 
-        try
-        {
-            var json = JsonSerializer.Serialize(problem, AspNetCoreJsonContext.Default.ProblemDetails);
-            await context.Response.WriteAsync(json, context.RequestAborted).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (IOException)
-        {
-            return;
-        }
-
         var jitterMs = RandomNumberGenerator.GetInt32(0, 16);
         var targetDuration = TimeSpan.FromMilliseconds(TargetFailureFloorMs + jitterMs);
         var elapsed = _timeProvider.GetElapsedTime(startTimestamp);
@@ -501,7 +503,22 @@ internal sealed class DpopValidationMiddleware
             }
             catch (OperationCanceledException)
             {
+                return;
             }
+        }
+
+        try
+        {
+            var json = JsonSerializer.Serialize(problem, AspNetCoreJsonContext.Default.ProblemDetails);
+            await context.Response.WriteAsync(json, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (IOException)
+        {
+            return;
         }
     }
 

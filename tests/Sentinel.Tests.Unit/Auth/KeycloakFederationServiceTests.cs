@@ -1,5 +1,6 @@
 using System.Net;
 using FluentAssertions;
+using Moq;
 using Sentinel.Keycloak.Services;
 
 namespace Sentinel.Tests.Unit.Auth;
@@ -9,14 +10,14 @@ public sealed class KeycloakFederationServiceTests
     [Fact]
     public async Task ConfigureGoogleProviderAsync_WhenMissingConfig_ReturnsEarly()
     {
-        var httpClient = new HttpClient(new StubHttpMessageHandler(_ => throw new Exception("Should not be called")));
-        var sut = new KeycloakFederationService(httpClient);
+        var factory = new Mock<IHttpClientFactory>(MockBehavior.Strict);
+        var sut = new KeycloakFederationService(factory.Object);
 
         // Act: Empty client ID
         await sut.ConfigureGoogleProviderAsync("", "secret", "flow");
 
         // Assert: Doesn't throw, just exits.
-        true.Should().BeTrue();
+        factory.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -34,7 +35,7 @@ public sealed class KeycloakFederationServiceTests
             return new HttpResponseMessage(HttpStatusCode.Created);
         });
 
-        var sut = new KeycloakFederationService(new HttpClient(handler) { BaseAddress = new Uri("https://keycloak") });
+        var sut = CreateService(handler);
 
         await sut.ConfigureGoogleProviderAsync("cli-id", "sec", "flow");
 
@@ -56,11 +57,19 @@ public sealed class KeycloakFederationServiceTests
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         });
 
-        var sut = new KeycloakFederationService(new HttpClient(handler) { BaseAddress = new Uri("https://keycloak") });
+        var sut = CreateService(handler);
 
         await sut.ConfigureGoogleProviderAsync("cli-id", "sec", "flow");
 
         requestMethods.Should().ContainInOrder(HttpMethod.Get, HttpMethod.Put);
+    }
+
+    private static KeycloakFederationService CreateService(HttpMessageHandler handler)
+    {
+        var factory = new Mock<IHttpClientFactory>(MockBehavior.Strict);
+        factory.Setup(x => x.CreateClient("IIdentityFederationProvider"))
+            .Returns(() => new HttpClient(handler, disposeHandler: false) { BaseAddress = new Uri("https://keycloak") });
+        return new KeycloakFederationService(factory.Object);
     }
 
     private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory)

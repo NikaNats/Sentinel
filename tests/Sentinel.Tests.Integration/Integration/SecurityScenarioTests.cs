@@ -102,6 +102,8 @@ public sealed class SecurityScenarioTests : IDisposable
             Claims = new Dictionary<string, object>
             {
                 ["jti"] = Guid.NewGuid().ToString("N"),
+                ["ath"] = Base64UrlEncoder.Encode(
+                    System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(stolenAccessToken))),
                 ["htm"] = "GET",
                 ["htu"] = $"{client.BaseAddress}v1/Profile",
                 ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
@@ -147,9 +149,12 @@ public sealed class SecurityScenarioTests : IDisposable
                 ["k"] = Base64UrlEncoder.Encode(symmetricKey.Key)
             }
         };
+        var token = TestTokenIssuer.MintAccessToken("mock-jkt");
         var payload = new Dictionary<string, object>
         {
             ["jti"] = Guid.NewGuid().ToString("N"),
+            ["ath"] = Base64UrlEncoder.Encode(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(token))),
             ["htm"] = "GET",
             ["htu"] = $"{client.BaseAddress}v1/profile",
             ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
@@ -170,8 +175,6 @@ public sealed class SecurityScenarioTests : IDisposable
         }
 
         var maliciousSymmetricProof = handler.CreateToken(descriptor);
-
-        var token = TestTokenIssuer.MintAccessToken("mock-jkt");
 
         using var request = new HttpRequestMessage(HttpMethod.Get, "/v1/profile");
         request.Headers.Authorization = new AuthenticationHeaderValue("DPoP", token);
@@ -205,7 +208,7 @@ public sealed class SecurityScenarioTests : IDisposable
         var accessToken2 = TestTokenIssuer.MintAccessToken(jkt);
 
         var proofJti = Guid.NewGuid().ToString("N");
-        var firstProof = CreateDpopProof(securityKey, jwkObject, proofJti, requestUrl, null);
+        var firstProof = CreateDpopProof(securityKey, jwkObject, proofJti, requestUrl, null, accessToken1);
 
         using var req1 = new HttpRequestMessage(HttpMethod.Get, requestUri);
         req1.Headers.Authorization = new AuthenticationHeaderValue("DPoP", accessToken1);
@@ -215,7 +218,7 @@ public sealed class SecurityScenarioTests : IDisposable
 
         Assert.True(res1.Headers.TryGetValues("DPoP-Nonce", out var nonceValues));
         var nonce = nonceValues!.First();
-        var replayProofWithNonce = CreateDpopProof(securityKey, jwkObject, proofJti, requestUrl, nonce);
+        var replayProofWithNonce = CreateDpopProof(securityKey, jwkObject, proofJti, requestUrl, nonce, accessToken2);
 
         using var req2 = new HttpRequestMessage(HttpMethod.Get, requestUri);
         req2.Headers.Authorization = new AuthenticationHeaderValue("DPoP", accessToken2);
@@ -426,8 +429,11 @@ public sealed class SecurityScenarioTests : IDisposable
         Assert.Contains("insufficient_user_authentication", response.Headers.WwwAuthenticate.ToString());
     }
 
-    [Fact(DisplayName = "S18: Documents Create with same Idempotency-Key replays the original 201 Created response")]
-    public async Task S18_DocumentsCreate_WithSameIdempotencyKey_ReplaysCreatedResponse()
+    [Theory(DisplayName = "S18: Documents Create replays identical requests and rejects changed payloads")]
+    [InlineData("v1", HttpStatusCode.Created)]
+    [InlineData("v2", HttpStatusCode.Conflict)]
+    public async Task S18_DocumentsCreate_WithSameIdempotencyKey_ReplaysCreatedResponse(
+        string secondContent, HttpStatusCode expected)
     {
         var requestUrl = new Uri(client.BaseAddress!, "/v1/documents").ToString();
         const string subject = "documents-user-4";
@@ -468,17 +474,22 @@ public sealed class SecurityScenarioTests : IDisposable
             token2,
             HttpMethod.Post,
             requestUrl,
-            new DocumentCreatePayload("invoice", "v2"),
+            new DocumentCreatePayload("invoice", secondContent),
             nonce);
         request2.Headers.Add("Idempotency-Key", idempotencyKey);
 
         var response2 = await client.SendAsync(request2, CancellationToken.None);
 
-        Assert.Equal(HttpStatusCode.Created, response2.StatusCode);
-
-        var replayedResponseBody = await response2.Content.ReadAsStringAsync(CancellationToken.None);
-
-        Assert.Equal(originalResponseBody, replayedResponseBody);
+        Assert.Equal(expected, response2.StatusCode);
+        var body = await response2.Content.ReadAsStringAsync(CancellationToken.None);
+        if (expected == HttpStatusCode.Created)
+        {
+            Assert.Equal(originalResponseBody, body);
+        }
+        else
+        {
+            Assert.Contains("/errors/idempotency-mismatch", body, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -601,6 +612,8 @@ public sealed class SecurityScenarioTests : IDisposable
         var claims = new Dictionary<string, object>
         {
             ["jti"] = Guid.NewGuid().ToString("N"),
+            ["ath"] = Base64UrlEncoder.Encode(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(accessToken))),
             ["htm"] = method.Method,
             ["htu"] = url,
             ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
@@ -646,11 +659,13 @@ public sealed class SecurityScenarioTests : IDisposable
     }
 
     private static string CreateDpopProof(ECDsaSecurityKey securityKey, Dictionary<string, string> jwkObject,
-        string jti, string url, string? nonce)
+        string jti, string url, string? nonce, string accessToken)
     {
         var claims = new Dictionary<string, object>
         {
             ["jti"] = jti,
+            ["ath"] = Base64UrlEncoder.Encode(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(accessToken))),
             ["htm"] = "GET",
             ["htu"] = url,
             ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()

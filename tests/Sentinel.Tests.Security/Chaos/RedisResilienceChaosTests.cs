@@ -178,6 +178,8 @@ var canonical = JsonSerializer.Serialize(new Dictionary<string, string>
         var claims = new Dictionary<string, object>
         {
             ["jti"] = Guid.NewGuid().ToString("N"),
+            ["ath"] = Base64UrlEncoder.Encode(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(accessToken))),
             ["htm"] = method,
             ["htu"] = $"http://localhost{path}",
             ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()

@@ -37,7 +37,7 @@ public static class SentinelJwtBearerExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(audience);
 
         builder.Services.TryAddSingleton(TimeProvider.System);
-        builder.Services.TryAddSingleton<TokenValidationService>();
+        builder.Services.TryAddScoped<TokenValidationService>();
 
         var issuer = authority.TrimEnd('/');
         return builder.AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>

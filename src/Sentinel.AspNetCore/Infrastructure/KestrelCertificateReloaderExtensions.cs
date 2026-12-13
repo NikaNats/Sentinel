@@ -39,11 +39,7 @@ public static class KestrelCertificateReloaderExtensions
     {
         return builder.ConfigureServices(services =>
         {
-            services.AddSingleton(sp =>
-            {
-                var reloader = sp.GetRequiredService<KestrelCertificateReloader>();
-                return new ConfigureKestrelOptions(reloader);
-            });
+            services.AddSingleton<IConfigureOptions<KestrelServerOptions>, ConfigureKestrelOptions>();
         });
     }
 

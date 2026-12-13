@@ -148,15 +148,15 @@ public sealed class FinanceEndpointsTests : IClassFixture<FinanceEndpointsTests.
             RarValidatorMock.Reset();
 
             IdempotencyStoreMock
-                .Setup(x => x.TryAcquireAsync(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+                .Setup(x => x.TryAcquireAsync(It.IsAny<IdempotencyLease>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IdempotencyAcquireResult.Acquired, (CachedHttpResponse?)null));
 
             IdempotencyStoreMock
-                .Setup(x => x.ReleaseAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Setup(x => x.ReleaseAsync(It.IsAny<IdempotencyLease>(), It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
             IdempotencyStoreMock
-                .Setup(x => x.MarkCompletedAsync(It.IsAny<string>(), It.IsAny<CachedHttpResponse>(),
+                .Setup(x => x.MarkCompletedAsync(It.IsAny<IdempotencyLease>(), It.IsAny<CachedHttpResponse>(),
                     It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
@@ -219,7 +219,7 @@ public sealed class FinanceEndpointsTests : IClassFixture<FinanceEndpointsTests.
                         new Claim("scope", "finance"),
                         new Claim("auth_time", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString()),
                         new Claim("authorization_details",
-                            "[{\"type\":\"urn:sentinel:finance:transfer\",\"transaction_id\":\"txn-unique-123\",\"amount\":50000.00,\"currency\":\"USD\"}]")
+                            "[{\"type\":\"urn:sentinel:finance:transfer\",\"transaction_id\":\"txn-unique-123\",\"destination_account\":\"acc-98765\",\"amount\":50000.00,\"currency\":\"USD\"}]")
                     };
                     context.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
                     await next();

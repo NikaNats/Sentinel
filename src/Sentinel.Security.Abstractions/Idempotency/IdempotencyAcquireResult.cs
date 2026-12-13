@@ -18,5 +18,8 @@ public enum IdempotencyAcquireResult
     /// <summary>
     ///     Another request is currently executing for this key.
     /// </summary>
-    InProgress = 2
+    InProgress = 2,
+
+    /// <summary>The key is bound to a different method, target or payload.</summary>
+    Mismatch = 3
 }

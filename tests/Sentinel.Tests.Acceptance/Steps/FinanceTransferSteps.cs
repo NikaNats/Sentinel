@@ -59,7 +59,7 @@ public sealed class FinanceTransferSteps(ScenarioContext scenarioContext) : IDis
         var jkt = ComputeEcThumbprint(jwk);
 
         var rarJsonArray =
-            $"[{{\"type\":\"urn:sentinel:finance:transfer\",\"transaction_id\":\"{txnId}\",\"amount\":{amount},\"currency\":\"{currency}\"}}]";
+            $"[{{\"type\":\"urn:sentinel:finance:transfer\",\"transaction_id\":\"{txnId}\",\"destination_account\":\"acc-9988\",\"amount\":{amount},\"currency\":\"{currency}\"}}]";
         _accessToken = MintMockAccessTokenWithRar(jkt, "acr3", rarJsonArray);
     }
 
@@ -208,6 +208,8 @@ public sealed class FinanceTransferSteps(ScenarioContext scenarioContext) : IDis
             Claims = new Dictionary<string, object>
             {
                 ["jti"] = Guid.NewGuid().ToString("N"),
+                ["ath"] = Base64UrlEncoder.Encode(
+                    System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(_accessToken!))),
                 ["htm"] = method,
                 ["htu"] = url,
                 ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()

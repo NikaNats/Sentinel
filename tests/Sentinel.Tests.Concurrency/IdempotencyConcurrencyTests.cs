@@ -35,7 +35,7 @@ public sealed class IdempotencyConcurrencyTests
         {
             tasks.Add(Task.Run(async () =>
             {
-                var (state, _) = await store.TryAcquireAsync(idempotencyKey, inProgressTtl);
+                var (state, _) = await store.TryAcquireAsync(new IdempotencyLease(idempotencyKey, "fingerprint"), inProgressTtl);
                 results.Add(state);
             }));
         }
@@ -61,19 +61,20 @@ public sealed class IdempotencyConcurrencyTests
         const string idempotencyKey = "release-race-key";
         var inProgressTtl = TimeSpan.FromSeconds(5);
 
-        var (initialState, _) = await store.TryAcquireAsync(idempotencyKey, inProgressTtl);
+        var owner = new IdempotencyLease(idempotencyKey, "fingerprint");
+        var (initialState, _) = await store.TryAcquireAsync(owner, inProgressTtl);
         initialState.Should().Be(IdempotencyAcquireResult.Acquired);
 
         var results = new ConcurrentBag<IdempotencyAcquireResult>();
         var tasks = new List<Task>();
 
-        tasks.Add(Task.Run(async () => { await store.ReleaseAsync(idempotencyKey); }));
+        tasks.Add(Task.Run(async () => { await store.ReleaseAsync(owner); }));
 
         for (var i = 0; i < 4; i++)
         {
             tasks.Add(Task.Run(async () =>
             {
-                var (state, _) = await store.TryAcquireAsync(idempotencyKey, inProgressTtl);
+                var (state, _) = await store.TryAcquireAsync(new IdempotencyLease(idempotencyKey, "fingerprint"), inProgressTtl);
                 results.Add(state);
             }));
         }
@@ -97,7 +98,8 @@ public sealed class IdempotencyConcurrencyTests
         var inProgressTtl = TimeSpan.FromSeconds(5);
         var completedTtl = TimeSpan.FromHours(24);
 
-        var (initialState, _) = await store.TryAcquireAsync(idempotencyKey, inProgressTtl);
+        var owner = new IdempotencyLease(idempotencyKey, "fingerprint");
+        var (initialState, _) = await store.TryAcquireAsync(owner, inProgressTtl);
         initialState.Should().Be(IdempotencyAcquireResult.Acquired);
 
         var results = new ConcurrentBag<IdempotencyAcquireResult>();
@@ -106,14 +108,14 @@ public sealed class IdempotencyConcurrencyTests
         var dummyResponse = new CachedHttpResponse(200, "application/json", "{\"status\":\"ok\"}"u8.ToArray());
         tasks.Add(Task.Run(async () =>
         {
-            await store.MarkCompletedAsync(idempotencyKey, dummyResponse, completedTtl);
+            await store.MarkCompletedAsync(owner, dummyResponse, completedTtl);
         }));
 
         for (var i = 0; i < 4; i++)
         {
             tasks.Add(Task.Run(async () =>
             {
-                var (state, _) = await store.TryAcquireAsync(idempotencyKey, inProgressTtl);
+                var (state, _) = await store.TryAcquireAsync(new IdempotencyLease(idempotencyKey, "fingerprint"), inProgressTtl);
                 results.Add(state);
             }));
         }

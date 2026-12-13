@@ -28,8 +28,7 @@ public static class EntityFrameworkSecurityExtensions
         services.AddScoped<IDpopNonceStore, EfDpopNonceStore>();
         services.AddScoped<ISessionBlacklistCache, EfSessionBlacklistCache>();
 
-        // Register background service for periodic cleanup
-        // Prevents database disk exhaustion DoS from unbounded cache growth
+        // The singleton worker creates a separate scope per concurrent cleanup operation.
         services.AddHostedService<SecurityCacheCleanupService>();
 
         return services;

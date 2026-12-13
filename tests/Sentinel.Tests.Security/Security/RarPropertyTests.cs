@@ -32,20 +32,19 @@ public sealed class RarPropertyTests
         foreach (var _ in Enumerable.Range(0, 400))
         {
             // FsCheck v3 fix: Use the lowercase ArbMap.defaults static property
-            var txnId = Gen.Sample(1, 1, ArbMap.defaults.ArbFor<NonEmptyString>().Generator).Single().Get;
+            var txnId = "txn-" + Gen.Sample(1, 1, ArbMap.defaults.ArbFor<NonEmptyString>().Generator).Single().Get;
             var amountCents = Gen.Sample(1, 1, ArbMap.defaults.ArbFor<PositiveInt>().Generator).Single();
-            var currencyGen = Gen.Sample(1, 1, ArbMap.defaults.ArbFor<NonEmptyString>().Generator).Single();
-            var currency = currencyGen.Get.Length >= 3 ? currencyGen.Get[..3].ToUpperInvariant() : "USD";
+            const string currency = "USD";
             var amount = amountCents.Item / 100m;
 
             var detail = new AuthorizationDetail(
                 "urn:sentinel:finance:transfer",
                 TransactionId: txnId,
                 Amount: amount,
-                Currency: currency);
+                Currency: currency, DestinationAccount: "acc-1");
 
             var payload = JsonSerializer.Serialize(
-                new RarTransferPayload(txnId, amount, currency),
+                new RarTransferPayload(txnId, amount, currency, "acc-1"),
                 TestJsonContext.Default.RarTransferPayload);
 
             var result = _validator.Validate(detail, payload);
@@ -54,16 +53,31 @@ public sealed class RarPropertyTests
     }
 
     [Fact]
+    public void FinancialTransferRequiresEverySignedFieldAndMatchingDestination()
+    {
+        var detail = new AuthorizationDetail("urn:sentinel:finance:transfer", TransactionId: "tx",
+            Amount: 2m, Currency: "USD", DestinationAccount: "acc-1");
+        const string payload = """{"transactionId":"tx","amount":2,"currency":"USD","destinationAccount":"acc-1"}""";
+        _validator.Validate(detail, payload).IsValid.Should().BeTrue();
+        _validator.Validate(detail with { TransactionId = null }, payload).IsValid.Should().BeFalse();
+        _validator.Validate(detail with { Amount = null }, payload).IsValid.Should().BeFalse();
+        _validator.Validate(detail with { Currency = null }, payload).IsValid.Should().BeFalse();
+        _validator.Validate(detail with { DestinationAccount = null }, payload).IsValid.Should().BeFalse();
+        _validator.Validate(detail with { DestinationAccount = "acc-2" }, payload).IsValid.Should().BeFalse();
+        _validator.Validate(detail with { Amount = 2.00001m }, payload).IsValid.Should().BeFalse();
+        _validator.Validate(detail, """{"transactionId":"tx","amount":2,"currency":"USD"}""").IsValid.Should().BeFalse();
+    }
+
+    [Fact]
     public void InvariantModifiedAmountMustBeRejected()
     {
         foreach (var _ in Enumerable.Range(0, 400))
         {
             // FsCheck v3 fix: Use the lowercase ArbMap.defaults static property
-            var txnId = Gen.Sample(1, 1, ArbMap.defaults.ArbFor<NonEmptyString>().Generator).Single().Get;
+            var txnId = "txn-" + Gen.Sample(1, 1, ArbMap.defaults.ArbFor<NonEmptyString>().Generator).Single().Get;
             var amountCents = Gen.Sample(1, 1, ArbMap.defaults.ArbFor<PositiveInt>().Generator).Single();
-            var currencyGen = Gen.Sample(1, 1, ArbMap.defaults.ArbFor<NonEmptyString>().Generator).Single();
             var deltaCents = Gen.Sample(1, 1, ArbMap.defaults.ArbFor<PositiveInt>().Generator).Single();
-            var currency = currencyGen.Get.Length >= 3 ? currencyGen.Get[..3].ToUpperInvariant() : "USD";
+            const string currency = "USD";
             var amount = amountCents.Item / 100m;
             var tamperedAmount = amount + deltaCents.Item / 100m;
 
@@ -71,10 +85,10 @@ public sealed class RarPropertyTests
                 "urn:sentinel:finance:transfer",
                 TransactionId: txnId,
                 Amount: amount,
-                Currency: currency);
+                Currency: currency, DestinationAccount: "acc-1");
 
             var payload = JsonSerializer.Serialize(
-                new RarTransferPayload(txnId, tamperedAmount, currency),
+                new RarTransferPayload(txnId, tamperedAmount, currency, "acc-1"),
                 TestJsonContext.Default.RarTransferPayload);
 
             var result = _validator.Validate(detail, payload);
@@ -89,7 +103,7 @@ public sealed class RarPropertyTests
             "urn:sentinel:finance:transfer",
             TransactionId: "txn-1",
             Amount: 10m,
-            Currency: "USD");
+            Currency: "USD", DestinationAccount: "acc-1");
 
         var result = _validator.Validate(detail, "{invalid-json");
 

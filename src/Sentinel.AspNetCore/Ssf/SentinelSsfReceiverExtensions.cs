@@ -124,10 +124,15 @@ internal sealed class JwksSsfTokenValidator(
                 events[property.Name] = property.Value.Clone();
             }
 
+            if (!jwt.TryGetPayloadValue<string>("jti", out var jti) || string.IsNullOrWhiteSpace(jti))
+            {
+                return SsfValidationResult.Fail("SET token is missing jti.");
+            }
+
             return SsfValidationResult.Success(new SsfEventToken(
                 jwt.Issuer,
                 issuedAt,
-                jwt.Id ?? string.Empty,
+                jti,
                 audience,
                 jwt.Subject,
                 events));

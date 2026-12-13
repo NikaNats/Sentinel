@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Sentinel.Security.Abstractions.Exceptions;
 using Sentinel.Security.Abstractions.Idempotency;
@@ -27,7 +28,7 @@ public sealed class IdempotencyFilter(
         }
 
         var idempotencyKey = keyValues.ToString();
-        if (!Guid.TryParse(idempotencyKey, out _))
+        if (!Guid.TryParse(idempotencyKey, out var requestId))
         {
             return TypedResults.Problem(
                 type: "/errors/invalid-idempotency-key",
@@ -35,15 +36,36 @@ public sealed class IdempotencyFilter(
                 statusCode: StatusCodes.Status400BadRequest);
         }
 
-        var sub = httpContext.User.FindFirst("sub")?.Value ?? "anonymous";
-        var storeKey = $"idempotency:{sub}:{idempotencyKey}";
+        var sub = httpContext.User.FindFirst("sub");
+        if (string.IsNullOrWhiteSpace(sub?.Value))
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        IdempotencyLease lease;
+        try
+        {
+            lease = await IdempotencyFingerprint.CreateLeaseAsync(httpContext, sub, requestId);
+        }
+        catch (JsonException)
+        {
+            return TypedResults.BadRequest();
+        }
 
         try
         {
             var (state, cachedResponse) = await idempotencyStore.TryAcquireAsync(
-                storeKey,
+                lease,
                 TimeSpan.FromMinutes(5),
                 httpContext.RequestAborted);
+
+            if (state == IdempotencyAcquireResult.Mismatch)
+            {
+                return TypedResults.Problem(
+                    type: "/errors/idempotency-mismatch",
+                    title: "Idempotency key is already bound to a different request.",
+                    statusCode: StatusCodes.Status409Conflict);
+            }
 
             if (state == IdempotencyAcquireResult.Completed)
             {
@@ -52,7 +74,7 @@ public sealed class IdempotencyFilter(
                     return new IdempotencyReplayResult(cachedResponse);
                 }
 
-                return TypedResults.NoContent();
+                throw new IdempotencyStoreUnavailableException("Missing cached response.");
             }
 
             if (state == IdempotencyAcquireResult.InProgress)
@@ -74,16 +96,16 @@ public sealed class IdempotencyFilter(
             {
                 // Release the lock so the client can retry immediately instead of receiving 409 until the
                 // 5-minute acquisition TTL expires. CancellationToken.None: an aborted request must still release.
-                await TryReleaseAsync(idempotencyStore, storeKey, logger);
+                await TryReleaseAsync(idempotencyStore, lease, logger);
                 throw;
             }
 
             if (result is IResult iresult)
             {
-                return new IdempotencySaveResult(iresult, idempotencyStore, storeKey, TimeSpan.FromHours(24), logger);
+                return new IdempotencySaveResult(iresult, idempotencyStore, lease, TimeSpan.FromHours(24), logger);
             }
 
-            await idempotencyStore.ReleaseAsync(storeKey, httpContext.RequestAborted);
+            await idempotencyStore.ReleaseAsync(lease, httpContext.RequestAborted);
             return result;
         }
         catch (IdempotencyStoreUnavailableException ex)
@@ -96,11 +118,11 @@ public sealed class IdempotencyFilter(
         }
     }
 
-    internal static async Task TryReleaseAsync(IIdempotencyStore store, string storeKey, ILogger logger)
+    internal static async Task TryReleaseAsync(IIdempotencyStore store, IdempotencyLease lease, ILogger logger)
     {
         try
         {
-            await store.ReleaseAsync(storeKey, CancellationToken.None);
+            await store.ReleaseAsync(lease, CancellationToken.None);
         }
         catch (IdempotencyStoreUnavailableException ex)
         {
@@ -126,7 +148,7 @@ internal sealed class IdempotencyReplayResult(CachedHttpResponse cachedResponse)
 internal sealed class IdempotencySaveResult(
     IResult innerResult,
     IIdempotencyStore store,
-    string storeKey,
+    IdempotencyLease lease,
     TimeSpan ttl,
     ILogger logger) : IResult
 {
@@ -150,25 +172,28 @@ internal sealed class IdempotencySaveResult(
 
                 var cachedResponse = new CachedHttpResponse(statusCode, contentType, bodyBytes);
 
-                await store.MarkCompletedAsync(storeKey, cachedResponse, ttl, httpContext.RequestAborted);
+                await store.MarkCompletedAsync(lease, cachedResponse, ttl, httpContext.RequestAborted);
             }
             else
             {
-                await store.ReleaseAsync(storeKey, httpContext.RequestAborted);
+                await store.ReleaseAsync(lease, httpContext.RequestAborted);
             }
         }
-        catch (Exception ex)
+        catch (IdempotencyStoreUnavailableException ex)
         {
-            logger.LogError(ex, "Error executing idempotent result");
-            await IdempotencyFilter.TryReleaseAsync(store, storeKey, logger);
-
-            throw;
+            // A failed completion may already have committed. Never replay an unconfirmed success
+            // or release a possibly active lease while the outcome is uncertain.
+            logger.LogError(ex, "Failed to persist idempotency result.");
+            httpContext.Response.Clear();
+            httpContext.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return;
         }
         finally
         {
             httpContext.Response.Body = originalBodyStream;
-            memoryStream.Seek(0, SeekOrigin.Begin);
-            await memoryStream.CopyToAsync(originalBodyStream, httpContext.RequestAborted);
         }
+
+        memoryStream.Seek(0, SeekOrigin.Begin);
+        await memoryStream.CopyToAsync(originalBodyStream, httpContext.RequestAborted);
     }
 }

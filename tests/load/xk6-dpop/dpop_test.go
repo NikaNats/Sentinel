@@ -36,7 +36,7 @@ func mustDecode(t *testing.T, s string) []byte {
 
 func TestSignProofStructureAndSignature(t *testing.T) {
 	proof, err := signES256("POST", "https://sentinel-api.sentinel-prod.svc.cluster.local/api/v1/finance/transfer",
-		testJWK, map[string]interface{}{"nonce": "nonce-123", "iat": int64(1786190754), "jti": "t-1"})
+		testJWK, map[string]interface{}{"ath": "hash-123", "nonce": "nonce-123", "iat": int64(1786190754), "jti": "t-1"})
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
@@ -69,12 +69,13 @@ func TestSignProofStructureAndSignature(t *testing.T) {
 		Htm   string `json:"htm"`
 		Htu   string `json:"htu"`
 		Iat   int64  `json:"iat"`
+		Ath   string `json:"ath"`
 		Nonce string `json:"nonce"`
 	}
 	if err := json.Unmarshal(payloadRaw, &payload); err != nil {
 		t.Fatalf("payload JSON: %v", err)
 	}
-	if payload.Jti != "t-1" || payload.Htm != "POST" || payload.Nonce != "nonce-123" || payload.Iat != 1786190754 {
+	if payload.Ath != "hash-123" || payload.Jti != "t-1" || payload.Htm != "POST" || payload.Nonce != "nonce-123" || payload.Iat != 1786190754 {
 		t.Fatalf("unexpected payload: %s", payloadRaw)
 	}
 	if !strings.HasPrefix(payload.Htu, "https://sentinel-api.sentinel-prod.svc.cluster.local") {

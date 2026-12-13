@@ -48,6 +48,8 @@ public sealed class AuthFlowIntegrationTests(SentinelApiFactory factory)
             Claims = new Dictionary<string, object>
             {
                 ["jti"] = Guid.NewGuid().ToString("N"),
+                ["ath"] = Base64UrlEncoder.Encode(
+                    System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(accessToken))),
                 ["htm"] = "GET",
                 ["htu"] = requestUrl,
                 ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()

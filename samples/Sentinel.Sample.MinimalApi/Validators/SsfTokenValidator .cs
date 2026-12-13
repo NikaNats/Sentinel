@@ -121,7 +121,11 @@ internal sealed class SsfTokenValidator : ISsfTokenValidator, IDisposable
                 issuedAt = parsedIat;
             }
 
-            var jti = jwt.Id ?? Guid.NewGuid().ToString("N");
+            if (!jwt.TryGetPayloadValue<string>("jti", out var jti) || string.IsNullOrWhiteSpace(jti))
+            {
+                return SsfValidationResult.Fail("SET token is missing jti.");
+            }
+
 
             var token = new SsfEventToken(
                 jwt.Issuer,

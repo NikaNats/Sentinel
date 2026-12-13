@@ -24,8 +24,6 @@ namespace AdversarialTestHost;
 [JsonSerializable(typeof(SecurityContextDto))]
 [JsonSerializable(typeof(SampleInfoResponse))]
 [JsonSerializable(typeof(EndpointMap))]
-[JsonSerializable(typeof(TotpSetupRequest))]
-[JsonSerializable(typeof(TotpVerifyRequest))]
 [JsonSerializable(typeof(TokenExchangeRequest))]
 [JsonSerializable(typeof(TokenExchangeResponse))]
 [JsonSerializable(typeof(object[]))]
@@ -94,10 +92,6 @@ public sealed record EndpointMap(
     string Documents,
     string Finance,
     string Showcase);
-
-public sealed record TotpSetupRequest(string DeviceName);
-
-public sealed record TotpVerifyRequest(string Code);
 
 public sealed record TokenExchangeRequest(
     string ExternalToken,

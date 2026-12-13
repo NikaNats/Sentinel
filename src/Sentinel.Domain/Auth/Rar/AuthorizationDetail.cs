@@ -38,4 +38,5 @@ public sealed record AuthorizationDetail(
     [property: JsonPropertyName("currency")]
     string? Currency = null,
     [property: JsonPropertyName("custom_properties")]
-    JsonElement? CustomProperties = null);
+    JsonElement? CustomProperties = null,
+    [property: JsonPropertyName("destination_account")] string? DestinationAccount = null);

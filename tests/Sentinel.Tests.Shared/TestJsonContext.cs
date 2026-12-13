@@ -41,7 +41,7 @@ public sealed partial class TestJsonContext : JsonSerializerContext
 }
 
 /// <summary>Wire shape of a finance RAR authorization-detail payload.</summary>
-public sealed record RarTransferPayload(string TransactionId, decimal Amount, string Currency);
+public sealed record RarTransferPayload(string TransactionId, decimal Amount, string Currency, string DestinationAccount);
 
 /// <summary>Wire shape of the documents API create payload.</summary>
 public sealed record DocumentCreatePayload(string Title, string Content);

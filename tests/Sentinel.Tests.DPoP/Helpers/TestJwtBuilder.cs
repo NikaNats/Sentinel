@@ -26,6 +26,7 @@ public static class TestJwtBuilder
     /// <param name="httpMethod">HTTP method (e.g., "POST", "GET") per RFC 9449 section 4.1.</param>
     /// <param name="httpUri">HTTP URI for the request. Must be absolute and normalized.</param>
     /// <param name="nonce">Optional server-issued nonce for proof binding. If provided, embedded in payload.</param>
+    /// <param name="accessToken">Access token presented at the resource server.</param>
     /// <param name="iat">Optional iat (issued-at) override for temporal boundary testing. Defaults to now.</param>
     /// <returns>
     ///     A valid, signed JWT in the format:
@@ -42,7 +43,8 @@ public static class TestJwtBuilder
         string httpMethod,
         string httpUri,
         string? nonce = null,
-        DateTimeOffset? iat = null)
+        DateTimeOffset? iat = null,
+        string? accessToken = null)
     {
         ArgumentNullException.ThrowIfNull(signingKey);
         ArgumentNullException.ThrowIfNull(algorithm);
@@ -65,6 +67,11 @@ public static class TestJwtBuilder
             ["htu"] = NormalizeUri(httpUri),
             ["iat"] = issuedAt
         };
+
+        if (accessToken is not null)
+        {
+            claims["ath"] = Base64UrlEncoder.Encode(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(accessToken)));
+        }
 
         // RFC 9449 section 5.1: optional nonce for request/response binding
         if (!string.IsNullOrEmpty(nonce))

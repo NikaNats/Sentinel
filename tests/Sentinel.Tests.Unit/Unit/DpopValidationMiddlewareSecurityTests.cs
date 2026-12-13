@@ -75,6 +75,8 @@ public sealed class DpopValidationMiddlewareSecurityTests
         var payload = new Dictionary<string, object>
         {
             ["jti"] = Guid.NewGuid().ToString("N"),
+            ["ath"] = Base64UrlEncoder.Encode(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes("access-token"))),
             ["htm"] = "POST",
             ["htu"] = "https://api.sentinel.io/resource",
             ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
@@ -113,6 +115,8 @@ public sealed class DpopValidationMiddlewareSecurityTests
         var payload = new Dictionary<string, object>
         {
             ["jti"] = Guid.NewGuid().ToString("N"),
+            ["ath"] = Base64UrlEncoder.Encode(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes("access-token"))),
             ["htm"] = "POST",
             ["htu"] = "https://api.sentinel.io/resource",
             ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
@@ -154,6 +158,8 @@ public sealed class DpopValidationMiddlewareSecurityTests
         var payload = new Dictionary<string, object>
         {
             ["jti"] = Guid.NewGuid().ToString("N"),
+            ["ath"] = Base64UrlEncoder.Encode(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes("access-token"))),
             ["htm"] = "POST",
             ["htu"] = "https://api.sentinel.io/resource",
             ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
@@ -173,7 +179,7 @@ public sealed class DpopValidationMiddlewareSecurityTests
         context.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
     }
 
-    [Fact(DisplayName = "🛡️ DoS Defense: Bypassed signature validation instantly when thumbprint is L1 Blacklisted")]
+    [Fact(DisplayName = "🛡️ DoS Defense: Bypassed signature validation instantly when the proof is L1 blacklisted")]
     public async Task InvokeAsync_WhenL1Blacklisted_FailsClosedInstantly()
     {
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -194,6 +200,8 @@ public sealed class DpopValidationMiddlewareSecurityTests
         var payload = new Dictionary<string, object>
         {
             ["jti"] = Guid.NewGuid().ToString("N"),
+            ["ath"] = Base64UrlEncoder.Encode(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes("access-token"))),
             ["htm"] = "POST",
             ["htu"] = "https://api.sentinel.io/resource",
             ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
@@ -202,10 +210,8 @@ public sealed class DpopValidationMiddlewareSecurityTests
         var dpopProof = CreateAsymmetricToken(key, SecurityAlgorithms.EcdsaSha256, header, payload);
         var context = CreateHttpContextWithHeaders("DPoP access-token", dpopProof);
 
-        using var jwkDoc = JsonDocument.Parse(
-            JsonSerializer.Serialize(header["jwk"], DpopMiddlewareTestJsonContext.Default.DictionaryStringObject));
-        var thumbprint = _thumbprintComputer.Compute(jwkDoc.RootElement);
-        _l1Cache.RecordFailedAttempt(thumbprint);
+        _l1Cache.RecordFailedAttempt(Base64UrlEncoder.Encode(
+            SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(dpopProof))));
 
         RequestDelegate next = _ => throw new InvalidOperationException("Pipeline bypass detected!");
         var middleware = new DpopValidationMiddleware(next, _thumbprintComputer, _timeProvider, _l1Cache,
@@ -265,6 +271,8 @@ public sealed class DpopValidationMiddlewareSecurityTests
         var payload = new Dictionary<string, object>
         {
             ["jti"] = Guid.NewGuid().ToString("N"),
+            ["ath"] = Base64UrlEncoder.Encode(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes("access-token"))),
             ["htm"] = "POST",
             ["htu"] = "https://api.sentinel.io/resource",
             ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
