@@ -95,6 +95,18 @@ public sealed class AcrStepUpAuthorizationFilterTests
         result.Should().BeOfType<UnauthorizedHttpResult>();
     }
 
+    [Theory]
+    [InlineData(1L)]
+    [InlineData(long.MaxValue)]
+    [InlineData(long.MinValue)]
+    public async Task InvalidAuthenticationTimeIsRejected(long offset)
+    {
+        var timestamp = offset == 1 ? _timeProvider.GetUtcNow().ToUnixTimeSeconds() + offset : offset;
+        var context = CreateFilterContext(isAuthenticated: true, acr: "acr3", authTime: timestamp);
+        var result = await _sut.InvokeAsync(context, _ => ValueTask.FromResult<object?>(null));
+        result.Should().BeOfType<UnauthorizedHttpResult>();
+    }
+
     [Fact(DisplayName = "⏱️ Step-Up: Stale authentication (auth_time > maxAuthAge) must return 401 ProblemDetails with challenge")]
     public async Task InvokeAsync_ExpiredAuthTime_ReturnsProblemResultWithChallenge()
     {

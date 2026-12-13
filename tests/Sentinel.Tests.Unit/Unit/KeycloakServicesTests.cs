@@ -59,6 +59,16 @@ public sealed class KeycloakServicesTests : IDisposable
     // 🔄 KeycloakTokenRefreshService Tests (Target: 100% Coverage)
     // =========================================================================
 
+    [Fact]
+    public async Task CallerProofIsRejectedBeforeSendingRefreshToken()
+    {
+        var sut = new KeycloakTokenRefreshService(_httpClient, _options, NullLogger<KeycloakTokenRefreshService>.Instance);
+        var result = await sut.RefreshTokenAsync("refresh", "caller-proof", "ip", TestContext.Current.CancellationToken);
+        result.IsSuccess.Should().BeFalse();
+        _handlerMock.Protected().Verify("SendAsync", Times.Never(), ItExpr.IsAny<HttpRequestMessage>(),
+            ItExpr.IsAny<CancellationToken>());
+    }
+
     [Fact(DisplayName = "✅ Refresh: Missing configuration must immediately return failed result")]
     public async Task RefreshTokenAsync_WithMissingConfig_ReturnsFailedResult()
     {
@@ -66,14 +76,14 @@ public sealed class KeycloakServicesTests : IDisposable
         var sut = new KeycloakTokenRefreshService(_httpClient, _emptyOptions, NullLogger<KeycloakTokenRefreshService>.Instance);
 
         // Act
-        var result = await sut.RefreshTokenAsync("refresh-token", "dpop-proof", "ip-hash", TestContext.Current.CancellationToken);
+        var result = await sut.RefreshTokenAsync("refresh-token", string.Empty, "ip-hash", TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.Should().BeFalse();
         result.IsReuseDetected.Should().BeFalse();
     }
 
-    [Fact(DisplayName = "✅ Refresh: Valid credentials and DPoP proof return new rotated tokens")]
+    [Fact(DisplayName = "✅ Refresh: Valid server credentials return new rotated tokens")]
     public async Task RefreshTokenAsync_WithValidParams_ReturnsRotatedTokens()
     {
         // Arrange
@@ -88,7 +98,7 @@ public sealed class KeycloakServicesTests : IDisposable
         var sut = new KeycloakTokenRefreshService(_httpClient, _options, NullLogger<KeycloakTokenRefreshService>.Instance);
 
         // Act
-        var result = await sut.RefreshTokenAsync("old-refresh-token", "dpop-proof", "ip-hash", TestContext.Current.CancellationToken);
+        var result = await sut.RefreshTokenAsync("old-refresh-token", string.Empty, "ip-hash", TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -97,8 +107,8 @@ public sealed class KeycloakServicesTests : IDisposable
         result.IsReuseDetected.Should().BeFalse();
     }
 
-    [Fact(DisplayName = "🔴 Refresh: Token reuse (invalid_grant) triggers token theft alert")]
-    public async Task RefreshTokenAsync_WhenTokenReuseDetected_TriggersAlert()
+    [Fact(DisplayName = "🔴 Refresh: Invalid grant alone does not prove reuse")]
+    public async Task RefreshTokenAsync_InvalidGrant_RejectsWithoutReuseSignal()
     {
         // Arrange
         var errorPayload = new Dictionary<string, string>
@@ -112,15 +122,15 @@ public sealed class KeycloakServicesTests : IDisposable
         var sut = new KeycloakTokenRefreshService(_httpClient, _options, NullLogger<KeycloakTokenRefreshService>.Instance);
 
         // Act
-        var result = await sut.RefreshTokenAsync("reused-refresh-token", "dpop-proof", "ip-hash", TestContext.Current.CancellationToken);
+        var result = await sut.RefreshTokenAsync("reused-refresh-token", string.Empty, "ip-hash", TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.Should().BeFalse();
-        result.IsReuseDetected.Should().BeTrue("Reusing a consumed refresh token must trigger the token-theft flag.");
+        result.IsReuseDetected.Should().BeFalse();
     }
 
-    [Fact(DisplayName = "🔴 Refresh: Non-JSON invalid_grant response still triggers token theft alert")]
-    public async Task RefreshTokenAsync_WithNonJsonInvalidGrant_TriggersAlert()
+    [Fact(DisplayName = "🔴 Refresh: Non-JSON invalid_grant does not prove reuse")]
+    public async Task RefreshTokenAsync_WithNonJsonInvalidGrant_RejectsWithoutReuseSignal()
     {
         // Arrange
         SetupMockHtmlResponse(HttpMethod.Post, "/realms/sentinel/protocol/openid-connect/token", HttpStatusCode.BadRequest, "Error: invalid_grant - token already used");
@@ -128,11 +138,11 @@ public sealed class KeycloakServicesTests : IDisposable
         var sut = new KeycloakTokenRefreshService(_httpClient, _options, NullLogger<KeycloakTokenRefreshService>.Instance);
 
         // Act
-        var result = await sut.RefreshTokenAsync("reused-refresh-token", "dpop-proof", "ip-hash", TestContext.Current.CancellationToken);
+        var result = await sut.RefreshTokenAsync("reused-refresh-token", string.Empty, "ip-hash", TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.Should().BeFalse();
-        result.IsReuseDetected.Should().BeTrue();
+        result.IsReuseDetected.Should().BeFalse();
     }
 
     [Fact(DisplayName = "⚠️ Refresh: Malformed JSON response must fail closed safely")]
@@ -144,7 +154,7 @@ public sealed class KeycloakServicesTests : IDisposable
         var sut = new KeycloakTokenRefreshService(_httpClient, _options, NullLogger<KeycloakTokenRefreshService>.Instance);
 
         // Act
-        var result = await sut.RefreshTokenAsync("refresh-token", "dpop-proof", "ip-hash", TestContext.Current.CancellationToken);
+        var result = await sut.RefreshTokenAsync("refresh-token", string.Empty, "ip-hash", TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.Should().BeFalse();
@@ -162,7 +172,7 @@ public sealed class KeycloakServicesTests : IDisposable
         var sut = new KeycloakTokenRefreshService(_httpClient, _options, NullLogger<KeycloakTokenRefreshService>.Instance);
 
         // Act
-        var result = await sut.RefreshTokenAsync("refresh-token", "dpop-proof", "ip-hash", TestContext.Current.CancellationToken);
+        var result = await sut.RefreshTokenAsync("refresh-token", string.Empty, "ip-hash", TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.Should().BeFalse();

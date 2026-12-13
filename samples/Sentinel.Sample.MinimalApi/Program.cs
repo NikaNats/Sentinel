@@ -15,7 +15,6 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
-using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
@@ -355,7 +354,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services
     .AddRedisSecurityCaches(builder.Configuration.GetSection("Sentinel:Redis"))
-    .AddApplicationLayer()
+    .AddApplicationLayer(builder.Configuration)
     .AddSsfProcessing(builder.Configuration)
     .AddRarValidation(builder.Configuration)
     .AddKeycloakIntegration(builder.Configuration)
@@ -422,30 +421,41 @@ var floorPermitLimit = rateLimitSection.GetValue<int?>("FloorPermitLimit") ?? 10
 var floorQueueLimit = rateLimitSection.GetValue<int?>("FloorQueueLimit") ?? 2;
 var floorWindowSeconds = rateLimitSection.GetValue<int?>("FloorWindowSeconds") ?? 10;
 
+var networkFloor = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+    RateLimitPartition.GetSlidingWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "anonymous-ip",
+        _ => new SlidingWindowRateLimiterOptions
+        {
+            PermitLimit = floorPermitLimit,
+            Window = TimeSpan.FromSeconds(floorWindowSeconds),
+            SegmentsPerWindow = 2,
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = floorQueueLimit
+        }));
+
+static async ValueTask RejectQuotaAsync(HttpContext context, CancellationToken token)
+{
+    context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+    context.Response.Headers.Append("Retry-After", "10");
+
+    var problem = new ProblemDetails
+    {
+        Type = "/errors/rate-limit-exceeded",
+        Title = "Too Many Requests",
+        Status = StatusCodes.Status429TooManyRequests,
+        Detail = "Rate limit quota exceeded. Please wait before retrying.",
+        Instance = context.Request.Path
+    };
+
+    await context.Response.WriteAsJsonAsync(problem, SampleJsonContext.Default.ProblemDetails,
+        cancellationToken: token);
+}
+
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.OnRejected = static async (context, token) =>
-    {
-        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-        context.HttpContext.Response.Headers.Append("Retry-After", "10");
-
-        var problem = new ProblemDetails
-        {
-            Type = "/errors/rate-limit-exceeded",
-            Title = "Too Many Requests",
-            Status = StatusCodes.Status429TooManyRequests,
-            Detail = "Rate limit quota exceeded. Please wait before retrying.",
-            Instance = context.HttpContext.Request.Path
-        };
-
-        await context.HttpContext.Response.WriteAsJsonAsync(
-            problem,
-            SampleJsonContext.Default.ProblemDetails,
-            cancellationToken: token);
-    };
-
-    var primaryQuota = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+    options.OnRejected = static (context, token) => RejectQuotaAsync(context.HttpContext, token);
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
         RateLimitPartition.GetSlidingWindowLimiter(
             ResolveRateLimitPartitionKey(context),
             _ => new SlidingWindowRateLimiterOptions
@@ -456,48 +466,14 @@ builder.Services.AddRateLimiter(options =>
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
                 QueueLimit = primaryQueueLimit
             }));
-
-    var networkFloor = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-        RateLimitPartition.GetSlidingWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "anonymous-ip",
-            _ => new SlidingWindowRateLimiterOptions
-            {
-                PermitLimit = floorPermitLimit,
-                Window = TimeSpan.FromSeconds(floorWindowSeconds),
-                SegmentsPerWindow = 2,
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit = floorQueueLimit
-            }));
-
-    options.GlobalLimiter = PartitionedRateLimiter.CreateChained(primaryQuota, networkFloor);
 });
 
 static string ResolveRateLimitPartitionKey(HttpContext context)
 {
-    var authHeader = context.Request.Headers.Authorization.ToString();
-    if (!string.IsNullOrWhiteSpace(authHeader))
+    if (context.User.Identity is System.Security.Claims.ClaimsIdentity { IsAuthenticated: true } identity &&
+        identity.FindFirst("sub") is { } subject && !string.IsNullOrWhiteSpace(subject.Value))
     {
-        string? rawToken = null;
-        if (authHeader.StartsWith("DPoP ", StringComparison.OrdinalIgnoreCase))
-            rawToken = authHeader["DPoP ".Length..].Trim();
-        else if (authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-            rawToken = authHeader["Bearer ".Length..].Trim();
-
-        if (!string.IsNullOrWhiteSpace(rawToken))
-        {
-            try
-            {
-                var handler = new JsonWebTokenHandler();
-                if (handler.CanReadToken(rawToken))
-                {
-                    var jwt = handler.ReadJsonWebToken(rawToken);
-                    var tokenSub = jwt.Subject ?? jwt.Claims.FirstOrDefault(c => c.Type == "sub")?.Value;
-                    if (!string.IsNullOrWhiteSpace(tokenSub))
-                        return $"sub:{tokenSub}";
-                }
-            }
-            catch { /* fallback to IP */ }
-        }
+        return $"sub:{subject.Issuer.Length}:{subject.Issuer}:{subject.Value}";
     }
 
     var remoteIp = context.Connection.RemoteIpAddress?.ToString();
@@ -551,11 +527,23 @@ if (allowedCorsOrigins.Length > 0)
     app.UseCors();
 }
 
-app.UseRateLimiter();
+app.Lifetime.ApplicationStopped.Register(networkFloor.Dispose);
+app.Use(async (context, next) =>
+{
+    using var lease = await networkFloor.AcquireAsync(context, cancellationToken: context.RequestAborted);
+    if (!lease.IsAcquired)
+    {
+        await RejectQuotaAsync(context, context.RequestAborted);
+        return;
+    }
+
+    await next(context);
+});
 app.UseSentinelPreAuthenticationSecurity();
 app.UseAuthentication();
-app.UseAuthorization();
+app.UseRateLimiter();
 app.UseSentinelPostAuthenticationSecurity();
+app.UseAuthorization();
 app.MapOpenApi();
 app.MapPrometheusScrapingEndpoint();
 app.MapScalarApiReference("/docs", options =>

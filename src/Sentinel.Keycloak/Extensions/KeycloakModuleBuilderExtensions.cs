@@ -51,7 +51,8 @@ public static class KeycloakModuleBuilderExtensions
 
         builder.Services.TryAddSingleton<KeycloakAdminCircuitBreakerState>();
         _ = builder.Services.AddSingleton<KeycloakAdminTokenProvider>();
-        _ = builder.Services.AddSingleton<KeycloakDpopProofFactory>();
+        builder.Services.TryAddSingleton(sp => new KeycloakDpopProofFactory(
+            sp.GetService<TimeProvider>(), configuration["Keycloak:DpopPrivateKeyPath"]));
         _ = builder.Services.AddTransient<DpopProofDelegatingHandler>();
         _ = builder.Services.AddTransient<KeycloakAdminCircuitBreakerHandler>();
         _ = builder.Services.AddTransient<KeycloakAdminAuthHandler>();

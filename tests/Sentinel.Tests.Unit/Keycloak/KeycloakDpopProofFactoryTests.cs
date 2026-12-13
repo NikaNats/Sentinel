@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Sentinel.Tests.Unit.Keycloak;
 
-public sealed class KeycloakDpopProofFactoryTests
+public sealed class KeycloakDpopProofFactoryTests : IDisposable
 {
     private const string Htu = "https://keycloak.local/realms/sentinel/protocol/openid-connect/token";
     private const string PostMethod = "POST";
@@ -24,6 +24,34 @@ public sealed class KeycloakDpopProofFactoryTests
         // Deterministic time provider prevents flaky iat assertions
         _timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
         _factory = new KeycloakDpopProofFactory(_timeProvider);
+    }
+
+    public void Dispose() => _factory.Dispose();
+
+    [Fact]
+    public void MountedClientKeySurvivesFactoryRestart()
+    {
+        using var key = RSA.Create(2048);
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(path, key.ExportPkcs8PrivateKey());
+            var expected = Base64UrlEncoder.Encode(key.ExportParameters(false).Modulus!);
+            for (var i = 0; i < 2; i++)
+            {
+                using var factory = new KeycloakDpopProofFactory(_timeProvider, path);
+                var (header, _) = DecodeJwtParts(factory.CreateProof(PostMethod, Htu));
+                header.GetProperty("jwk").GetProperty("n").GetString().Should().Be(expected);
+            }
+
+            File.WriteAllBytes(path, [0]);
+            Action load = () => new KeycloakDpopProofFactory(_timeProvider, path).Dispose();
+            load.Should().Throw<CryptographicException>();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Fact]

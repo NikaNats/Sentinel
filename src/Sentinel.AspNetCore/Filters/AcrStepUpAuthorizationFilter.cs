@@ -67,9 +67,14 @@ public sealed class AcrStepUpAuthorizationFilter : IEndpointFilter
             return TypedResults.Unauthorized();
         }
 
-        var authTime = DateTimeOffset.FromUnixTimeSeconds(authTimeUnix);
         var timeProvider = httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
-        var authAge = timeProvider.GetUtcNow() - authTime;
+        var now = timeProvider.GetUtcNow();
+        if (authTimeUnix < 0 || authTimeUnix > now.ToUnixTimeSeconds())
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var authAge = now - DateTimeOffset.FromUnixTimeSeconds(authTimeUnix);
 
         if (authAge > _maxAuthAge)
         {

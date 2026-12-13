@@ -10,16 +10,51 @@ namespace Sentinel.Keycloak.Dpop;
 ///     Creates RFC 9449 DPoP proofs for the Sentinel runtime's own token-endpoint
 ///     calls (client_credentials, UMA ticket, token exchange, refresh).
 ///     Keycloak's realm client policy requires a DPoP proof on every token
-///     request, so each outbound token call is signed with the shared process
+///     request, so each outbound token call is signed with the configured client
 ///     proof key (PS256, the FAPI 2.0 baseline algorithm).
 /// </summary>
-public sealed class KeycloakDpopProofFactory(TimeProvider? timeProvider = null)
+public sealed class KeycloakDpopProofFactory : IDisposable
 {
-    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _time;
+    private readonly RSA _proofKey;
 
-    // A single proof key per process keeps refresh-token binding valid: the
-    // same key must sign every token-endpoint call for the same client.
-    private static readonly RSA ProofKey = RSA.Create(2048);
+    public KeycloakDpopProofFactory(TimeProvider? timeProvider = null)
+        : this(timeProvider, null) { }
+
+    internal KeycloakDpopProofFactory(TimeProvider? timeProvider, string? keyPath)
+    {
+        _time = timeProvider ?? TimeProvider.System;
+        if (keyPath is null)
+        {
+            _proofKey = RSA.Create(2048);
+            return;
+        }
+
+        var bytes = File.ReadAllBytes(keyPath);
+        try
+        {
+            _proofKey = RSA.Create();
+            try
+            {
+                _proofKey.ImportPkcs8PrivateKey(bytes, out var consumed);
+                if (consumed != bytes.Length || _proofKey.KeySize < 2048)
+                {
+                    throw new CryptographicException("Expected one RSA private key of at least 2048 bits.");
+                }
+            }
+            catch
+            {
+                _proofKey.Dispose();
+                throw;
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
+    public void Dispose() => _proofKey.Dispose();
 
     /// <summary>
     ///     Produces a DPoP proof JWT for <paramref name="httpMethod"/> at
@@ -33,7 +68,7 @@ public sealed class KeycloakDpopProofFactory(TimeProvider? timeProvider = null)
     /// </param>
     public string CreateProof(string httpMethod, string htu, string? accessToken = null)
     {
-        var parameters = ProofKey.ExportParameters(false);
+        var parameters = _proofKey.ExportParameters(false);
 
         var header = JsonSerializer.Serialize(new DpopProofHeaderDto(
             "dpop+jwt",
@@ -63,7 +98,7 @@ public sealed class KeycloakDpopProofFactory(TimeProvider? timeProvider = null)
         var payload64 = Base64Url(Encoding.UTF8.GetBytes(payloadJson));
         var signingInput = $"{header64}.{payload64}";
 
-        var signature = ProofKey.SignData(
+        var signature = _proofKey.SignData(
             Encoding.UTF8.GetBytes(signingInput),
             HashAlgorithmName.SHA256,
             RSASignaturePadding.Pss);

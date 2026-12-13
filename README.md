@@ -70,7 +70,7 @@ The current implementation provides:
 | Replay protection | Implemented | Atomic Redis-backed jti cache (SET NX), fail-closed behavior, 60s TTL alignment with token lifetime |
 | DPoP nonce management | Implemented | Per-JWK-thumbprint rotating nonce; atomic compare-delete consumption; 60s TTL |
 | mTLS token binding | Implemented | cnf.x5t#S256 compared with presented client certificate hash; optional second factor |
-| Rate limiting | Implemented | Dual-partition chained limiter (per-identity + per-IP); per-anonymous-IP isolation |
+| Rate limiting | Implemented | Process-local IP and authenticated identity limits; per-anonymous-IP isolation |
 | Idempotency enforcement | Implemented | Logout idempotency with state machine (IN_PROGRESS→409, COMPLETED→204) |
 | Session management | Implemented | Refresh token rotation; session blacklist on logout; TTL aligned with Keycloak (8h default) |
 | OpenTelemetry and metrics endpoint | Implemented | Tracing, metrics counters/histograms, Prometheus scrape endpoint; security event telemetry |
@@ -84,11 +84,11 @@ The current implementation provides:
 The API pipeline applies controls in a defense-in-depth sequence:
 
 1. Global exception handler and problem details formatting
-2. Security response header hardening (HSTS, CSP, frame-deny, no-sniff, cache-control)
-3. Global fixed-window rate limiter (per-identity + per-IP dual partition)
-4. JWT authentication (issuer, audience, lifetime, algorithm validation)
-5. Rate limiter evaluation (both partitions must have available quota)
-6. DPoP validation middleware (proof structure, signature, htm/htu binding, nonce validation)
+2. Sliding-window IP quota before authentication
+3. Security response headers
+4. DPoP validation (signature, method, URI, nonce and access-token binding)
+5. JWT authentication
+6. Sliding-window quota per authenticated issuer and subject, with IP fallback
 7. mTLS certificate binding middleware (optional cnf.x5t#S256 validation)
 8. ACR presence validation middleware
 9. Authorization policy enforcement (scope, ACR requirements per endpoint)
@@ -372,17 +372,15 @@ Implemented RFC 9449 (DPoP) + FAPI 2.0 Baseline hardening controls:
 - Enables optional second-factor binding (mTLS + DPoP)
 
 **Rate Limiting:**
-- Dual-partition chained enforcement:
-  - **Identity partition:** `{sub}:{client_id}` if authenticated; `{remote_ip}` if anonymous
-  - **IP partition:** Always `{remote_ip}` (layered defense)
-- Both partitions must have available quota; if either exhausted → 429 Too Many Requests
-- Per-identity quota: 10-20 req/min (configurable; auth endpoints lower)
-- Per-IP quota: 100 req/min (configurable; anonymous isolation)
-- Gradeful degradation: 429 response includes `Retry-After` header
+- The sample applies both quotas per process. Configure shared quotas separately for multiple replicas.
+- The early IP limit defaults to 100 requests per 10 seconds.
+- The limit after authentication defaults to 20 requests per 10 seconds per issuer and subject. Anonymous requests share a quota by IP.
+- Exhausted quotas return 429 with a `Retry-After` header.
 
 **Session Management:**
-- Refresh token rotation enforced on every refresh
-- Refresh token reuse detected; second use triggers session blacklist and forces re-authentication
+- The Keycloak adapter expects both an access token and a refresh token on success. Configure rotation at the provider.
+- Redeem caller-bound grants directly with Keycloak. The adapter rejects inbound proofs and supports server-owned grants only. Restrict access to the sample refresh route before deploying with server-owned grants.
+- Mount a protected RSA PKCS#8 DER private key (at least 2048 bits) and set `Keycloak__DpopPrivateKeyPath` to its path on each replica of the same client. The key loads once per singleton. Without this setting, restarts lose the ephemeral key. Changing the key requires new grants for sessions bound to the previous key.
 - Session blacklist on logout with TTL aligned to Keycloak `SsoSessionMaxLifespanSeconds` (default 8 hours)
 - Idempotency enforcement on logout: `Idempotency-Key` header required
 - Idempotency state machine: IN_PROGRESS (409) vs COMPLETED (204) distinction
@@ -597,7 +595,7 @@ All changes should:
 - Some OAuth orchestration steps (e.g., PAR and PKCE client choreography) are primarily handled by Keycloak and external clients rather than API endpoints in this service.
 - Redis is part of the security boundary; the service fails closed (returns 503) if Redis becomes unavailable, blocking all protected resource access until Redis recovers.
 - DPoP nonce has 60-second lifetime; clients must handle nonce expiration gracefully by retrying with new nonce on 400 challenge responses.
-- Refresh token rotation is enforced; clients cannot reuse rotated refresh tokens (second use triggers session blacklist and forces re-authentication).
+- Keycloak rejects invalid grants. A rejection alone does not establish reuse or blacklist a session.
 - Rate limiting uses per-identity (authenticated) or per-IP (anonymous) partitions; multi-IP coordinated attacks require upstream CDN/WAF mitigation (see [08-OPERATIONS-RUNBOOK.md](./docs/08-OPERATIONS-RUNBOOK.md) for DDoS procedures).
 - See [LIVING_THREAT_MODEL.md](./docs/LIVING_THREAT_MODEL.md) for complete threat assessment and [02-ARCHITECTURE.md](./docs/02-ARCHITECTURE.md) for design rationale behind all security decisions.
 

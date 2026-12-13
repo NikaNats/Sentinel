@@ -1,4 +1,3 @@
-using System.Net;
 using Microsoft.Extensions.Options;
 using Sentinel.Application.Auth.Interfaces;
 
@@ -14,6 +13,13 @@ public sealed class KeycloakTokenRefreshService(
     public async Task<TokenRefreshResult> RefreshTokenAsync(string refreshToken, string dpopProof, string clientIpHash,
         CancellationToken ct)
     {
+        // This adapter only owns the server client key. A caller-bound grant
+        // must be redeemed by the key holder directly at the token endpoint.
+        if (!string.IsNullOrEmpty(dpopProof))
+        {
+            return new TokenRefreshResult(false, null, null, false);
+        }
+
         var authority = keycloakOptions.Authority.TrimEnd('/');
         var clientId = keycloakOptions.Audience;
 
@@ -33,10 +39,6 @@ public sealed class KeycloakTokenRefreshService(
         ]);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, tokenEndpoint) { Content = requestBody };
-        if (!string.IsNullOrWhiteSpace(dpopProof))
-        {
-            request.Headers.Add("DPoP", dpopProof);
-        }
 
         try
         {
@@ -53,13 +55,12 @@ public sealed class KeycloakTokenRefreshService(
                     ? rt.GetString()
                     : null;
 
-                return new TokenRefreshResult(true, accessToken, rotatedRefreshToken, false);
-            }
+                if (string.IsNullOrWhiteSpace(accessToken) || string.IsNullOrWhiteSpace(rotatedRefreshToken))
+                {
+                    return new TokenRefreshResult(false, null, null, false);
+                }
 
-            if (IsRefreshReuseDetected(response.StatusCode, responseContent))
-            {
-                logger.LogCritical("CRITICAL: Refresh token reuse or invalid grant detected. Potential token theft.");
-                return new TokenRefreshResult(false, null, null, true);
+                return new TokenRefreshResult(true, accessToken, rotatedRefreshToken, false);
             }
 
             logger.LogWarning("Refresh token request failed with status code {StatusCode}.", (int)response.StatusCode);
@@ -72,28 +73,5 @@ public sealed class KeycloakTokenRefreshService(
             return new TokenRefreshResult(false, null, null, false);
         }
 #pragma warning restore CA1031
-    }
-
-    private static bool IsRefreshReuseDetected(HttpStatusCode statusCode, string responseContent)
-    {
-        if (statusCode != HttpStatusCode.BadRequest)
-        {
-            return false;
-        }
-
-        try
-        {
-            using var json = JsonDocument.Parse(responseContent);
-            if (json.RootElement.TryGetProperty("error", out var errorProp))
-            {
-                return string.Equals(errorProp.GetString(), "invalid_grant", StringComparison.OrdinalIgnoreCase);
-            }
-        }
-        catch (JsonException)
-        {
-            // Fallback to string matching if Keycloak returns non-JSON content.
-        }
-
-        return responseContent.Contains("invalid_grant", StringComparison.OrdinalIgnoreCase);
     }
 }
