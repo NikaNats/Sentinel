@@ -450,6 +450,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Generate local TLS certificates
+        run: bash infra/certs/generate-certs.sh
+
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
         with:
@@ -594,10 +597,41 @@ jobs:
           docker compose -f infra/fapi-conformance/docker-compose.yml down -v --remove-orphans || true
           docker compose down -v --remove-orphans || true
 
+  release-evidence:
+    if: startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require successful release checks for this exact commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          for workflow in pentest-gate.yml fapi-conformance-gate.yml; do
+            endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=push&head_sha=$GITHUB_SHA&per_page=100"
+            while true; do
+              status=$(gh api "$endpoint" | jq -r --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF" '
+                [.workflow_runs[] | select(.head_sha == $sha and .event == "push")
+                  | select(.head_branch | startswith("release/"))
+                  | select(($ref | startswith("refs/tags/")) or ("refs/heads/" + .head_branch == $ref))]
+                | max_by(.run_number) | (.conclusion // .status // "missing")')
+              echo "$workflow $GITHUB_SHA $status"
+              case "$status" in
+                success) break ;;
+                queued|waiting|pending|requested|in_progress) sleep 30 ;;
+                missing) [[ "$GITHUB_REF" == refs/heads/release/* ]] || exit 1; sleep 30 ;;
+                *) exit 1 ;;
+              esac
+            done
+          done
+
   publish-nuget:
     name: Package, Attest & Publish NuGet
     runs-on: ubuntu-latest
-    needs: [build-scan, test-suites, native-aot-gate, schemathesis-fuzzing, observability-gate, acceptance-e2e]
+    needs: [build-scan, test-suites, native-aot-gate, schemathesis-fuzzing, observability-gate, acceptance-e2e, release-evidence]
     if: startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: read

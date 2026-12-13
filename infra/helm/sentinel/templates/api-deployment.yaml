@@ -59,6 +59,8 @@ spec:
               value: {{ .Values.api.config.keycloak.authority | quote }}
             - name: Keycloak__Audience
               value: {{ .Values.api.config.keycloak.audience | quote }}
+            - name: Keycloak__ClientId
+              value: {{ default .Values.api.config.keycloak.audience .Values.api.config.keycloak.clientId | quote }}
             - name: Keycloak__RequireHttpsMetadata
               value: {{ .Values.api.config.keycloak.requireHttpsMetadata | quote }}
             - name: Sentinel__RateLimiting__Distributed

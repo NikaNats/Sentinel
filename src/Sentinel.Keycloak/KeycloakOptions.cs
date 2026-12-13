@@ -55,6 +55,9 @@ public sealed record KeycloakClientOptions
 /// </summary>
 public sealed class KeycloakOptions
 {
+    public string? ClientId { get; set; }
+    public string? ClientSecret { get; set; }
+
     /// <summary>
     ///     Configuration section read by every Keycloak registration (<c>AddKeycloak</c>,
     ///     <c>AddKeycloakIntegration</c>, <c>AddInfrastructureLayer</c>).

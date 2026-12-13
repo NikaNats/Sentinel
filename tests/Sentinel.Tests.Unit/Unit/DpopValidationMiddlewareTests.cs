@@ -384,14 +384,17 @@ public sealed class DpopValidationMiddlewareTests : IDisposable
         var signature = proof.LastIndexOf('.') + 1;
         var forged = proof[..signature] + (proof[signature] == 'A' ? "B" : "A") + proof[(signature + 1)..];
         var context = CreateHttpContextWithHeaders("DPoP access-token-abc", forged);
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
         var middleware = new DpopValidationMiddleware(_ => throw new InvalidOperationException(),
-            _thumbprintComputer, _timeProvider, _l1Cache, _logger, _dpopOptions);
+            _thumbprintComputer, clock, _l1Cache, _logger, _dpopOptions);
 
         var validator = new DpopProofValidator(
             Mock.Of<Sentinel.Security.Abstractions.Replay.IJtiReplayCache>(), _dpopOptions);
         var pending = middleware.InvokeAsync(context, validator, _nonceStoreMock.Object);
+        clock.Advance(TimeSpan.FromMilliseconds(119));
         context.Response.Body.Length.Should().Be(0);
-        await pending;
+        clock.Advance(TimeSpan.FromMilliseconds(17));
+        await pending.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         context.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
         context.Response.Body.Length.Should().BePositive();

@@ -55,7 +55,7 @@ public sealed class TokenValidationService
         _timeProvider = timeProvider ?? TimeProvider.System;
         _replayCache = replayCache;
         _securityEventEmitter = securityEventEmitter;
-        _jtiReplayEnforcementEnabled = configuration?.GetValue<bool>("FeatureFlags:Auth:JtiReplayEnforcement") ?? false;
+        _jtiReplayEnforcementEnabled = bool.Parse(configuration?["FeatureFlags:Auth:JtiReplayEnforcement"] ?? "false");
         if (_jtiReplayEnforcementEnabled && replayCache is null && environment?.IsDevelopment() != true)
         {
             throw new InvalidOperationException("FeatureFlags:Auth:JtiReplayEnforcement requires IJtiReplayCache outside Development.");

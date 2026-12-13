@@ -21,7 +21,7 @@ public sealed class KeycloakTokenRefreshService(
         }
 
         var authority = keycloakOptions.Authority.TrimEnd('/');
-        var clientId = keycloakOptions.Audience;
+        var clientId = keycloakOptions.ClientId ?? keycloakOptions.Audience;
 
         if (string.IsNullOrWhiteSpace(authority) || string.IsNullOrWhiteSpace(clientId))
         {
@@ -31,14 +31,27 @@ public sealed class KeycloakTokenRefreshService(
 
         var tokenEndpoint = $"{authority}/protocol/openid-connect/token";
 
-        var requestBody = new FormUrlEncodedContent(
-        [
-            new KeyValuePair<string, string>("grant_type", "refresh_token"),
-            new KeyValuePair<string, string>("client_id", clientId),
-            new KeyValuePair<string, string>("refresh_token", refreshToken)
-        ]);
+        var fields = new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token",
+            ["client_id"] = clientId,
+            ["refresh_token"] = refreshToken
+        };
+        if (!Uri.TryCreate(tokenEndpoint, UriKind.Absolute, out var endpoint) ||
+            (endpoint.Scheme != Uri.UriSchemeHttps && !(endpoint.IsLoopback && endpoint.Scheme == Uri.UriSchemeHttp)))
+        {
+            return new TokenRefreshResult(false, null, null, false);
+        }
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, tokenEndpoint) { Content = requestBody };
+        if (!string.IsNullOrEmpty(keycloakOptions.ClientSecret))
+        {
+            fields["client_secret"] = keycloakOptions.ClientSecret;
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        {
+            Content = new FormUrlEncodedContent(fields)
+        };
 
         try
         {

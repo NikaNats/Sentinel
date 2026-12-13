@@ -125,17 +125,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BRANCH="${{ github.ref_name }}"
-          git fetch origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
-          CERT=$(git ls-tree -r --name-only "origin/$BRANCH" docs/compliance/ \
-            | grep -E 'fapi2-certificate-[0-9]{4}-[0-9]{2}-[0-9]{2}\.pdf' \
+          CERT=$(git ls-tree -r --name-only "$GITHUB_SHA" docs/compliance/ \
+            | grep -E '^docs/compliance/fapi2-certificate-[0-9]{4}-[0-9]{2}-[0-9]{2}\.pdf$' \
             | sort | tail -n 1)
           if [[ -z "$CERT" ]]; then
-            echo "::error::No OIDF FAPI 2.0 conformance certificate committed in docs/compliance/ on release branch '$BRANCH' - release blocked."
+            echo "::error::No OIDF FAPI 2.0 conformance certificate committed in docs/compliance/ on release branch '$GITHUB_REF_NAME' - release blocked."
             exit 1
           fi
-          git show "origin/$BRANCH:$CERT" >/dev/null || {
+          git show "$GITHUB_SHA:$CERT" >/dev/null || {
             echo "::error::Certificate '$CERT' is not readable on the branch - release blocked."
             exit 1
           }
-          echo "Evidence verified: $CERT (committed $(git log -1 --format=%cs "origin/$BRANCH" -- "$CERT"))"
+          echo "Evidence verified: $CERT (committed $(git log -1 --format=%cs "$GITHUB_SHA" -- "$CERT"))"

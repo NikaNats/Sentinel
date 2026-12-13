@@ -59,6 +59,7 @@ public static class KeycloakModuleBuilderExtensions
         _ = builder.Services.AddHttpClient<IUmaPermissionService, KeycloakUmaPermissionService>()
             .AddHttpMessageHandler<DpopProofDelegatingHandler>();
         _ = builder.Services.AddHttpClient<ITokenRefreshService, KeycloakTokenRefreshService>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .AddHttpMessageHandler<DpopProofDelegatingHandler>();
         _ = builder.Services.AddHttpClient<ITokenExchangeService, KeycloakTokenExchangeService>()
             .AddHttpMessageHandler<DpopProofDelegatingHandler>();

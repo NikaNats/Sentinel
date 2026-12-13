@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Sentinel.AspNetCore.Infrastructure;
 using Sentinel.AspNetCore.Middleware;
 using Sentinel.AspNetCore.Options;
@@ -119,6 +120,7 @@ public sealed class SentinelAspNetCoreBuilder(IServiceCollection services)
             return this;
         }
 
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<DPoPOptions>, DPoPAnnotations>());
         services.AddOptions<DPoPOptions>()
             .BindConfiguration(DPoPOptions.SectionName)
             .PostConfigure(options =>
@@ -135,7 +137,6 @@ public sealed class SentinelAspNetCoreBuilder(IServiceCollection services)
                     return options.AllowedAlgorithms.All(alg => GloballyAllowedAlgorithms.Contains(alg));
                 },
                 "CRITICAL SECURITY INVARIANT VIOLATED: Configured DPoP algorithms must be restricted only to secure FAPI 2.0 Baseline/Advanced or FIPS 204 PQC profiles (PS256, ES256, ML-DSA). Weak algorithms (RS256, HS256, none) are strictly prohibited.")
-            .ValidateDataAnnotations()
             .ValidateOnStart();
 
         services.AddSingleton(TimeProvider.System);
@@ -188,9 +189,9 @@ public sealed class SentinelAspNetCoreBuilder(IServiceCollection services)
         }
         else
         {
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<AcrRankingOptions>, AcrRankingAnnotations>());
             _ = services.AddOptions<AcrRankingOptions>()
                 .BindConfiguration(AcrRankingOptions.SectionName)
-                .ValidateDataAnnotations()
                 .ValidateOnStart();
         }
 
@@ -199,3 +200,9 @@ public sealed class SentinelAspNetCoreBuilder(IServiceCollection services)
         return this;
     }
 }
+
+[OptionsValidator]
+internal sealed partial class DPoPAnnotations : IValidateOptions<DPoPOptions> { }
+
+[OptionsValidator]
+internal sealed partial class AcrRankingAnnotations : IValidateOptions<AcrRankingOptions> { }

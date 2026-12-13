@@ -61,6 +61,7 @@ api:
     keycloak:
       authority: "https://keycloak.sentinel.svc.cluster.local:8443/realms/sentinel"
       audience: "sentinel-api"
+      clientId: "" # Defaults to audience when omitted
       requireHttpsMetadata: true
     redis:
       endpoint: "redis:6379"

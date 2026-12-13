@@ -67,7 +67,7 @@ internal sealed class SecurityInvariantsStartupFilter(IServiceProvider servicePr
             var nonceStore = services.GetService<IDpopNonceStore>();
             var jtiCache = services.GetService<IJtiReplayCache>();
             if (jtiCache is null &&
-                services.GetService<IConfiguration>()?.GetValue<bool>("FeatureFlags:Auth:JtiReplayEnforcement") == true)
+                bool.Parse(services.GetService<IConfiguration>()?["FeatureFlags:Auth:JtiReplayEnforcement"] ?? "false"))
             {
                 throw new InvalidOperationException("FeatureFlags:Auth:JtiReplayEnforcement requires IJtiReplayCache outside Development.");
             }

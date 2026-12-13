@@ -47,21 +47,11 @@ ok() {
 mkdir -p "$REPO_ROOT/artifacts/aot"
 
 echo "==> Publishing $RID Native AOT binary"
-# IL2026/IL3050 are trimming/AOT analyzer warnings from EF Core's DbContext ctor and
-# Options.ValidateDataAnnotations (Sentinel.AspNetCore/Keycloak). They are a documented,
-# separate limitation of true NativeAOT for the full Sentinel graph, NOT the
-# System.Text.Json reflection-fallback contract this gate enforces, and neither path
-# is executed by the AdversarialTestHost at runtime. Downgrade exactly those two from
-# errors to warnings (WarningsNotAsErrors is used so the repo's NoWarn/CA suppressions
-# stay intact); the gate's real verdict is the runtime endpoint sweep below.
-# NOTE: %3B (not ';') is required inside -p: values - MSBuild's switch parser treats a
-# literal semicolon as a switch separator ("MSB1006: Property is not valid").
 dotnet publish "$PROJECT" \
   --configuration Release \
   --runtime "$RID" \
   --self-contained \
   -p:PublishAot=true \
-  -p:WarningsNotAsErrors=IL2026%3BIL3050 \
   -p:SkipGetBuildVersion=true \
   -p:NBGV_Disable=true \
   -o "$PUBLISH_DIR"
