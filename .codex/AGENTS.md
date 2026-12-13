@@ -11,9 +11,15 @@ This supplements the root `AGENTS.md` with a repo-local ECC baseline.
 ## MCP Baseline
 
 Treat `.codex/config.toml` as the default ECC-safe baseline for work in this repository.
-The generated baseline enables GitHub, Context7, Exa, Memory, Playwright, and Sequential Thinking.
+As of 2026-12-14 the baseline ships with all MCP servers commented out and
+multi-agent disabled (tool-schema diet): use codegraph + rg for local search,
+and uncomment a server only when a task needs it.
 
 ## Multi-Agent Support
+
+Currently disabled (`multi_agent = false` in `config.toml`, 2026-12-14
+tool-schema diet); re-enable only for genuinely parallel exploration across
+3+ independent modules. The role definitions below are dormant until then.
 
 - Explorer: read-only evidence gathering
 - Reviewer: correctness, security, and regression review

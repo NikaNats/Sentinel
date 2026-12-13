@@ -184,10 +184,13 @@ fix the invocation, not the `.csproj`, and not the tests.
 
 ## Existing agent configs (pointers, not source of truth)
 
-- `.codex/AGENTS.md` + `.codex/config.toml` — Codex baseline (MCP servers,
-  explorer/reviewer/docs-researcher agents; credentials belong in
-  `~/.codex/`, never in the repo). Multi-agent threads are capped at 2 for
-  cost; the MCP servers only load where Codex runs with this config.
+- `.codex/AGENTS.md` + `.codex/config.toml` — Codex baseline (explorer/
+  reviewer/docs-researcher agents; credentials belong in `~/.codex/`, never
+  in the repo). Tool-schema diet (2026-12-14): `multi_agent = false` and all
+  six MCP servers commented out in the repo config — local search is
+  codegraph + rg; uncomment a server only when a task needs it. (The global
+  `~/.codex/config.toml` likewise has the coding-irrelevant plugins
+  disabled; backup at `~/.codex/config.toml.bak-20261214-pre-diet`.)
 - `.agents/skills/Sentinel/SKILL.md` is the canonical repo skill;
   `.claude/skills/Sentinel/SKILL.md` is a pointer stub (they were exact
   duplicates with stale "Framework: Unknown" text and nonexistent slash
