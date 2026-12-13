@@ -1,15 +1,15 @@
 # 02 — Architecture
 
-> Traceability: pipeline order from `samples/Sentinel.Sample.MinimalApi/Program.cs` and `src/Sentinel.AspNetCore/Extensions/SentinelAspNetCoreExtensions.cs`; module roles from `docs/ARCHITECTURE.md` §2 cross-checked against project references; invariants from `src/Sentinel.AspNetCore/Infrastructure/SecurityInvariantsStartupFilter.cs`.
+> Traceability: pipeline order from `samples/Sentinel.Sample.MinimalApi/Program.cs` and `src/Sentinel.AspNetCore/Extensions/SentinelAspNetCoreExtensions.cs`; module roles from `docs/02-ARCHITECTURE.md` §2 cross-checked against project references; invariants from `src/Sentinel.AspNetCore/Infrastructure/SecurityInvariantsStartupFilter.cs`.
 
 ## 1. Architectural Style
 
-Sentinel is a **decoupled hexagonal (ports & adapters)** system (`docs/ARCHITECTURE.md`, Document ID ARC-0001, status APPROVED):
+Sentinel is a **decoupled hexagonal (ports & adapters)** system (`docs/02-ARCHITECTURE.md`, Document ID ARC-0001, status APPROVED):
 
 - **Ports** live in `Sentinel.Security.Abstractions` (interfaces, options, result types, exception hierarchy).
 - **Protocol engines** (`Sentinel.DPoP`, `Sentinel.SSF`, `Sentinel.Rar`, `Sentinel.SdJwt`, `Sentinel.Session`) are stateless libraries that depend only on ports.
 - **Adapters** (`Sentinel.Redis`, `Sentinel.EntityFrameworkCore`, `Sentinel.Keycloak`, `Sentinel.Providers.Vault`, `Sentinel.Infrastructure`) implement ports against concrete technology.
-- The **host** (composition root) chooses which adapters are activated. Per `docs/ARCHITECTURE.md` §2.2 (ADR-2026-002 reference), `Sentinel.Infrastructure` no longer references adapter assemblies; Redis/EF activation happens exclusively in the host.
+- The **host** (composition root) chooses which adapters are activated. Per `docs/02-ARCHITECTURE.md` §2.2 (ADR-2026-002 reference), `Sentinel.Infrastructure` no longer references adapter assemblies; Redis/EF activation happens exclusively in the host.
 
 This is enforced mechanically, not just by convention: `tests/Sentinel.Tests.Security/Architecture/ArchitectureTests.cs` (ArchUnitNET) runs in CI.
 
@@ -248,7 +248,7 @@ From `samples/Sentinel.Sample.MinimalApi/Program.cs`:
 2. **Constant-time and noise-injected comparisons.** `CryptographicOperations.FixedTimeEquals` for mTLS thumbprints; SHA-256 length normalization + constant-time compare for the `SSF-Auth-Token` header (`SsfEndpoints.IsAuthTokenValid`); 120 ms failure floor + 0–15 ms CSPRNG jitter on DPoP failures; dedicated verification suites (`DpopTimingSideChannelTests`, `TimingAttackTests`).
 3. **Allocation discipline on hot paths.** `LoggerMessage.Define` compiled delegates everywhere (event-ID catalog in [08-OPERATIONS-RUNBOOK.md](./08-OPERATIONS-RUNBOOK.md)); `stackalloc`/`ArrayPool` in mTLS and hashing paths; `FrozenDictionary` for the ML-DSA algorithm map; STJ source-generated contexts in every module (`*JsonContext.cs`), enforced by `JsonSerializerIsReflectionEnabledByDefault=false`.
 4. **Allow-lists, never deny-lists.** Signature algorithms (global set of six), disclosure hash algorithms (`["sha-256"]`), Kestrel TLS via TLS 1.3-only outbound handler, Keycloak container `KC_HTTPS_PROTOCOLS: TLSv1.3` and `KC_HTTP_ENABLED: "false"` (`docker-compose.yml`).
-5. **Defense against resource-exhaustion at the parser boundary.** 8 192-char DPoP header cap; 10 KiB request-body cap; 50 000-entry L1 flood cache; `MaxAuthorizationDetailsCount = 100` for RAR; certificate-header multi-value rejection; exception shielding (`try/catch` typed filters) around all token parsers — the code comments label these "Exception Shielding (DoS Prevention)" (`docs/ARCHITECTURE.md` §4.2).
+5. **Defense against resource-exhaustion at the parser boundary.** 8 192-char DPoP header cap; 10 KiB request-body cap; 50 000-entry L1 flood cache; `MaxAuthorizationDetailsCount = 100` for RAR; certificate-header multi-value rejection; exception shielding (`try/catch` typed filters) around all token parsers — the code comments label these "Exception Shielding (DoS Prevention)" (`docs/02-ARCHITECTURE.md` §4.2).
 6. **Partial privacy in security telemetry, not privacy by construction everywhere.** `SecurityEventEmitter` hashes JTI, subject, client ID, thumbprint, and session ID before its structured events; `SecurityContextHasher.HashIp` is the canonical IP-hash entry point used by `TokenValidationService` replay events. The Redis, EF Core, session and Keycloak modules log no raw JTIs, thumbprints, session IDs or subjects; correlation for those identifiers goes through the hashed security events.
 
 ## 10. Deployment Topology (logical)

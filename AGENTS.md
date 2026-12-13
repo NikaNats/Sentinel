@@ -136,6 +136,10 @@ fix the invocation, not the `.csproj`, and not the tests.
 - `tests/Sentinel.Tests.Load/AdversarialTestHost.csproj` — host used to
   generate the OpenAPI contract (`/healthz`, `/openapi/v1.json` on :5000).
 - `tests/Sentinel.Tests.Shared` — shared fixtures/helpers for the suites.
+- `docs/` — the numbered series (`02-ARCHITECTURE.md` … `09-…`) is canonical;
+  superseded unnumbered guides live in `docs/archive/` (do not cite them).
+  Diagram HTML under `docs/diagrams/` is generated (gitignored); the
+  committed sources are the `*.source.*.json` files.
 
 ## Generated artifacts — keep in sync
 

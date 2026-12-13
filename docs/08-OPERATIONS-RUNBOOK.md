@@ -1,6 +1,6 @@
 # 08 — Operations Runbook
 
-> Sources: `src/Sentinel.Security.Diagnostics/AuthTelemetry.cs` (metric catalog), source-wide `LoggerMessage.Define` declarations (event catalog), `infra/monitoring/sre-alerts.yaml` + `infra/observability/prometheus/alerts.yml` (alert rules), `docs/SRE_SOC_RUNBOOKS.md` / `docs/CRYPTO_LIFECYCLE_RUNBOOK.md` (repository runbooks), middleware/store code for failure semantics. Prometheus metric names are the OTel-derived forms (`.` → `_`, counters suffixed `_total`) exactly as documented in the header comment of `infra/monitoring/sre-alerts.yaml`.
+> Sources: `src/Sentinel.Security.Diagnostics/AuthTelemetry.cs` (metric catalog), source-wide `LoggerMessage.Define` declarations (event catalog), `infra/monitoring/sre-alerts.yaml` + `infra/observability/prometheus/alerts.yml` (alert rules), `docs/08-OPERATIONS-RUNBOOK.md` / `docs/CRYPTO_LIFECYCLE_RUNBOOK.md` (repository runbooks), middleware/store code for failure semantics. Prometheus metric names are the OTel-derived forms (`.` → `_`, counters suffixed `_total`) exactly as documented in the header comment of `infra/monitoring/sre-alerts.yaml`.
 
 ## 1. Telemetry Contract
 
@@ -124,7 +124,7 @@ Rotation is IdP-side. The inspected reference-host `OnAuthenticationFailed` call
 | DPoP E2E dance (in-cluster) | `dpop-dance.sh` / `dpop-e2e.sh` (Node-based proof signing against the running stack) |
 | Session blacklist GC | Automatic: Redis TTL; EF path swept by `SecurityCacheCleanupService` every 15 minutes |
 | Scale | HPA 2→6 replicas (CPU 70% / memory 80% targets); PDB `minAvailable: 1` |
-| Incident procedures & escalation | `docs/SRE_SOC_RUNBOOKS.md` (monitoring, IR procedures, troubleshooting guides, maintenance checklists with bash/PowerShell commands) |
+| Incident procedures & escalation | `docs/08-OPERATIONS-RUNBOOK.md` (monitoring, IR procedures, troubleshooting guides, maintenance checklists with bash/PowerShell commands) |
 
 ## 6. On-Call Quick Reference
 

@@ -2,7 +2,7 @@
 
 > **Document ID**: SEC-0009
 > **Status**: TEMPLATE — completed by the independent PQC reviewer during the
-> gray-box/PQC phase (see `DAST_AND_PENTEST_PROGRAM.md` §3 and
+> gray-box/PQC phase (see `PENTEST_PROGRAM.md` §3 and
 > `PENTEST_ROE_TEMPLATE.md` §4).
 > **Classification**: CONFIDENTIAL / INTERNAL USE ONLY
 

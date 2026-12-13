@@ -29,7 +29,7 @@ Explicitly **out of scope** per the README implementation-status table: full OAu
 
 ## 2. Solution Topology
 
-Verified from `Sentinel.slnx`. Dependency direction (project references in `.csproj` files) implements a decoupled hexagonal architecture (`docs/ARCHITECTURE.md`, §2):
+Verified from `Sentinel.slnx`. Dependency direction (project references in `.csproj` files) implements a decoupled hexagonal architecture (`docs/02-ARCHITECTURE.md`, §2):
 
 ```mermaid
 flowchart TD

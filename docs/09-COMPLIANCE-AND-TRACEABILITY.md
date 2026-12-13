@@ -1,6 +1,6 @@
 # 09 — Compliance & Traceability
 
-> This document maps external standards to concrete implementation and test evidence inside the repository, records supply-chain integrity controls, and logs audit findings observed during documentation. Standards identifiers follow the annotations used by the codebase itself (e.g., source comments cite "RFC 9413" for backchannel logout and "RFC 8936" for SSF/SET; "RFC 9901" for SD-JWT). Companion repository artifacts: `docs/COMPLIANCE_AUDIT_MATRIX.md` (40+ checklist items), `docs/LIVING_THREAT_MODEL.md` (21 threats / 7 categories), `docs/MLDSA_AUDIT_CHECKLIST.md`, `docs/KEYCLOAK_FAPI_ENFORCEMENT.md`, `docs/compliance/README.md`.
+> This document maps external standards to concrete implementation and test evidence inside the repository, records supply-chain integrity controls, and logs audit findings observed during documentation. Standards identifiers follow the annotations used by the codebase itself (e.g., source comments cite "RFC 9413" for backchannel logout and "RFC 8936" for SSF/SET; "RFC 9901" for SD-JWT). Companion repository artifacts: `docs/09-COMPLIANCE-AND-TRACEABILITY.md` (40+ checklist items), `docs/LIVING_THREAT_MODEL.md` (21 threats / 7 categories), `docs/MLDSA_AUDIT_CHECKLIST.md`, `docs/KEYCLOAK_FAPI_ENFORCEMENT.md`, `docs/compliance/README.md`.
 
 ## 1. Standards Traceability Matrix
 
@@ -122,7 +122,7 @@ Severity scale: **Info** (documented trade-off), **Low** (hardening opportunity)
 | F-01 | Low | The *sample* host registers `DefaultPrivacyKeyManager` with a hardcoded 32-byte master pepper | `samples/Sentinel.Sample.MinimalApi/Program.cs` (bottom of file) | Production hosts must register a real `IPrivacyKeyManager` (e.g., Vault-backed via `VaultPrivacyHardeningExtensions` / `PrivacyKeyManager`). Acceptable for a sample; call out in integration docs |
 | F-02 | Medium | `EdDSA` is in the global algorithm allow-list and the validator maps `kty: OKP → EdDSA`, but `DpopThumbprintComputer` implements only EC/RSA/ML-DSA — an EdDSA proof passes signature checks and then fails at thumbprint computation (`unsupported_key_type`), so EdDSA DPoP is effectively unusable end-to-end | `src/Sentinel.DPoP/DpopProofValidator.cs` (kty switch) vs `src/Sentinel.DPoP/DpopThumbprintComputer.cs` (no OKP branch) | Either add the RFC 7638 OKP member set (`crv/kty/x`) or remove `EdDSA` from the allow-list until implemented; add a validator test for OKP |
 | F-03 | Info | MFA/TOTP + recovery-code endpoints are mapped but return 501 | `AuthEndpoints.cs` (`Produces(StatusCodes.Status501NotImplemented)` ×5) | Documented as stubs; gate client expectations (OpenAPI marks them 501) |
-| F-04 | Info | `docs/ARCHITECTURE.md` §4.1 states the failure floor as "e.g. 100ms"; the code constant is `TargetFailureFloorMs = 120` | `DpopValidationMiddleware.cs` vs `docs/ARCHITECTURE.md` | Update the repo doc to 120 ms (this suite documents the code value) |
+| F-04 | Info | `docs/02-ARCHITECTURE.md` §4.1 states the failure floor as "e.g. 100ms"; the code constant is `TargetFailureFloorMs = 120` | `DpopValidationMiddleware.cs` vs `docs/02-ARCHITECTURE.md` | Update the repo doc to 120 ms (this suite documents the code value) |
 | F-05 | Info | Code-coverage thresholds (>80%/>90%) are targets, **not** CI-enforced gates — explicitly disclosed by the repository | `docs/CODE_COVERAGE_GUIDE.md` §"Coverage is not currently enforced as a CI gate" | Roadmap item per the guide; add `CollectCoverage`/`Threshold` step when ready |
 | F-06 | Info | `DPoPOptions.RequireNonce` defaults to `false` (nonce enforced on challenge rather than always-required) | `DPoPOptions.cs` | For FAPI Advanced deployments consider `true`; Helm prod currently ships defaults + algorithm pins only |
 | F-07 | Info | Local compose stack ships well-known dev credentials (`postgres/postgres`, Keycloak `admin/admin`) and the DAST dance script embeds a DAST-realm client secret | `docker-compose.yml`, `dpop-dance.sh` (`sentinel-dast-scanner` secret) | Dev/DAST-only by design (ephemeral realms, isolated stack); never reuse in shared environments — TruffleHog gate covers source hygiene |
@@ -132,14 +132,14 @@ Severity scale: **Info** (documented trade-off), **Low** (hardening opportunity)
 
 | Framework / program | Repository artifact |
 |---|---|
-| OAuth 2.0 / JWT / DPoP / FAPI 2.0 checklist (40+ items) | `docs/COMPLIANCE_AUDIT_MATRIX.md` |
+| OAuth 2.0 / JWT / DPoP / FAPI 2.0 checklist (40+ items) | `docs/09-COMPLIANCE-AND-TRACEABILITY.md` |
 | Threat model (21 threats, 7 categories, likelihood×impact, residual risk) | `docs/LIVING_THREAT_MODEL.md` |
 | Image-scan exception policy | `.trivyignore` policy header (expiry + ticket required per entry); a separate operator scan is required before relying on it |
 | FIPS 204 PQC audit | `docs/MLDSA_AUDIT_CHECKLIST.md` |
 | Crypto/PKI lifecycle governance | `docs/CRYPTO_LIFECYCLE_RUNBOOK.md` |
 | K8s secrets governance | `docs/KUBERNETES_SECRET_MANAGEMENT_STRATEGY.md` |
 | Pentest governance | `docs/PENTEST_PROGRAM.md`, `docs/PENTEST_ROE_SENTINEL.md`, `docs/PENTEST_ROE_TEMPLATE.md`, `pentest-gate.yml` |
-| DAST governance | `docs/DAST_AND_PENTEST_PROGRAM.md`, `dast-release-gate.yml` |
+| DAST governance | `docs/PENTEST_PROGRAM.md`, `dast-release-gate.yml` |
 | Conformance evidence | `docs/OIDF_FAPI_CONFORMANCE_RUNBOOK.md`, `fapi-conformance-gate.yml` |
 | Packaging hardening history | `docs/archive/GATE_5_FINAL_REPORT.md`, `docs/archive/GATE_5_PACKAGING_HARDENING.md` |
 | Spec-driven delivery audit trail | `.specify/specs|plans|tasks/*`, `.specify/memory/constitution.md` |

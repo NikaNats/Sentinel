@@ -112,7 +112,7 @@ Sentinel consumes Keycloak through: JWKS/OIDC discovery (JwtBearer `Configuratio
 - **Stack**: `docker-compose.dast.yml` brings up the API (DAST Dockerfile), Keycloak (DAST realm), Redis, Postgres, the DPoP **auth-proxy**, ZAP, and Nuclei; `scripts/wait-for-stack.sh` gates readiness; `scripts/seed-test-data.sh` provisions fixtures; `scripts/run-fapi-conformance.sh` drives conformance checks; `scripts/evaluate-gates.sh` produces the pass/fail gate verdict consumed by `.github/workflows/dast-release-gate.yml`.
 - **OWASP ZAP**: `zap-automation-plan.yaml` (automation framework), scan policies `sentinel-dast.policy` / `sentinel-dast-enhanced.policy`, `alert-filters.json` for triage suppression, and `dpop-auth-script.zap` which signs every scanner request with a valid DPoP proof via the auth-proxy.
 - **Nuclei templates** (purpose-written for Sentinel): `sentinel-dpop-bearer-downgrade.yaml` (DPoP-bound token presented as Bearer must 401), `sentinel-dpop-missing-proof.yaml` (DPoP scheme without proof must 401), `sentinel-security-headers.yaml`, `sentinel-sqli.yaml`, `sentinel-xss.yaml`, `sentinel-ssrf.yaml`, `sentinel-mass-assignment.yaml`, `tls-version.yaml`, `redis-unauthenticated.yaml`, `keycloak-version-cve.yaml`; scanner config `nuclei-config.yaml`.
-- Program documentation: `docs/DAST_AND_PENTEST_PROGRAM.md`, `docs/PENTEST_PROGRAM.md`, RoE templates `docs/PENTEST_ROE_SENTINEL.md` / `PENTEST_ROE_TEMPLATE.md`, pipeline `pentest-gate.yml`.
+- Program documentation: `docs/PENTEST_PROGRAM.md`, `docs/PENTEST_PROGRAM.md`, RoE templates `docs/PENTEST_ROE_SENTINEL.md` / `PENTEST_ROE_TEMPLATE.md`, pipeline `pentest-gate.yml`.
 
 ## 8. Staging & Readiness Verification (`infra/staging/`)
 

@@ -45,20 +45,20 @@ The current implementation provides:
 
 | Document | Audience | Purpose |
 |----------|----------|---------|
-| [ARCHITECTURE.md](./docs/ARCHITECTURE.md) | Architects, Engineers | 10 Architecture Decision Records (ADRs) explaining DPoP, replay cache, rate limiting, nonce management, middleware ordering, idempotency, and operational design |
+| [02-ARCHITECTURE.md](./docs/02-ARCHITECTURE.md) | Architects, Engineers | 10 Architecture Decision Records (ADRs) explaining DPoP, replay cache, rate limiting, nonce management, middleware ordering, idempotency, and operational design |
 | [SDK_LESS_INTEGRATION_GUIDE.md](./docs/SDK_LESS_INTEGRATION_GUIDE.md) | Client Developers | Complete language-agnostic HTTP/REST integration guide with DPoP proof wire-formats and full end-to-end examples |
 | [LIVING_THREAT_MODEL.md](./docs/LIVING_THREAT_MODEL.md) | Security Teams, Auditors | 21 identified threats across 7 categories with mitigation analysis, likelihood × impact matrix, and residual risk assessment |
-| [SRE_SOC_RUNBOOKS.md](./docs/SRE_SOC_RUNBOOKS.md) | SRE, SOC, On-Call | Monitoring, alerting, incident response procedures, troubleshooting guides, and maintenance checklists with bash/PowerShell commands |
-| [COMPLIANCE_AUDIT_MATRIX.md](./docs/COMPLIANCE_AUDIT_MATRIX.md) | Compliance, Auditors | Compliance framework mapping (OAuth 2.0, JWT, DPoP RFC 9449, FAPI 2.0 Baseline) with 40+ audit checklist items |
+| [08-OPERATIONS-RUNBOOK.md](./docs/08-OPERATIONS-RUNBOOK.md) | SRE, SOC, On-Call | Monitoring, alerting, incident response procedures, troubleshooting guides, and maintenance checklists with bash/PowerShell commands |
+| [09-COMPLIANCE-AND-TRACEABILITY.md](./docs/09-COMPLIANCE-AND-TRACEABILITY.md) | Compliance, Auditors | Compliance framework mapping (OAuth 2.0, JWT, DPoP RFC 9449, FAPI 2.0 Baseline) with 40+ audit checklist items |
 | [OPENAPI_3_1.yaml](./docs/OPENAPI_3_1.yaml) | API Consumers | Formal OpenAPI 3.1 specification; machine-readable API contract for SDK generation and API gateway integration |
-| [BUILD_CONFIGURATION_GUIDE.md](./docs/BUILD_CONFIGURATION_GUIDE.md) | Developers, DevOps | Directory.Build.props explanation, build workflow, code analysis policy, AOT/reproducibility, and troubleshooting |
+| [05-CONFIGURATION-REFERENCE.md](./docs/05-CONFIGURATION-REFERENCE.md) | Developers, DevOps | Directory.Build.props explanation, build workflow, code analysis policy, AOT/reproducibility, and troubleshooting |
 
 **Quick Start by Role:**
 - **Client Developer:** Start with [SDK_LESS_INTEGRATION_GUIDE.md](./docs/SDK_LESS_INTEGRATION_GUIDE.md) and [OPENAPI_3_1.yaml](./docs/OPENAPI_3_1.yaml)
-- **SRE / Operations:** Start with [SRE_SOC_RUNBOOKS.md](./docs/SRE_SOC_RUNBOOKS.md)
-- **Security / Compliance:** Start with [LIVING_THREAT_MODEL.md](./docs/LIVING_THREAT_MODEL.md) and [COMPLIANCE_AUDIT_MATRIX.md](./docs/COMPLIANCE_AUDIT_MATRIX.md)
-- **Architect / Lead Engineer:** Start with [ARCHITECTURE.md](./docs/ARCHITECTURE.md)
-- **Developer / DevOps:** Start with [BUILD_CONFIGURATION_GUIDE.md](./docs/BUILD_CONFIGURATION_GUIDE.md)
+- **SRE / Operations:** Start with [08-OPERATIONS-RUNBOOK.md](./docs/08-OPERATIONS-RUNBOOK.md)
+- **Security / Compliance:** Start with [LIVING_THREAT_MODEL.md](./docs/LIVING_THREAT_MODEL.md) and [09-COMPLIANCE-AND-TRACEABILITY.md](./docs/09-COMPLIANCE-AND-TRACEABILITY.md)
+- **Architect / Lead Engineer:** Start with [02-ARCHITECTURE.md](./docs/02-ARCHITECTURE.md)
+- **Developer / DevOps:** Start with [05-CONFIGURATION-REFERENCE.md](./docs/05-CONFIGURATION-REFERENCE.md)
 
 ## Implementation Status
 
@@ -115,13 +115,13 @@ Sentinel/
 |- Makefile
 |- docs/
 |  |- README.md                         ← Documentation index
-|  |- ARCHITECTURE.md                   ← ADRs (10 decisions)
+|  |- 02-ARCHITECTURE.md                   ← ADRs (10 decisions)
 |  |- SDK_LESS_INTEGRATION_GUIDE.md     ← Client integration (5 languages)
 |  |- LIVING_THREAT_MODEL.md            ← Security threat analysis (21 threats)
-|  |- SRE_SOC_RUNBOOKS.md               ← Operational procedures
-|  |- COMPLIANCE_AUDIT_MATRIX.md        ← Regulatory framework mapping
+|  |- 08-OPERATIONS-RUNBOOK.md               ← Operational procedures
+|  |- 09-COMPLIANCE-AND-TRACEABILITY.md        ← Regulatory framework mapping
 |  |- OPENAPI_3_1.yaml                  ← API specification (OpenAPI)
-|  |- BUILD_CONFIGURATION_GUIDE.md      ← Build config explanation & workflow
+|  |- 05-CONFIGURATION-REFERENCE.md      ← Build config explanation & workflow
 |- artifacts/                           ← Centralized build output (bin/obj)
 |  |- bin/
 |  |- obj/
@@ -490,7 +490,7 @@ dotnet test tests/Sentinel.Tests.Integration/Sentinel.Tests.Integration.csproj \
 
 Full-stack dynamic scans against the live compose stack via the DPoP signing
 proxy. Steps and artifact names mirror `.github/workflows/dast-release-gate.yml`
-(see `docs/DAST_AND_PENTEST_PROGRAM.md` for the complete program):
+(see `docs/PENTEST_PROGRAM.md` for the complete program):
 
 ```bash
 # 1. Generate test certificates
@@ -568,9 +568,9 @@ This project follows a spec-driven workflow with comprehensive documentation:
 4. Implement code and tests together (unit + integration)
 5. Validate with the full test suite; the historical repository-reported `496 tests / 8 suites / 100%` snapshot is not a current result. Run the relevant suites and record each result before making a pass claim.
 6. Run the separately configured vulnerability scan (the repository README's operator procedure mentions Trivy); no image scan was executed by this documentation review.
-7. Update architecture documentation ([ARCHITECTURE.md](./docs/ARCHITECTURE.md)) when decisions change
-8. Update operational runbooks ([SRE_SOC_RUNBOOKS.md](./docs/SRE_SOC_RUNBOOKS.md)) when behavior changes
-9. Update compliance matrix ([COMPLIANCE_AUDIT_MATRIX.md](./docs/COMPLIANCE_AUDIT_MATRIX.md)) if standards impact
+7. Update architecture documentation ([02-ARCHITECTURE.md](./docs/02-ARCHITECTURE.md)) when decisions change
+8. Update operational runbooks ([08-OPERATIONS-RUNBOOK.md](./docs/08-OPERATIONS-RUNBOOK.md)) when behavior changes
+9. Update compliance matrix ([09-COMPLIANCE-AND-TRACEABILITY.md](./docs/09-COMPLIANCE-AND-TRACEABILITY.md)) if standards impact
 10. Update API specification if endpoints/schemas change ([OPENAPI_3_1.yaml](./docs/OPENAPI_3_1.yaml))
 
 ## Contributing Standards
@@ -583,10 +583,10 @@ All changes should:
 4. Maintain structured logging and OpenTelemetry telemetry semantics
 5. Run the full test suite (unit + integration) and record the actual result before claiming a pass; the historical repository-reported `496 tests / 8 suites / 100%` figure is not a current result.
 6. Run the configured security scan and record the scan scope/result; the operator procedure mentions Trivy, but no image scan was executed by this documentation review.
-7. Update architecture decisions ([ARCHITECTURE.md](./docs/ARCHITECTURE.md)) if design rationale changes
+7. Update architecture decisions ([02-ARCHITECTURE.md](./docs/02-ARCHITECTURE.md)) if design rationale changes
 8. Update threat model ([LIVING_THREAT_MODEL.md](./docs/LIVING_THREAT_MODEL.md)) if new threats identified
-9. Update compliance matrix ([COMPLIANCE_AUDIT_MATRIX.md](./docs/COMPLIANCE_AUDIT_MATRIX.md)) if framework alignment changes
-10. Update operational runbooks ([SRE_SOC_RUNBOOKS.md](./docs/SRE_SOC_RUNBOOKS.md)) if operational procedures change
+9. Update compliance matrix ([09-COMPLIANCE-AND-TRACEABILITY.md](./docs/09-COMPLIANCE-AND-TRACEABILITY.md)) if framework alignment changes
+10. Update operational runbooks ([08-OPERATIONS-RUNBOOK.md](./docs/08-OPERATIONS-RUNBOOK.md)) if operational procedures change
 11. Update API specification ([OPENAPI_3_1.yaml](./docs/OPENAPI_3_1.yaml)) if endpoints or schemas change
 12. Update integration guide ([SDK_LESS_INTEGRATION_GUIDE.md](./docs/SDK_LESS_INTEGRATION_GUIDE.md)) if client-facing behavior changes
 
@@ -598,8 +598,8 @@ All changes should:
 - Redis is part of the security boundary; the service fails closed (returns 503) if Redis becomes unavailable, blocking all protected resource access until Redis recovers.
 - DPoP nonce has 60-second lifetime; clients must handle nonce expiration gracefully by retrying with new nonce on 400 challenge responses.
 - Refresh token rotation is enforced; clients cannot reuse rotated refresh tokens (second use triggers session blacklist and forces re-authentication).
-- Rate limiting uses per-identity (authenticated) or per-IP (anonymous) partitions; multi-IP coordinated attacks require upstream CDN/WAF mitigation (see [SRE_SOC_RUNBOOKS.md](./docs/SRE_SOC_RUNBOOKS.md) for DDoS procedures).
-- See [LIVING_THREAT_MODEL.md](./docs/LIVING_THREAT_MODEL.md) for complete threat assessment and [ARCHITECTURE.md](./docs/ARCHITECTURE.md) for design rationale behind all security decisions.
+- Rate limiting uses per-identity (authenticated) or per-IP (anonymous) partitions; multi-IP coordinated attacks require upstream CDN/WAF mitigation (see [08-OPERATIONS-RUNBOOK.md](./docs/08-OPERATIONS-RUNBOOK.md) for DDoS procedures).
+- See [LIVING_THREAT_MODEL.md](./docs/LIVING_THREAT_MODEL.md) for complete threat assessment and [02-ARCHITECTURE.md](./docs/02-ARCHITECTURE.md) for design rationale behind all security decisions.
 
 ## License
 

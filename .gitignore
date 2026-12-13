@@ -167,3 +167,6 @@ tmp/
 __pycache__/
 *.pyc
 
+# Generated Archify diagram HTML (sources are docs/diagrams/*.source.*.json; regenerate on demand)
+docs/diagrams/*.html
+

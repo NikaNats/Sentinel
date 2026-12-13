@@ -108,9 +108,9 @@ Review and update this threat model:
 - Following any security incident postmortem.
 
 ### Required Synchronized Updates on Change:
-1. `docs/ARCHITECTURE.md` (Design and pipeline changes)
-2. `docs/COMPLIANCE_AUDIT_MATRIX.md` (Evidence paths and standards mapping)
-3. `docs/BUILD_CONFIGURATION_GUIDE.md` (Build baselines and release gates)
+1. `docs/02-ARCHITECTURE.md` (Design and pipeline changes)
+2. `docs/09-COMPLIANCE-AND-TRACEABILITY.md` (Evidence paths and standards mapping)
+3. `docs/05-CONFIGURATION-REFERENCE.md` (Build baselines and release gates)
 
 ---
 
@@ -120,7 +120,7 @@ The DAST workflow documents a test-only DPoP signing proxy
 (`infra/dast/auth-proxy`) and a planned live-stack verification path. The
 current review did not execute that workflow; a passing DAST or external FAPI
 result requires separate evidence. See
-`docs/DAST_AND_PENTEST_PROGRAM.md` for tooling, posture, and exceptions.
+`docs/PENTEST_PROGRAM.md` for tooling, posture, and exceptions.
 
 | T-ID | Dynamic verification that must run before release | Gate evidence |
 |---|---|---|

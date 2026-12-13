@@ -183,6 +183,6 @@ Runs in `build-scan` (no containers required).
 
 ## 9. Related Documents
 
-- `COMPLIANCE_AUDIT_MATRIX.md` — Control mapping
+- `09-COMPLIANCE-AND-TRACEABILITY.md` — Control mapping
 - `KEYCLOAK_FAPI_ENFORCEMENT.md` — Keycloak JWKS config
 - `OTEL_DOTNET_INTEGRATION_SNIPPET.md` — OpenTelemetry setup

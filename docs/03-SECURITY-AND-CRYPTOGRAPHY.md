@@ -119,7 +119,7 @@ Infrastructure outage ⇒ **503**, `Retry-After: 5`, problem type `/errors/servi
 
 - Records `auth.dpop.failures{reason}` before responding.
 - Writes the full 401 body, then computes `target = 120 ms (TargetFailureFloorMs) + RandomNumberGenerator.GetInt32(0, 16) ms`; if elapsed < target, `Task.Delay(remaining)`.
-- Result: early syntactic failures and late cryptographic failures are indistinguishable below the floor, and the CSPRNG jitter defeats averaging. `docs/ARCHITECTURE.md` §4.1 records Welch's t-test verification (p > 0.05) with test evidence in `tests/Sentinel.Tests.Security/Security/DpopTimingSideChannelTests.cs` and `TimingAttackTests.cs`.
+- Result: early syntactic failures and late cryptographic failures are indistinguishable below the floor, and the CSPRNG jitter defeats averaging. `docs/02-ARCHITECTURE.md` §4.1 records Welch's t-test verification (p > 0.05) with test evidence in `tests/Sentinel.Tests.Security/Security/DpopTimingSideChannelTests.cs` and `TimingAttackTests.cs`.
 
 ## 3. DPoP Nonce Management (RFC 9449 challenge–response)
 

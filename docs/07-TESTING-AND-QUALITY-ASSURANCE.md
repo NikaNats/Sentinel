@@ -120,7 +120,7 @@ dotnet stryker --config-file ../../stryker-config.json --project Sentinel.DPoP.c
 
 ## 7. DAST Program (black-box)
 
-Stack and templates described in [06 §7](./06-DEPLOYMENT-AND-INFRASTRUCTURE.md). Gate semantics: `evaluate-gates.sh` aggregates ZAP alerts (after `alert-filters.json` triage) and Nuclei findings into a release verdict consumed by `dast-release-gate.yml`. The DPoP auth-proxy + ZAP script ensure the scanner presents *valid* sender-constrained requests, so 401s in the report indicate real defects rather than protocol incapability. Program docs: `docs/DAST_AND_PENTEST_PROGRAM.md`, `docs/PENTEST_PROGRAM.md`, RoE `docs/PENTEST_ROE_SENTINEL.md`.
+Stack and templates described in [06 §7](./06-DEPLOYMENT-AND-INFRASTRUCTURE.md). Gate semantics: `evaluate-gates.sh` aggregates ZAP alerts (after `alert-filters.json` triage) and Nuclei findings into a release verdict consumed by `dast-release-gate.yml`. The DPoP auth-proxy + ZAP script ensure the scanner presents *valid* sender-constrained requests, so 401s in the report indicate real defects rather than protocol incapability. Program docs: `docs/PENTEST_PROGRAM.md`, `docs/PENTEST_PROGRAM.md`, RoE `docs/PENTEST_ROE_SENTINEL.md`.
 
 ## 8. Quality Toolchain Summary
 

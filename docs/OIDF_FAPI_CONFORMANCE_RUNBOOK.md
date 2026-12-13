@@ -269,7 +269,7 @@ The gate now automates step 2 below (certificate + manifest committed to `docs/c
 
 1. Download the artifact pack `fapi2-conformance-evidence-<sha>`; verify the manifest hashes locally (`sha256sum -c`).
 2. *(automated)* Certificate committed to `docs/compliance/fapi2-certificate-<YYYY-MM-DD>.pdf` plus the manifest (`fapi-evidence-manifest.txt`) as the attestation of provenance — confirm the "Commit Evidence on PASSED" step ran and the "FAPI 2.0 Evidence Gate" job is green.
-3. Link the certificate and manifest from `docs/COMPLIANCE_AUDIT_MATRIX.md` (evidence index) — the OIDF suite plan page `plan-detail.html?plan=<id>` (recorded in the manifest) is the third-party verifiable source.
+3. Link the certificate and manifest from `docs/09-COMPLIANCE-AND-TRACEABILITY.md` (evidence index) — the OIDF suite plan page `plan-detail.html?plan=<id>` (recorded in the manifest) is the third-party verifiable source.
 4. Once OIDF formally lists Sentinel on https://openid.net/developers/certification/ add the conformance badge to the root `README.md`.
 
 > **Certification note**: results from a self-hosted suite instance are for internal evidence only; a formal OIDF certificate requires the hosted suite (certification.openid.net) and the Foundation's certification fee/process. Design the gate to target the hosted URL with the repo-owned token; local instances are for pre-flight.
