@@ -148,16 +148,23 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+          startupProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli ping | grep -qx PONG"]
+            timeoutSeconds: 4
+            periodSeconds: 5
+            failureThreshold: 24
           readinessProbe:
             exec:
               command: ["sh", "-c", "redis-cli ping | grep -qx PONG"]
-            initialDelaySeconds: 3
-            periodSeconds: 3
+            timeoutSeconds: 3
+            periodSeconds: 5
           livenessProbe:
             exec:
               command: ["sh", "-c", "redis-cli ping | grep -qx PONG"]
-            initialDelaySeconds: 5
-            periodSeconds: 5
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
 
         # Container 2: Sentinel Monitor (Sidecar)
         - name: sentinel
@@ -183,16 +190,23 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+          startupProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli -p 26379 ping | grep -qx PONG"]
+            timeoutSeconds: 4
+            periodSeconds: 5
+            failureThreshold: 24
           readinessProbe:
             exec:
               command: ["sh", "-c", "redis-cli -p 26379 ping | grep -qx PONG"]
-            initialDelaySeconds: 3
-            periodSeconds: 3
+            timeoutSeconds: 3
+            periodSeconds: 5
           livenessProbe:
             exec:
               command: ["sh", "-c", "redis-cli -p 26379 ping | grep -qx PONG"]
-            initialDelaySeconds: 5
-            periodSeconds: 5
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
       volumes:
         - name: config
           configMap:
@@ -216,7 +230,22 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: {{ include "sentinel.name" . }}-redis-ha
-  policyTypes: [Ingress]
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ include "sentinel.name" . }}-redis-ha
+      ports:
+        - { protocol: TCP, port: 6379 }
+        - { protocol: TCP, port: 26379 }
   ingress:
     - from:
         - podSelector:
