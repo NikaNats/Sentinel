@@ -21,9 +21,6 @@ jobs:
   build-scan:
     name: Build & Core Security
     runs-on: ubuntu-latest
-    env:
-      SENTINEL_SNK_BASE64: ${{ secrets.SENTINEL_SNK_BASE64 }}
-
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -42,11 +39,6 @@ jobs:
           global-json-file: global.json
           cache: true
           cache-dependency-path: 'Directory.Packages.props'
-
-      - name: Restore strong-name key (Staging/Release Only)
-        if: ${{ env.SENTINEL_SNK_BASE64 != '' }}
-        shell: bash
-        run: echo "$SENTINEL_SNK_BASE64" | base64 -d > Sentinel.snk
 
       - name: Gate 1 - Secret Scanning (TruffleHog)
         uses: trufflesecurity/trufflehog@v3.95.9
@@ -139,6 +131,7 @@ jobs:
           dotnet build Sentinel.slnx -c Release --no-restore -p:ContinuousIntegrationBuild=true
           dotnet pack Sentinel.slnx -c Release --no-build --output ./artifacts/packages
           ls -lh ./artifacts/packages/*.nupkg
+          python3 tests/scripts/test_release_packages.py
           python3 tests/scripts/verify-nuget-consumer.py ./artifacts/packages
 
       - name: Gate 10 - Cryptographic Lifecycle & Rotation Tests
@@ -215,7 +208,6 @@ jobs:
     needs: [build-scan, contract-gate]
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-      SENTINEL_SNK_BASE64: ${{ secrets.SENTINEL_SNK_BASE64 }}
       TESTCONTAINERS_RYUK_DISABLED: true
     strategy:
       fail-fast: false
@@ -241,11 +233,6 @@ jobs:
           global-json-file: global.json
           cache: true
           cache-dependency-path: 'Directory.Packages.props'
-
-      - name: Restore strong-name key (Staging/Release Only)
-        if: ${{ env.SENTINEL_SNK_BASE64 != '' }}
-        shell: bash
-        run: echo "$SENTINEL_SNK_BASE64" | base64 -d > Sentinel.snk
 
       - name: Restore
         run: dotnet restore ${{ matrix.test-project }} --locked-mode
@@ -443,7 +430,6 @@ jobs:
     needs: [build-scan, contract-gate]
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-      SENTINEL_SNK_BASE64: ${{ secrets.SENTINEL_SNK_BASE64 }}
 
     steps:
       - name: Checkout Repository
@@ -460,11 +446,6 @@ jobs:
           global-json-file: global.json
           cache: true
           cache-dependency-path: 'Directory.Packages.props'
-
-      - name: Restore strong-name key (Staging/Release Only)
-        if: ${{ env.SENTINEL_SNK_BASE64 != '' }}
-        shell: bash
-        run: echo "$SENTINEL_SNK_BASE64" | base64 -d > Sentinel.snk
 
       - name: Restore
         run: dotnet restore tests/Sentinel.Tests.Acceptance/Sentinel.Tests.Acceptance.csproj --locked-mode
@@ -604,7 +585,7 @@ jobs:
   release-evidence:
     if: startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 135
     permissions:
       actions: read
     env:
@@ -614,7 +595,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for workflow in pentest-gate.yml fapi-conformance-gate.yml; do
+          for workflow in pentest-gate.yml fapi-conformance-gate.yml dast-release-gate.yml; do
             endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=push&head_sha=$GITHUB_SHA&per_page=100"
             while true; do
               status=$(gh api "$endpoint" | jq -r --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF" '
@@ -642,10 +623,6 @@ jobs:
       packages: write
       id-token: write
       attestations: write
-    env:
-      SENTINEL_SNK_BASE64: ${{ secrets.SENTINEL_SNK_BASE64 }}
-      NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -657,13 +634,18 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Restore Strong-Name Key
-        if: ${{ env.SENTINEL_SNK_BASE64 != '' }}
-        shell: bash
-        run: echo "$SENTINEL_SNK_BASE64" | base64 -d > Sentinel.snk
-
       - name: Restore Locked Dependencies
         run: dotnet restore Sentinel.slnx --locked-mode
+
+      - name: Require private strong-name key for release builds
+        shell: bash
+        env:
+          SENTINEL_SNK_BASE64: ${{ secrets.SENTINEL_SNK_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "${SENTINEL_SNK_BASE64:?Missing release signing key}" | base64 --decode > Sentinel.snk
+          test -s Sentinel.snk
 
       - name: Build with Strong-Name Signing
         run: |
@@ -688,10 +670,15 @@ jobs:
               -p:ContinuousIntegrationBuild=true \
               --output ./artifacts/nuget
           done
-          test "$(ls ./artifacts/nuget/*.nupkg | wc -l)" -eq 15 || { echo "::error::Expected 15 packages"; exit 1; }
-          if ls ./artifacts/nuget/*.nupkg | grep -qE '[0-9]-[a-z]'; then
-            echo "::error::Prerelease-versioned package in a release build"; exit 1
-          fi
+
+      - name: Remove private key before inspecting packages
+        if: always()
+        run: rm -f -- Sentinel.snk
+
+      - name: Verify release set and run packaged Quick Start
+        run: |
+          python3 tests/scripts/release_packages.py ./artifacts/nuget "$GITHUB_REF"
+          python3 tests/scripts/verify-nuget-consumer.py ./artifacts/nuget
 
       - name: Generate CycloneDX / SPDX SBOM for Packages
         uses: anchore/sbom-action@v0.17.9
@@ -705,22 +692,30 @@ jobs:
         with:
           subject-path: './artifacts/nuget/*.nupkg'
 
-      - name: Publish to GitHub Packages
-        run: |
-          dotnet nuget add source --username "${{ github.actor }}" --password "${{ secrets.GITHUB_TOKEN }}" \
-            --store-password-in-clear-text --name github "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
+      - name: Require NuGet credentials before publishing a tag to either registry
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: test -n "$NUGET_API_KEY"
 
+      - name: Publish to GitHub Packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
           dotnet nuget push "./artifacts/nuget/*.nupkg" \
-            --source "github" \
-            --api-key "${{ secrets.GITHUB_TOKEN }}" \
+            --source "https://nuget.pkg.github.com/$GITHUB_REPOSITORY_OWNER/index.json" \
+            --api-key "$GH_TOKEN" \
             --skip-duplicate
 
       - name: Publish to NuGet.org (Official Release Tags Only)
-        if: startsWith(github.ref, 'refs/tags/v') && env.NUGET_API_KEY != ''
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
         run: |
+          : "${NUGET_API_KEY:?Missing NuGet release key}"
           dotnet nuget push "./artifacts/nuget/*.nupkg" \
             --source "https://api.nuget.org/v3/index.json" \
-            --api-key "${{ env.NUGET_API_KEY }}" \
+            --api-key "$NUGET_API_KEY" \
             --skip-duplicate
 
       - name: Archive Released Packages
