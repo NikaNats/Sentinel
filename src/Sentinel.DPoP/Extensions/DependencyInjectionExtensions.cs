@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Sentinel.Security.Abstractions.Options;
 
 namespace Sentinel.DPoP.Extensions;
@@ -21,14 +22,10 @@ public static class DependencyInjectionExtensions
     /// </remarks>
     public static IServiceCollection AddSentinelDPoP(this IServiceCollection services, IConfiguration configuration)
     {
-        // ✅ FIX: Use Get<T>() for AOT-compatible configuration binding
         var section = configuration.GetSection(DPoPOptions.SectionName);
-        var options = section.Get<DPoPOptions>() ?? new DPoPOptions();
+        services.Configure<DPoPOptions>(options => section.Bind(options));
+        services.AddSingleton(sp => sp.GetRequiredService<IOptions<DPoPOptions>>().Value);
 
-        services.Configure<DPoPOptions>(_ => { });
-        services.AddSingleton(options);
-
-        // ✅ FIX: Use Transient to prevent Captive Dependencies if IJtiReplayCache is Scoped
         services.AddTransient<IDpopThumbprintComputer, DpopThumbprintComputer>();
         services.AddTransient<IDpopProofValidator, DpopProofValidator>();
 

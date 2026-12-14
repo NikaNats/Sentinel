@@ -139,7 +139,7 @@ public sealed class SentinelAspNetCoreBuilder(IServiceCollection services)
                 "CRITICAL SECURITY INVARIANT VIOLATED: Configured DPoP algorithms must be restricted only to secure FAPI 2.0 Baseline/Advanced or FIPS 204 PQC profiles (PS256, ES256, ML-DSA). Weak algorithms (RS256, HS256, none) are strictly prohibited.")
             .ValidateOnStart();
 
-        services.AddSingleton(TimeProvider.System);
+        services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(sp =>
         {
             var timeProvider = sp.GetRequiredService<TimeProvider>();
@@ -195,7 +195,11 @@ public sealed class SentinelAspNetCoreBuilder(IServiceCollection services)
                 .ValidateOnStart();
         }
 
-        _ = services.AddSingleton<IAuthorizationMiddlewareResultHandler, StepUpAuthorizationResultHandler>();
+        if (!services.Any(d => d.ServiceType == typeof(IAuthorizationMiddlewareResultHandler) &&
+                               d.ImplementationType == typeof(StepUpAuthorizationResultHandler)))
+        {
+            services.AddSingleton<IAuthorizationMiddlewareResultHandler, StepUpAuthorizationResultHandler>();
+        }
 
         return this;
     }

@@ -19,19 +19,14 @@ Sentinel ships purely as versioned, deterministic, strong-name signed NuGet pack
 
 ```bash
 dotnet add package NikaNats.Sentinel.AspNetCore
-dotnet add package NikaNats.Sentinel.DPoP
-dotnet add package NikaNats.Sentinel.Redis
 ```
 
-`samples/Sentinel.Sample.MinimalApi` is a runnable reference host demonstrating how downstream services integrate the Sentinel middleware, rate limiters, and DPoP proof validators.
+For a .NET 10 resource server, call `builder.AddSentinel()` before building and `app.UseSentinel()`
+before mapping endpoints. Follow the [one-package quick start](src/README.nuget.md#minimal-host)
+for issuer, audience, TLS Redis and secret configuration. The default and fallback policies require
+DPoP authentication. Access-token single-use is opt-in.
 
-The current implementation provides:
-- DPoP access token handling with proof validation and nonce issuance
-- Redis-backed replay detection for both access token jti and DPoP proof jti
-- ACR and scope-based authorization requirements
-- mTLS certificate binding checks for cnf.x5t#S256-bound tokens
-- Strict JWT algorithm constraints and zero clock skew lifetime validation
-- Security telemetry, security headers, rate limiting, and structured error handling
+The sample under `samples/Sentinel.Sample.MinimalApi` demonstrates lower-level integration and additional features.
 
 ## Specifications And Delivery Artifacts
 

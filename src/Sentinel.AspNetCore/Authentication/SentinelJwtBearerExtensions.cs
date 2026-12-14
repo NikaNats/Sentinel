@@ -85,7 +85,7 @@ public static class SentinelJwtBearerEvents
     {
         OnMessageReceived = OnMessageReceived,
         OnTokenValidated = OnTokenValidatedAsync,
-        OnChallenge = OnChallengeAsync,
+        OnChallenge = context => OnChallengeAsync(context, "Bearer"),
         OnAuthenticationFailed = OnAuthenticationFailed
     };
 
@@ -130,13 +130,13 @@ public static class SentinelJwtBearerEvents
         }
     }
 
-    private static async Task OnChallengeAsync(JwtBearerChallengeContext context)
+    internal static async Task OnChallengeAsync(JwtBearerChallengeContext context, string scheme)
     {
         context.HandleResponse();
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
         context.Response.ContentType = "application/problem+json; charset=utf-8";
         context.Response.Headers.Append("WWW-Authenticate",
-            "Bearer error=\"invalid_token\", error_description=\"Authentication required\"");
+            $"{scheme} error=\"invalid_token\", error_description=\"Authentication required\"");
 
         // Only a fixed vocabulary is returned: validator exception messages (IDX...) describe key ids,
         // issuers and validation internals and must stay in server logs.

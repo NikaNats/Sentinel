@@ -3,7 +3,7 @@
 Sender-constrained token validation for ASP.NET Core (.NET 10): DPoP (RFC 9449) proof validation with nonces
 and replay detection, mTLS certificate binding (RFC 8705), session revocation, ACR step-up, idempotency and
 Shared Signals (SSF/CAEP) receivers. Keycloak is the reference authorization server; Redis holds replay and
-nonce state. Every dependency failure fails closed.
+nonce state. The resource server requires Redis for proof replay checks.
 
 > FAPI 2.0-oriented, not FAPI-certified. External conformance has not been established.
 
@@ -23,68 +23,61 @@ nonce state. Every dependency failure fails closed.
 
 ## Minimal host
 
+Use a new .NET 10 ASP.NET Core API with one HTTPS OIDC issuer and a TLS-enabled Redis instance.
+
 ```bash
 dotnet add package NikaNats.Sentinel.AspNetCore
 ```
 
+In Program.cs use the following setup.
+
 ```csharp
-using Sentinel.Application.DependencyInjection;
-using Sentinel.AspNetCore.Authentication;
-using Sentinel.AspNetCore.Endpoints;
 using Sentinel.AspNetCore.Extensions;
-using Sentinel.Infrastructure.DependencyInjection;
-using Sentinel.Keycloak.Extensions;
-using Sentinel.Redis.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
-var keycloak = builder.Configuration.GetSection("Sentinel:Keycloak");
-
-builder.Services
-    .AddRedisSecurityCaches(builder.Configuration.GetSection("Sentinel:Redis"))
-    .AddApplicationLayer()
-    .AddSsfProcessing(builder.Configuration)
-    .AddKeycloakIntegration(keycloak)
-    .AddInfrastructureLayer(builder.Configuration);
-
-builder.Services.AddSentinelHostBridges();
-builder.Services.AddSentinelAspNetCore().AddAll().ConfigureAcrRanking();
-
-// Strict defaults: exact issuer/audience, zero clock skew, PS256/ES256 only, HTTPS metadata,
-// session-blacklist + jti checks after signature validation, sanitized RFC 9457 401s.
-builder.Services.AddAuthentication()
-    .AddSentinelJwtBearer(keycloak["Authority"]!, keycloak["Audience"]!);
-builder.Services.AddAuthorization();
-
+builder.AddSentinel();
 var app = builder.Build();
-
-app.UseSentinelPreAuthenticationSecurity();   // security headers, correlation id, DPoP proof validation
-app.UseAuthentication();
-app.UseAuthorization();
-app.UseSentinelPostAuthenticationSecurity();  // mTLS cnf binding, ACR step-up
-
-app.MapSentinelSecurity("v1");
+app.UseSentinel();
+app.MapGet("/private", () => "protected");
 app.Run();
 ```
 
-## Required configuration
-
-Startup fails closed (`OptionsValidationException`) until these are set:
+Replace the example values in appsettings.json. Use the exact issuer and audience of the access token.
 
 ```json
 {
-  "Keycloak":  { "Authority": "https://idp.example.com/realms/app", "Audience": "my-api" },
   "Sentinel": {
-    "Redis":    { "EndPoint": "redis:6379", "UseSsl": true },
-    "Security": { "Captcha": { "SecretKey": "<from secret store>" } }
-  },
-  "Cryptography": { "ActiveKeyId": "k1", "KeyRing": { "k1": "<base64 32-byte key from secret store>" } },
-  "DPoP": { "AllowedAlgorithms": [ "PS256", "ES256" ] }
+    "Authority": "https://issuer.example/realms/demo",
+    "Audience": "api",
+    "Redis": {
+      "EndPoint": "redis.example:6380",
+      "UseSsl": true,
+      "KeyPrefix": "demo:"
+    }
+  }
 }
 ```
 
-Every Keycloak registration (`AddKeycloak`, `AddKeycloakIntegration`, `AddInfrastructureLayer`) reads the
-`Keycloak` section. `Sentinel:Keycloak` is a deprecated fallback: its keys are used only where `Keycloak` leaves
-them unset.
+Supply two secrets through a secret provider or injected environment variables.
+
+- `Sentinel__PrivacyPepper` holds 32 random bytes in Base64. Generate once per environment with `openssl rand -base64 32` and share across replicas.
+- `Sentinel__Redis__Password` authenticates to Redis. Use a distinct key prefix per API and environment.
+
+Serve HTTPS. Behind a reverse proxy, configure trusted proxies and process forwarded headers before
+`UseSentinel()` so the public URL matches the proof. Plain HTTP is rejected.
+
+The default and fallback policies protect endpoints including /private. Use `.AllowAnonymous()` only
+for deliberately public endpoints. Require operation-specific scopes and assurance levels separately.
+Named authorization policies must include their own claim requirements.
+
+Clients send `Authorization: DPoP <access-token>` and a fresh `DPoP` proof with the token hash.
+Handle a DPoP-Nonce challenge by signing a new proof with the supplied nonce. Use PS256 or ES256
+access tokens with sub, sid, acr and cnf.jkt. Ordinary Bearer requests cannot access /private.
+Proof replay protection uses Redis. Access-token single-use is optional and requires a fresh token
+with a unique jti for every request.
+
+This setup configures a resource server. It does not map identity management or SSF endpoints.
+For custom authentication schemes or multiple issuers, use the individual registrations instead.
 
 ## Metrics export
 
@@ -92,9 +85,9 @@ them unset.
 host, e.g. `AddOtlpExporter()` from `OpenTelemetry.Exporter.OpenTelemetryProtocol` (already a dependency), or a
 Prometheus scrape endpoint via the prerelease `OpenTelemetry.Exporter.Prometheus.AspNetCore` package.
 
-## Shared Signals (SSF) receiver
+## Shared Signals (SSF) receiver for custom hosts
 
-`POST {prefix}/ssf/events` is off unless `Ssf:Enabled=true`. To turn it on, register the SET validator and
+`POST {prefix}/ssf/events` is off unless `Ssf:Enabled=true`. In a host with SSF processing and routes configured, register the SET validator and
 require the webhook token:
 
 ```csharp
@@ -107,11 +100,10 @@ builder.Services.AddSentinelSsfTokenValidation(issuer: keycloak["Authority"]!, a
 
 ## Production checklist
 
-- Register a real `IIdempotencyStore`. The in-memory default is refused at startup outside Development.
-- Provide the privacy pepper from a secret store (`AddVaultPrivacyHardening`), never a hard-coded key.
-- Set `Sentinel:Redis:UseSsl=true`. Redis outages fail closed (503); there is no in-memory fallback.
-- Pin outbound TLS: pass your hardened `HttpMessageHandler` via the `configure` callback of `AddSentinelJwtBearer`.
-- Turn on `FeatureFlags:Auth:JtiReplayEnforcement` for single-use access tokens.
+- Test discovery, key rotation, Redis failover, session revocation and nonce retries in staging.
+- Configure trusted ingress, rate limits, monitoring and endpoint-specific authorization.
+- Enable `FeatureFlags:Auth:JtiReplayEnforcement` only for single-use access tokens.
+- Keep secrets outside source control and configure a rotation plan.
 
 ## Links
 

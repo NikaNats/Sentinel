@@ -139,6 +139,7 @@ jobs:
           dotnet build Sentinel.slnx -c Release --no-restore -p:ContinuousIntegrationBuild=true
           dotnet pack Sentinel.slnx -c Release --no-build --output ./artifacts/packages
           ls -lh ./artifacts/packages/*.nupkg
+          python3 tests/scripts/verify-nuget-consumer.py ./artifacts/packages
 
       - name: Gate 10 - Cryptographic Lifecycle & Rotation Tests
         # NOTE: dotnet test --filter executes ZERO tests for xunit.v3 under the
