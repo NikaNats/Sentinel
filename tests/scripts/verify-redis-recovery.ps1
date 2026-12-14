@@ -4,7 +4,7 @@ $env:KUBECONFIG = (Resolve-Path -LiteralPath $Kubeconfig).Path
 if ((kubectl config current-context) -notmatch '^kind-sentinel-verify-[a-z0-9-]+$') {
     throw 'Requires a disposable kind-sentinel-verify-* cluster'
 }
-$ns = 'sentinel-dr'
+$ns = 'sentinel-dr-' + [guid]::NewGuid().ToString('N').Substring(0,8)
 $name = 'sentinel-redis-ha'
 function Invoke-Cluster {
     $out = kubectl -n $ns @args
@@ -48,7 +48,9 @@ try {
     $marker = [guid]::NewGuid().ToString('N')
     Invoke-Redis $primary 6379 'set','dr-marker',$marker
     Test-Marker $marker
-    Invoke-Redis 1 26379 'sentinel','ckquorum','mymaster'
+    $quorum = Invoke-Redis 1 26379 'sentinel','ckquorum','mymaster'
+    if ($quorum -notmatch '^OK ') { throw "Quorum failed $quorum" }
+    Write-Output $quorum
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
     do {
         Start-Sleep -Seconds 5
@@ -70,6 +72,32 @@ try {
     $recovered = Wait-Replication
     Test-Marker $marker
     Write-Output "Recovered primary $recovered and both replicas from persistent volumes"
+
+    # Synthetic data only. Hold a checked snapshot outside the cluster across volume loss.
+    Invoke-Cluster exec "$name-$recovered" -c redis '--' redis-cli --rdb /data/dr.rdb
+    Invoke-Cluster exec "$name-$recovered" -c redis '--' redis-check-rdb /data/dr.rdb
+    $snapshot = (Invoke-Cluster exec "$name-$recovered" -c redis '--' base64 /data/dr.rdb) -join ''
+    if ($snapshot -cnotmatch '^[A-Za-z0-9+/]{1,65536}={0,2}$') { throw 'Unexpected test snapshot' }
+    $volumes = @(Invoke-Cluster get pvc --no-headers -o 'custom-columns=NAME:.spec.volumeName')
+    if ($volumes.Count -ne 3) { throw 'Expected three PVCs' }
+    Invoke-Redis $recovered 6379 'set','dr-marker','after-backup'
+    Test-Marker 'after-backup'
+    Invoke-Cluster scale "statefulset/$name" --replicas=0
+    Invoke-Cluster wait --for=delete pod --all --timeout=120s
+    Invoke-Cluster delete pvc --all --timeout=120s
+    foreach ($volume in $volumes) {
+        Invoke-Cluster wait --for=delete "pv/$volume" --timeout=120s
+    }
+
+    # Redis 7 migrates a single-file AOF with an RDB preamble on first startup.
+    $seed = 'if [ ! -d /data/appendonlydir ]; then echo ' + $snapshot + ' | base64 -d > /data/appendonly.aof; fi'
+    $manifest -replace 'umask 077', "umask 077`n    $seed" | kubectl -n $ns apply -f -
+    if ($LASTEXITCODE) { throw 'Restore manifest failed' }
+    Invoke-Cluster scale "statefulset/$name" --replicas=3
+    Invoke-Cluster rollout status "statefulset/$name" --timeout=150s
+    $restored = Wait-Replication
+    Test-Marker $marker
+    Write-Output "Restored snapshot to fresh volumes on primary $restored and both replicas"
 } finally {
     Invoke-Cluster get pods
     kubectl delete namespace $ns --wait=false

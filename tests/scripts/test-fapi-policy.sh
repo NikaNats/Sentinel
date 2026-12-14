@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../../infra/dast/scripts/fapi-policy.sh"
+
+# Capture the actual curl arguments without network access.
+curl() { printf '%s\n' "$@"; }
+FAPI_MODE=remote
+for SUITE_URL in http://suite.test https://user@suite.test 'https://suite.test/?secret' file:///tmp; do
+  if configure_suite_transport 2>/dev/null; then exit 1; fi
+done
+SUITE_URL=https://suite.test:443/api
+configure_suite_transport
+args=$(suite_curl "$SUITE_URL")
+[[ $args == --disable* && $args == *'=https'* && $args != *--insecure* ]]
+FAPI_MODE=local
+SUITE_URL=https://localhost:8443
+configure_suite_transport
+[[ $(suite_curl "$SUITE_URL") == *--insecure* ]]
+SUITE_URL=https://localhost.example.test
+configure_suite_transport
+[[ $(suite_curl "$SUITE_URL") != *--insecure* ]]
+
+ok='{"id":"a","status":"FINISHED","result":"PASSED"}'
+[[ $(classify_fapi_results 1 <<< "[$ok]") == PASSED ]]
+[[ $(classify_fapi_results 0 <<< '[]') == FAILED ]]
+[[ $(classify_fapi_results 2 <<< "[$ok]") == FAILED ]]
+for other in "$ok" '{"status":"FINISHED","result":"PASSED"}' \
+  '{"id":"b","status":"FINISHED","result":null}' \
+  '{"id":"b","status":"INTERRUPTED","result":"PASSED"}' \
+  '{"id":"b","status":"RUNNING","result":"PASSED"}' \
+  '{"id":"b","status":"FINISHED","result":"REVIEW"}'; do
+  [[ $(classify_fapi_results 2 <<< "[$ok,$other]") == FAILED ]]
+done
+echo 'FAPI transport and result checks passed'
+
+tmp=$(mktemp -d)
+trap 'rm -f "$tmp/cert" "$tmp/manifest"; rmdir "$tmp"' EXIT
+printf '%%PDF-test' > "$tmp/cert"
+digest=$(sha256sum < "$tmp/cert")
+printf 'source_sha: abc\nresult: PASSED\n%s    fapi-certificate.pdf\n' "${digest%% *}" > "$tmp/manifest"
+verify_fapi_evidence "$tmp/cert" "$tmp/manifest" abc
+if verify_fapi_evidence "$tmp/cert" "$tmp/manifest" def; then exit 1; fi
+printf 'changed' >> "$tmp/cert"
+if verify_fapi_evidence "$tmp/cert" "$tmp/manifest" abc; then exit 1; fi
+echo 'FAPI evidence checks passed'

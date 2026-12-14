@@ -2,9 +2,15 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.Playwright;
+using Sentinel.Tests.Integration.Federation;
 using Sentinel.Keycloak;
 using Sentinel.Keycloak.Dpop;
 using Xunit;
@@ -13,19 +19,34 @@ namespace Sentinel.Tests.Integration.Integration;
 
 public sealed class KeycloakRefreshLifecycleTests
 {
-    [Fact]
-    public async Task Refresh_RotatesWithRestoredKey_AndFailsAfterRevocation()
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Refresh_RotatesWithRestoredKey_AndFailsAfterRevocation(bool browserLogin)
     {
         var ct = TestContext.Current.CancellationToken;
         var secret = Guid.NewGuid().ToString("N");
+        var password = Guid.NewGuid().ToString("N");
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using var listener = builder.Build();
+        listener.MapGet("/callback", () => "OK");
+        await listener.StartAsync(ct);
+        var callback = listener.Urls.Single() + "/callback";
         var realm = $$"""
             {
               "realm":"verify","enabled":true,"sslRequired":"none",
               "revokeRefreshToken":true,"refreshTokenMaxReuse":0,
+              "users":[{"username":"alice","enabled":true,"emailVerified":true,
+                "email":"alice@example.test","firstName":"Alice","lastName":"Test",
+                "credentials":[{"type":"password","value":"{{password}}","temporary":false}]}],
               "clients":[{
                 "clientId":"probe","secret":"{{secret}}","publicClient":false,
-                "serviceAccountsEnabled":true,"standardFlowEnabled":false,
-                "attributes":{"client_credentials.use_refresh_token":"true","dpop.bound.access.tokens":"true"}
+                "serviceAccountsEnabled":true,"standardFlowEnabled":true,
+                "redirectUris":["{{callback}}"],
+                "attributes":{"pkce.code.challenge.method":"S256","client_credentials.use_refresh_token":"true","dpop.bound.access.tokens":"true"}
               }]
             }
             """;
@@ -49,18 +70,36 @@ public sealed class KeycloakRefreshLifecycleTests
         {
             using var rsa = RSA.Create(2048);
             await File.WriteAllBytesAsync(path, rsa.ExportPkcs8PrivateKey(), ct);
+            var nonce = Fapi2BrowserClient.GenerateNonce();
+            var fields = browserLogin
+                ? await LoginAsync(url, callback, nonce, password, ct)
+                : new Dictionary<string, string> { ["grant_type"] = "client_credentials" };
+            fields["client_id"] = "probe";
+            fields["client_secret"] = secret;
             string original;
             string jkt;
             using (var key = new KeycloakDpopProofFactory(TimeProvider.System, path))
             using (var client = CreateClient(key))
-            using (var grant = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["grant_type"] = "client_credentials", ["client_id"] = "probe", ["client_secret"] = secret
-            }))
+            using (var grant = new FormUrlEncodedContent(fields))
             using (var response = await client.PostAsync(url + "token", grant, ct))
             {
                 response.EnsureSuccessStatusCode();
                 using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                if (browserLogin)
+                {
+                    using var discovery = new HttpClient();
+                    var jwks = new JsonWebKeySet(await discovery.GetStringAsync(url + "certs", ct));
+                    var validation = await new JsonWebTokenHandler().ValidateTokenAsync(
+                        body.RootElement.GetProperty("id_token").GetString()!, new TokenValidationParameters
+                        {
+                            ValidIssuer = authority, ValidAudience = "probe",
+                            ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
+                            IssuerSigningKeys = jwks.GetSigningKeys(), ValidateIssuerSigningKey = true
+                        });
+                    Assert.True(validation.IsValid);
+                    Assert.Equal(nonce, validation.ClaimsIdentity.FindFirst("nonce")?.Value);
+                    Assert.Equal("alice", validation.ClaimsIdentity.FindFirst("preferred_username")?.Value);
+                }
                 original = body.RootElement.GetProperty("refresh_token").GetString()!;
                 jkt = Thumbprint(body.RootElement.GetProperty("access_token").GetString()!);
             }
@@ -95,6 +134,33 @@ public sealed class KeycloakRefreshLifecycleTests
         {
             File.Delete(path);
         }
+    }
+
+    private static async Task<Dictionary<string, string>> LoginAsync(
+        string url, string callback, string nonce, string password, CancellationToken ct)
+    {
+        var (verifier, challenge) = Fapi2BrowserClient.GeneratePkceS256();
+        var state = Fapi2BrowserClient.GenerateState();
+        using var playwright = await Playwright.CreateAsync().WaitAsync(ct);
+        await using var browser = await playwright.Chromium.LaunchAsync().WaitAsync(ct);
+        var page = await browser.NewPageAsync();
+        await page.GotoAsync(url + "auth?client_id=probe&response_type=code&scope=openid%20profile" +
+            $"&redirect_uri={Uri.EscapeDataString(callback)}&nonce={nonce}&state={state}" +
+            $"&code_challenge={challenge}&code_challenge_method=S256");
+        await page.FillAsync("#username", "alice");
+        await page.FillAsync("#password", password);
+        await page.ClickAsync("#kc-login");
+        await page.WaitForURLAsync(callback + "**").WaitAsync(ct);
+        var redirect = new Uri(page.Url);
+        Assert.Equal(callback, redirect.GetLeftPart(UriPartial.Path));
+        var query = System.Web.HttpUtility.ParseQueryString(redirect.Query);
+        Assert.Equal(state, query["state"]);
+        Assert.False(string.IsNullOrEmpty(query["code"]));
+        return new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code", ["code"] = query["code"]!,
+            ["redirect_uri"] = callback, ["code_verifier"] = verifier
+        };
     }
 
     private static HttpClient CreateClient(KeycloakDpopProofFactory key) =>

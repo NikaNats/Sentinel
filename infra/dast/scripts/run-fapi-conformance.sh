@@ -79,6 +79,8 @@ case "$FAPI_MODE" in
     exit 1
     ;;
 esac
+source "$(dirname "${BASH_SOURCE[0]}")/fapi-policy.sh"
+configure_suite_transport || exit 1
 ISSUER_URL="${ISSUER_URL:-${KEYCLOAK_ISSUER:-}}"
 ISSUER_URL="${ISSUER_URL:?ISSUER_URL or KEYCLOAK_ISSUER is required - must be reachable by the OIDF suite}"
 CLIENT_ID="${FAPI_CLIENT_ID:-sentinel-fapi-conformance}"
@@ -185,7 +187,7 @@ fi
 echo "==> Pre-flight: verifying suite reachable at ${SUITE_URL}"
 SUITE_REACHABLE=false
 for _ in $(seq 1 30); do
-  if curl -ksf "${SUITE_URL}/actuator/health" >/dev/null 2>&1 || curl -ksf "${SUITE_URL}/api/info" >/dev/null 2>&1; then
+  if suite_curl -sf "${SUITE_URL}/actuator/health" >/dev/null 2>&1 || suite_curl -sf "${SUITE_URL}/api/info" >/dev/null 2>&1; then
     SUITE_REACHABLE=true
     break
   fi
@@ -231,7 +233,7 @@ echo "==> [1/6] Creating FAPI 2.0 plan '${PLAN_NAME}' on ${SUITE_URL}"
 echo "    variant: ${VARIANT_JSON}"
 PLAN_NAME_ENC=$(jq -rn --arg v "$PLAN_NAME" '$v | @uri')
 VARIANT_ENC=$(jq -rn --arg v "$VARIANT_JSON" '$v | @uri')
-PLAN_RESPONSE=$(curl -kfsS -X POST "$SUITE_URL/api/plan?planName=${PLAN_NAME_ENC}&variant=${VARIANT_ENC}" \
+PLAN_RESPONSE=$(suite_curl -fsS -X POST "$SUITE_URL/api/plan?planName=${PLAN_NAME_ENC}&variant=${VARIANT_ENC}" \
   "${AUTH_HDR[@]}" \
   -H 'Content-Type: application/json' \
   -d "$CONFIG_JSON") || {
@@ -293,7 +295,7 @@ while IFS=$'\t' read -r module variant; do
   [ -n "$module" ] || continue
   MODULE_ENC=$(jq -rn --arg v "$module" '$v | @uri')
   VARIANT_ENC=$(jq -rn --arg v "$variant" '$v | @uri')
-  RUNNER_RESPONSE=$(curl -kfsS -X POST "$SUITE_URL/api/runner?test=${MODULE_ENC}&plan=${PLAN_ID}&variant=${VARIANT_ENC}" \
+  RUNNER_RESPONSE=$(suite_curl -fsS -X POST "$SUITE_URL/api/runner?test=${MODULE_ENC}&plan=${PLAN_ID}&variant=${VARIANT_ENC}" \
     "${AUTH_HDR[@]}") || { echo "::error::Failed to create runner for ${module}" >&2; exit 1; }
   RUNNER_ID=$(printf '%s' "$RUNNER_RESPONSE" | jq -r '.id // empty')
   [ -n "$RUNNER_ID" ] || { echo "::error::No runner id for ${module}: $RUNNER_RESPONSE" >&2; exit 1; }
@@ -308,7 +310,7 @@ while [ "$(date +%s)" -lt "$DEADLINE" ]; do
   RESULT_JSON='[]'
   ALL_FINISHED=true
   while IFS=$'\t' read -r runner_id module; do
-    INFO=$(curl -kfsS "$SUITE_URL/api/info/$runner_id" "${AUTH_HDR[@]}" || echo '{}')
+    INFO=$(suite_curl -fsS "$SUITE_URL/api/info/$runner_id" "${AUTH_HDR[@]}" || echo '{}')
     RESULT_JSON=$(jq -c --arg module "$module" --arg id "$runner_id" --argjson info "$INFO" '. + [{module:$module,id:$id,status:($info.status // "UNKNOWN"),result:($info.result // null)}]' <<< "$RESULT_JSON")
     state=$(printf '%s' "$INFO" | jq -r '.status // "UNKNOWN"')
     case "$state" in FINISHED|INTERRUPTED) ;; *) ALL_FINISHED=false ;; esac
@@ -321,11 +323,7 @@ if [ "$ALL_FINISHED" != true ]; then
   STATUS="ERROR"
   echo "::error::FAPI conformance timed out after ${MAX_POLL}s" >&2
 else
-  STATUS=$(jq -r --argjson expected "$MODULE_COUNT" '
-    if $expected > 0 and length == $expected and
-       (map(.id) | unique | length) == $expected and
-       all(.[]; .status == "FINISHED" and .result == "PASSED")
-    then "PASSED" else "FAILED" end' <<< "$RESULT_JSON")
+  STATUS=$(classify_fapi_results "$MODULE_COUNT" <<< "$RESULT_JSON")
 fi
 
 # ---------------------------------------------------------------------------
@@ -337,7 +335,7 @@ echo "==> [6/6] Downloading and verifying evidence artifacts"
 printf '%s' "$RESULT_JSON" > "$ARTIFACTS_DIR/fapi-result.json"
 
 EXPORT_ZIP="$ARTIFACTS_DIR/fapi-report.zip"
-if curl -kfsS "$SUITE_URL/api/plan/exporthtml/$PLAN_ID" "${AUTH_HDR[@]}" \
+if suite_curl -fsS "$SUITE_URL/api/plan/exporthtml/$PLAN_ID" "${AUTH_HDR[@]}" \
     -o "$EXPORT_ZIP" 2>/dev/null; then
   if command -v unzip >/dev/null 2>&1; then
     (cd "$REPORT_DIR" && unzip -oq "$EXPORT_ZIP" 2>/dev/null) || echo "::warning::report zip is not a valid archive"
@@ -351,7 +349,7 @@ fi
 
 CERT_FILE="$ARTIFACTS_DIR/fapi-certificate.pdf"
 if [ "$STATUS" = "PASSED" ]; then
-  if curl -kfsS "$SUITE_URL/api/plan/$PLAN_ID/certificate" \
+  if suite_curl -fsS "$SUITE_URL/api/plan/$PLAN_ID/certificate" \
       "${AUTH_HDR[@]}" -H 'Accept: application/pdf' \
       -o "$CERT_FILE" 2>/dev/null && [ -s "$CERT_FILE" ]; then
     if [ "$(head -c 4 "$CERT_FILE")" = "%PDF" ]; then
@@ -368,6 +366,7 @@ fi
 # Chain-of-custody manifest (SHA-256 of every artifact + run provenance).
 {
   echo "FAPI 2.0 CONFORMANCE EVIDENCE MANIFEST"
+  echo "source_sha:     ${GITHUB_SHA:-local}"
   echo "generated:      $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "suite_url:      ${SUITE_URL}"
   echo "plan_name:      ${PLAN_NAME}"

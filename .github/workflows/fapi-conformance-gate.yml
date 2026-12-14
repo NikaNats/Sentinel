@@ -15,8 +15,7 @@
 #   2. Run FAPI 2.0 Conformance Suite - authoritative OIDF result; any
 #      non-PASSED outcome fails the workflow, which blocks the release.
 #   3. Commit Evidence on PASSED - archive fapi2-certificate-<date>.pdf +
-#      the SHA-256 manifest into docs/compliance/ (skipped if today's
-#      certificate is already committed, so a repeat run cannot loop).
+#      the current run's SHA-256 manifest into docs/compliance/.
 #   4. FAPI 2.0 Evidence Gate - defense-in-depth: verifies the committed
 #      evidence exists on the release branch before the run is green.
 #
@@ -40,12 +39,18 @@ jobs:
   fapi-conformance:
     name: OIDF FAPI 2.0 Conformance
     runs-on: ubuntu-latest
+    outputs:
+      evidence: ${{ steps.archive.outputs.evidence }}
+      certificate: ${{ steps.archive.outputs.certificate }}
     environment: staging-fapi
     timeout-minutes: 90
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
+
+      - name: Test FAPI transport and result policy
+        run: bash tests/scripts/test-fapi-policy.sh
 
       - name: Verify FAPI Readiness (Pre-flight)
         shell: bash
@@ -62,6 +67,7 @@ jobs:
       - name: Run FAPI 2.0 Conformance Suite
         shell: bash
         env:
+          FAPI_MODE: remote
           FAPI_SUITE_URL: ${{ secrets.FAPI_SUITE_URL }}
           FAPI_SUITE_TOKEN: ${{ secrets.FAPI_SUITE_TOKEN }}
           ISSUER_URL: ${{ secrets.STAGING_KEYCLOAK_ISSUER }}
@@ -77,15 +83,12 @@ jobs:
           bash infra/dast/scripts/run-fapi-conformance.sh
 
       - name: Commit Evidence on PASSED
+        id: archive
         if: success()
         shell: bash
         run: |
           set -euo pipefail
           CERT_FILE="docs/compliance/fapi2-certificate-$(date -u +%F).pdf"
-          if [[ -f "$CERT_FILE" ]]; then
-            echo "Evidence for $(date -u +%F) already committed; skipping commit."
-            exit 0
-          fi
           if [[ ! -f artifacts/fapi/fapi-certificate.pdf ]]; then
             echo "::error::PASSED without certificate artifact - refusing to commit evidence"
             exit 1
@@ -93,15 +96,15 @@ jobs:
           mkdir -p docs/compliance
           cp artifacts/fapi/fapi-certificate.pdf "$CERT_FILE"
           cp artifacts/fapi/fapi-evidence-manifest.txt docs/compliance/
+          source infra/dast/scripts/fapi-policy.sh
+          verify_fapi_evidence "$CERT_FILE" docs/compliance/fapi-evidence-manifest.txt "$GITHUB_SHA"
           git config user.name "sentinel-ci"
           git config user.email "sre@sentinel.io"
-          git add docs/compliance/
-          if git diff --staged --quiet; then
-            echo "No changes to commit. Evidence already exists in repository."
-            exit 0
-          fi
-          git commit -m "docs(compliance): archive OIDF FAPI 2.0 conformance certificate $(date -u +%F) (${{ github.sha }})"
+          git add -- "$CERT_FILE" docs/compliance/fapi-evidence-manifest.txt
+          git commit -m "docs(compliance): archive OIDF evidence for $GITHUB_SHA"
           git push origin "HEAD:${GITHUB_REF_NAME}"
+          echo "evidence=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "certificate=$CERT_FILE" >> "$GITHUB_OUTPUT"
 
       - name: Archive Conformance Evidence
         if: always()
@@ -119,21 +122,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          ref: ${{ needs.fapi-conformance.outputs.evidence }}
+          fetch-depth: 2
+          persist-credentials: false
 
-      - name: Verify committed evidence on release branch
+      - name: Verify this run's committed evidence
         shell: bash
+        env:
+          CERT: ${{ needs.fapi-conformance.outputs.certificate }}
+          EVIDENCE_SHA: ${{ needs.fapi-conformance.outputs.evidence }}
         run: |
           set -euo pipefail
-          CERT=$(git ls-tree -r --name-only "$GITHUB_SHA" docs/compliance/ \
-            | grep -E '^docs/compliance/fapi2-certificate-[0-9]{4}-[0-9]{2}-[0-9]{2}\.pdf$' \
-            | sort | tail -n 1)
-          if [[ -z "$CERT" ]]; then
-            echo "::error::No OIDF FAPI 2.0 conformance certificate committed in docs/compliance/ on release branch '$GITHUB_REF_NAME' - release blocked."
-            exit 1
-          fi
-          git show "$GITHUB_SHA:$CERT" >/dev/null || {
-            echo "::error::Certificate '$CERT' is not readable on the branch - release blocked."
-            exit 1
-          }
-          echo "Evidence verified: $CERT (committed $(git log -1 --format=%cs "$GITHUB_SHA" -- "$CERT"))"
+          [[ "$(git rev-parse HEAD)" == "$EVIDENCE_SHA" ]]
+          [[ "$(git rev-parse HEAD^)" == "$GITHUB_SHA" ]]
+          [[ "$CERT" =~ ^docs/compliance/fapi2-certificate-[0-9]{4}-[0-9]{2}-[0-9]{2}\.pdf$ ]]
+          source infra/dast/scripts/fapi-policy.sh
+          verify_fapi_evidence "$CERT" docs/compliance/fapi-evidence-manifest.txt "$GITHUB_SHA"
