@@ -25,23 +25,72 @@ suite_curl() {
   curl "${SUITE_CURL_ARGS[@]}" "$@"
 }
 
+prepare_fapi_evidence() {
+  if [[ "$FAPI_MODE" == remote ]]; then
+    mkdir -p -- "$(dirname -- "$1")" && mkdir -- "$1" || {
+      echo "::error::Remote FAPI requires a new evidence directory" >&2
+      return 1
+    }
+  fi
+  mkdir -p -- "$1/report" "$1/jwks"
+}
+
+fapi_python() {
+  local candidate
+  for candidate in python3 python; do
+    if "$candidate" -c 'import sys; sys.exit(sys.version_info.major != 3)' >/dev/null 2>&1; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  echo 'Python 3 required for report verification' >&2
+  return 1
+}
+
+verify_fapi_report() {
+  local interpreter
+  interpreter=$(fapi_python) || return 1
+  "$interpreter" - "$1" "$2" "$3" <<'PY'
+import json, sys, zipfile
+
+with open(sys.argv[2], encoding="utf-8") as results:
+    rows = json.load(results)
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    files = {entry.filename: entry.file_size for entry in archive.infolist()}
+    required = {"test-log-{}-{}.json".format(row["module"], row["id"]) for row in rows}
+    if not rows or len(required) != len(rows) or len(files) != len(archive.infolist()):
+        sys.exit("Empty or ambiguous FAPI report")
+    if not all(files.get(name) for name in required | {"index.html"}) or archive.testzip():
+        sys.exit("Incomplete or corrupt FAPI report")
+    for row in rows:
+        name = "test-log-{}-{}.json".format(row["module"], row["id"])
+        with archive.open(name) as log:
+            info = json.load(log)["testInfo"]
+        expected = {"planId": sys.argv[3], "_id": row["id"], "testName": row["module"],
+                    "status": row["status"], "result": row.get("result")}
+        if any(info.get(key) != value for key, value in expected.items()):
+            sys.exit("FAPI log disagrees with the current plan or module results")
+PY
+}
+
 verify_fapi_evidence() {
   local cert=$1 manifest=$2 sha=$3 digest
   [[ -f "$cert" && ! -L "$cert" && -f "$manifest" && ! -L "$manifest" ]] || return 1
   [[ "$(head -c 5 "$cert")" == '%PDF-' ]] || return 1
   digest=$(sha256sum < "$cert") || return 1
   awk -v sha="$sha" -v digest="${digest%% *}" '
-    $1 == "source_sha:" { sources++; matching += ($2 == sha) }
-    $1 == "result:" { results++; passed += ($2 == "PASSED") }
-    $2 == "fapi-certificate.pdf" { certs++; valid += ($1 == digest) }
-    END { exit !(sources == 1 && matching == 1 && results == 1 && passed == 1 && certs == 1 && valid == 1) }
+    $1 == "mode:" { modes++; remote += (NF == 2 && $2 == "remote") }
+    $1 == "source_sha:" { sources++; matching += (NF == 2 && $2 == sha) }
+    $1 == "result:" { results++; passed += (NF == 2 && $2 == "PASSED") }
+    $2 == "fapi-certificate.pdf" { certs++; valid += (NF == 2 && $1 == digest) }
+    END { exit !(modes == 1 && remote == 1 && sources == 1 && matching == 1 && results == 1 && passed == 1 && certs == 1 && valid == 1) }
   ' "$manifest"
 }
 
 classify_fapi_results() {
   jq -r --argjson expected "$1" '
-    if $expected > 0 and length == $expected and
+    if type == "array" and $expected > 0 and length == $expected and
        (map(.id) | unique | length) == $expected and
-       all(.[]; (.id | type == "string" and length > 0) and .status == "FINISHED" and .result == "PASSED")
+       all(.[]; (.id | type == "string" and test("^\\S+$")) and .status == "FINISHED" and .result == "PASSED")
     then "PASSED" else "FAILED" end' | tr -d "\r"
 }

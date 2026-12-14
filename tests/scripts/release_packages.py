@@ -1,12 +1,27 @@
 """Validate the release feed before either registry receives a package."""
+import hashlib
 from pathlib import Path
 import re
+import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
 
-def verify(feed, ref, src):
+def check_signature(sn, assembly, public_key):
+    # Strong-name tokens are the reversed low eight bytes of SHA-1 by definition.
+    token = hashlib.sha1(public_key, usedforsecurity=False).digest()[-8:][::-1].hex()
+    with TemporaryDirectory() as tmp:
+        dll = Path(tmp) / "package.dll"
+        dll.write_bytes(assembly)
+        subprocess.run([sn, "-q", "-vf", dll], check=True)
+        output = subprocess.check_output([sn, "-T", dll], text=True)
+        if not re.search(rf"\b{token}\b", output, re.IGNORECASE):
+            raise ValueError("Assembly signing key differs from Sentinel.public.snk")
+
+
+def verify(feed, ref, src, *, sn=None):
     expected = {p.stem for p in src.glob("*/*.csproj")}
     if len(expected) != 15:
         raise ValueError("Expected 15 distinct Sentinel projects")
@@ -26,8 +41,11 @@ def verify(feed, ref, src):
                 raise ValueError(f"Filename disagrees with manifest in {archive.name}")
             if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version):
                 raise ValueError(f"Expected stable major.minor.patch version, got {version}")
-            if f"lib/net10.0/{project}.dll" not in bundle.namelist():
+            dll = f"lib/net10.0/{project}.dll"
+            if bundle.namelist().count(dll) != 1:
                 raise ValueError(f"Missing assembly for {project}")
+            if sn:
+                check_signature(sn, bundle.read(dll), (src.parent / "Sentinel.public.snk").read_bytes())
             expected.remove(project)
             versions.add(version)
     if expected or len(versions) != 1:
@@ -39,4 +57,13 @@ def verify(feed, ref, src):
 
 
 if __name__ == "__main__":
-    print("Verified 15 packages for release", verify(Path(sys.argv[1]), sys.argv[2], Path("src")))
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("feed", type=Path)
+    parser.add_argument("ref")
+    parser.add_argument("--sn", default="sn", help="Strong Name tool executable")
+    args = parser.parse_args()
+    if not args.sn.strip():
+        parser.error("Strong Name tool required")
+    print("Verified 15 signed packages for release", verify(args.feed, args.ref, Path("src"), sn=args.sn))

@@ -1,12 +1,30 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+from subprocess import CalledProcessError
 from zipfile import ZipFile
 
-from release_packages import verify
+from release_packages import check_signature, verify
 
 
 class ReleasePackagesTests(unittest.TestCase):
+    @patch("release_packages.subprocess.check_output")
+    @patch("release_packages.subprocess.run")
+    def test_invalid_signature_stops_verification(self, run, output):
+        run.side_effect = CalledProcessError(1, "sn")
+        with self.assertRaises(CalledProcessError):
+            check_signature("sn", b"invalid", b"key")
+        self.assertTrue(run.call_args.kwargs["check"])
+        self.assertIn("-vf", run.call_args.args[0])
+        output.assert_not_called()
+
+    @patch("release_packages.subprocess.check_output", return_value="Public key token is 0000000000000000")
+    @patch("release_packages.subprocess.run")
+    def test_wrong_signer(self, run, output):
+        with self.assertRaisesRegex(ValueError, "signing key"):
+            check_signature("sn", b"fixture", b"key")
+
     def setUp(self):
         root = TemporaryDirectory()
         self.addCleanup(root.cleanup)

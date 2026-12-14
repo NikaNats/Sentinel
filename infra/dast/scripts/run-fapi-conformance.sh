@@ -119,7 +119,7 @@ if [[ "$OSTYPE" == msys* && $(jq -nr '1') == $'1\r' ]]; then
   export -f jq
 fi
 
-mkdir -p "$REPORT_DIR" "$JWKS_DIR"
+prepare_fapi_evidence "$ARTIFACTS_DIR"
 
 if { [ -n "${FAPI_CLIENT_PRIVATE_JWKS:-}" ] && [ -z "${FAPI_CLIENT_JWKS:-}" ]; } || \
    { [ -z "${FAPI_CLIENT_PRIVATE_JWKS:-}" ] && [ -n "${FAPI_CLIENT_JWKS:-}" ]; } || \
@@ -346,13 +346,15 @@ printf '%s' "$RESULT_JSON" > "$ARTIFACTS_DIR/fapi-result.json"
 EXPORT_ZIP="$ARTIFACTS_DIR/fapi-report.zip"
 if suite_curl -fsS "$SUITE_URL/api/plan/exporthtml/$PLAN_ID" "${AUTH_HDR[@]}" \
     -o "$EXPORT_ZIP" 2>/dev/null; then
-  if command -v unzip >/dev/null 2>&1; then
+  if [[ "$FAPI_MODE" == remote ]]; then
+    echo "    report pack: $EXPORT_ZIP"
+  elif command -v unzip >/dev/null 2>&1; then
     unzip -oq "$EXPORT_ZIP" -d "$REPORT_DIR" 2>/dev/null || echo "::warning::report zip is not a valid archive"
   else
     "${PYTHON_CMD:-python3}" -m zipfile -e "$EXPORT_ZIP" "$REPORT_DIR" 2>/dev/null || echo "::warning::report zip extraction failed (python fallback)"
   fi
-  echo "    report pack: $EXPORT_ZIP (+ extracted $REPORT_DIR)"
 else
+  if [[ "$FAPI_MODE" == remote && "$STATUS" == PASSED ]]; then STATUS=ERROR; fi
   echo "::warning::report export unavailable (plan may not be finished); continuing."
 fi
 
@@ -361,20 +363,28 @@ if [ "$STATUS" = "PASSED" ]; then
   if suite_curl -fsS "$SUITE_URL/api/plan/$PLAN_ID/certificate" \
       "${AUTH_HDR[@]}" -H 'Accept: application/pdf' \
       -o "$CERT_FILE" 2>/dev/null && [ -s "$CERT_FILE" ]; then
-    if [ "$(head -c 4 "$CERT_FILE")" = "%PDF" ]; then
-      echo "    certificate: $CERT_FILE (valid PDF)"
+    if [ "$(head -c 5 "$CERT_FILE")" = "%PDF-" ]; then
+      echo "    certificate: $CERT_FILE (PDF header present)"
     else
       echo "::warning::certificate file is not a PDF (magic bytes missing) - not archived as evidence."
       rm -f "$CERT_FILE"
+      if [[ "$FAPI_MODE" == remote ]]; then STATUS=ERROR; fi
     fi
   else
     echo "::warning::certificate download failed - certificate may be issued asynchronously."
+    if [[ "$FAPI_MODE" == remote ]]; then STATUS=ERROR; fi
   fi
+fi
+
+if [[ "$FAPI_MODE" == remote && "$STATUS" == PASSED ]] &&
+   ! verify_fapi_report "$EXPORT_ZIP" "$ARTIFACTS_DIR/fapi-result.json" "$PLAN_ID"; then
+  STATUS=ERROR
 fi
 
 # Chain-of-custody manifest (SHA-256 of every artifact + run provenance).
 {
   echo "FAPI 2.0 CONFORMANCE EVIDENCE MANIFEST"
+  echo "mode:           ${FAPI_MODE}"
   echo "source_sha:     ${GITHUB_SHA:-local}"
   echo "generated:      $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "suite_url:      ${SUITE_URL}"
