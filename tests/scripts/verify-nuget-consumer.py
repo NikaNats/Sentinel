@@ -22,6 +22,10 @@ with ZipFile(archive) as bundle:
 
 def snippet(language):
     block, = re.findall(rf"```{language}\n(.*?)\n```", sample, re.S)
+    quickstart = Path(__file__).resolve().parents[2] / "samples" / "Sentinel.Sample.QuickStart"
+    source = quickstart / {"json": "appsettings.json", "csharp": "Program.cs"}[language]
+    if source.read_text(encoding="utf-8-sig").strip() != block.strip():
+        raise ValueError(f"{source} differs from the packaged Quick Start")
     return block
 
 

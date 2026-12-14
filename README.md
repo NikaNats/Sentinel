@@ -186,40 +186,58 @@ All projects inherit these settings automatically; overrides in individual .cspr
 
 ## Quick Start
 
-Interactive API Reference (Development only):
-http://localhost:5260/docs
+### Protect an existing ASP.NET Core API
 
-### 1. Restore, Build, Test
+Install the resource server package in a .NET 10 web project.
 
-```powershell
-dotnet restore Sentinel.slnx --locked-mode
-dotnet build Sentinel.slnx -c Release
-dotnet test Sentinel.slnx
+```bash
+dotnet add package NikaNats.Sentinel.AspNetCore
 ```
 
-### 2. Start Local Infrastructure And API With Docker Compose
+Copy [Program.cs](samples/Sentinel.Sample.QuickStart/Program.cs) and adapt
+[appsettings.json](samples/Sentinel.Sample.QuickStart/appsettings.json) to your HTTPS issuer,
+audience and TLS Redis endpoint. The checkout uses a project reference. The packaged
+[setup guide](src/README.nuget.md#minimal-host) uses the same code and configuration.
 
-```powershell
-docker-compose up --build -d
+Supply `Sentinel__Redis__Password` and `Sentinel__PrivacyPepper` from your secret manager.
+Generate the pepper once per environment with `openssl rand -base64 32` and share it across replicas.
+Run the checkout with `dotnet run --project samples/Sentinel.Sample.QuickStart --urls https://localhost:50443`.
+The protected `/private` route requires a DPoP-bound access token and a fresh proof.
+
+### Explore the advanced sample locally
+
+From the repository root, generate the demo certificates **only on first setup**.
+Running the generator again replaces the demo CA and keys.
+
+```bash
+bash infra/certs/generate-certs.sh
+docker compose up -d redis keycloak
+dotnet run --project samples/Sentinel.Sample.MinimalApi --launch-profile Sentinel.Sample.MinimalApi
 ```
 
-Services:
-- Keycloak: https://localhost:8443 (HTTPS only; `KC_HTTP_ENABLED=false`)
-- Redis: localhost:6379
-- Sentinel API: http://localhost:5260
+Open [Scalar](https://localhost:50341/docs) with a trusted .NET development certificate.
+Alternatively run `docker compose up -d --build` and visit [the loopback demo](http://localhost:5260/docs).
+Use `docker compose down` to stop the stack. Compose is for local development only.
 
-### 3. Run API Directly (Without Compose)
+Development generates temporary keys when omitted. Restarting loses access to data encrypted
+with those keys. Configure a real CAPTCHA secret to exercise verification. Scalar, OpenAPI
+and Prometheus scraping routes are Development-only. Configure OTLP for deployed telemetry.
 
-```powershell
-cd samples/Sentinel.Sample.MinimalApi
-dotnet run
-```
+For selective disclosure, POST to `/v1/profile/nonce`. Include the returned text in the
+holder-signed key binding JWT as `nonce` and in the `X-SD-JWT-Nonce` header on GET
+`/v1/profile`. Send the presentation as a Bearer credential. The challenge expires in
+two minutes and can be redeemed once.
 
-### 4. Stop Local Stack
+### Deploying the advanced host
 
-```powershell
-docker-compose down -v
-```
+Inject independent 32-byte Base64 values for `Sentinel__PrivacyPepper` and
+`Cryptography__KeyRing__default`, plus `Sentinel__Security__Captcha__SecretKey`.
+The Helm runtime Secret uses `privacy-pepper`, `encryption-key` and `captcha-secret`.
+For local DAST runs export `DAST_PEPPER`, `DAST_AES` and `DAST_CAPTCHA` before Compose.
+Set `Sentinel__Redis__EndPoint`, Redis credentials, `Keycloak__Authority` and
+`Keycloak__Audience` for your environment. Configure trusted proxy CIDRs explicitly
+under `Sentinel:Mtls:TrustedProxies`. For private PKI, supply a readable
+`Security__TrustedRootCaPath` and ensure certificate DNS names match the configured host.
 
 ## Strong-Name Signing (Hybrid Model)
 

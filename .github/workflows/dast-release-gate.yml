@@ -42,14 +42,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Inject DAST secrets
-        shell: bash
-        run: |
-          echo "DAST_CLIENT_SECRET=${{ secrets.DAST_CLIENT_SECRET }}" >> "$GITHUB_ENV"
-
       - name: Boot DAST stack
         shell: bash
+        env:
+          DAST_CLIENT_SECRET: ${{ secrets.DAST_CLIENT_SECRET }}
         run: |
+          : "${DAST_CLIENT_SECRET:?Missing DAST client secret}"
+          export DAST_PEPPER="$(openssl rand -base64 32)"
+          export DAST_AES="$(openssl rand -base64 32)"
+          export DAST_CAPTCHA="$(openssl rand -base64 32)"
           docker compose -f docker-compose.yml -f infra/dast/docker-compose.dast.yml \
             --profile dast up -d --build
           bash infra/dast/scripts/wait-for-stack.sh

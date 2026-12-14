@@ -24,6 +24,9 @@ services:
       dockerfile: infra/dast/sentinel-api.Dockerfile
     environment:
       ASPNETCORE_ENVIRONMENT: Staging
+      Sentinel__Security__Captcha__SecretKey: "${DAST_CAPTCHA:-}"
+      Cryptography__KeyRing__default: "${DAST_AES:-}"
+      Sentinel__PrivacyPepper: "${DAST_PEPPER:-}"
       # DAST realm supplies its own JWKS + FAPI 2.0 executors; audience stays
       # sentinel-api (the realm defines the matching audience client below).
       Keycloak__Authority: https://keycloak:8443/realms/sentinel-dast

@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/samples/">
     <Project Path="samples/Sentinel.Sample.MinimalApi/Sentinel.Sample.MinimalApi.csproj" />
+    <Project Path="samples/Sentinel.Sample.QuickStart/Sentinel.Sample.QuickStart.csproj" />
   </Folder>
   <Folder Name="/infra/dast/auth-proxy/">
     <Project Path="infra/dast/auth-proxy/Sentinel.Dast.AuthProxy.csproj" />

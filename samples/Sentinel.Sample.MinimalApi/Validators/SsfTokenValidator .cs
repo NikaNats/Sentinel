@@ -28,7 +28,7 @@ internal sealed class SsfTokenValidator : ISsfTokenValidator, IDisposable
         _configManager = configManager;
 
         var testPublicKey = _configuration["Security:TestPublicKey"];
-        if (!string.IsNullOrWhiteSpace(testPublicKey))
+        if (environment.IsDevelopment() && !string.IsNullOrWhiteSpace(testPublicKey))
         {
             try
             {
@@ -63,8 +63,7 @@ internal sealed class SsfTokenValidator : ISsfTokenValidator, IDisposable
             var audience = keycloakSection["Audience"] ?? "sentinel-api";
             var allowedIssuers = new List<string> { authority };
 
-            var testPublicKey = _configuration["Security:TestPublicKey"];
-            if ((_isDevelopment || !string.IsNullOrWhiteSpace(testPublicKey)) &&
+            if (_isDevelopment &&
                 !authority.Contains("localhost:8443", StringComparison.OrdinalIgnoreCase))
             {
                 allowedIssuers.Add("https://localhost:8443/realms/sentinel");

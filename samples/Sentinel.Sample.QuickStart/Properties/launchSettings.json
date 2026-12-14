@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "Sentinel.Sample.QuickStart": {
+      "commandName": "Project",
+      "launchBrowser": false,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:50443"
+    }
+  }
+}

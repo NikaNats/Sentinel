@@ -4,7 +4,8 @@
       "commandName": "Project",
       "launchBrowser": true,
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Security__TrustedRootCaPath": "../../infra/certs/ca.crt"
       },
       "applicationUrl": "https://localhost:50341;http://localhost:50342"
     }

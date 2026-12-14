@@ -1,3 +1,5 @@
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -13,6 +15,7 @@ internal sealed class SampleSdJwtTokenValidator : ISdJwtTokenValidator, IDisposa
     private readonly ECDsa? _cachedEcdsa;
     private readonly ECDsaSecurityKey? _cachedKey;
 
+    private readonly IConfigurationManager<OpenIdConnectConfiguration>? _configManager;
     private readonly IConfiguration _configuration;
     private readonly IWebHostEnvironment _environment;
     private readonly SdJwtVerificationOptions _options;
@@ -20,14 +23,16 @@ internal sealed class SampleSdJwtTokenValidator : ISdJwtTokenValidator, IDisposa
     public SampleSdJwtTokenValidator(
         IConfiguration configuration,
         IOptions<SdJwtVerificationOptions> options,
-        IWebHostEnvironment environment)
+        IWebHostEnvironment environment,
+        IConfigurationManager<OpenIdConnectConfiguration>? configManager = null)
     {
+        _configManager = configManager;
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _environment = environment ?? throw new ArgumentNullException(nameof(environment));
         _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
 
         var testPublicKey = _configuration["Security:TestPublicKey"];
-        if (!string.IsNullOrWhiteSpace(testPublicKey))
+        if (environment.IsDevelopment() && !string.IsNullOrWhiteSpace(testPublicKey))
         {
             try
             {
@@ -58,8 +63,7 @@ internal sealed class SampleSdJwtTokenValidator : ISdJwtTokenValidator, IDisposa
         var audience = keycloakSection["Audience"] ?? "sentinel-api";
         var allowedIssuers = new List<string> { authority };
 
-        var testPublicKey = _configuration["Security:TestPublicKey"];
-        if ((_environment.IsDevelopment() || !string.IsNullOrWhiteSpace(testPublicKey)) &&
+        if (_environment.IsDevelopment() &&
             !authority.Contains("localhost:8443", StringComparison.OrdinalIgnoreCase))
         {
             allowedIssuers.Add("https://localhost:8443/realms/sentinel");
@@ -81,6 +85,10 @@ internal sealed class SampleSdJwtTokenValidator : ISdJwtTokenValidator, IDisposa
         {
             validationParameters.IssuerSigningKey = _cachedKey;
             validationParameters.IssuerSigningKeys = [_cachedKey];
+        }
+        else if (_configManager is not null)
+        {
+            validationParameters.IssuerSigningKeys = (await _configManager.GetConfigurationAsync(cancellationToken)).SigningKeys;
         }
 
         try

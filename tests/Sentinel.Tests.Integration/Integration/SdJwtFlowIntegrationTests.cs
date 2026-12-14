@@ -21,7 +21,6 @@ using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using Sentinel.Redis;
 using Sentinel.Redis.Extensions;
-using Sentinel.SdJwt;
 using Sentinel.Security.Abstractions.Idempotency;
 using Sentinel.Security.Abstractions.Nonce;
 using Sentinel.Security.Abstractions.Replay;
@@ -51,18 +50,35 @@ public sealed class SdJwtFlowIntegrationTests(SdJwtFlowIntegrationTests.SdJwtApi
         var disclosedName = CreateDisclosure("salt-1", "name", "Selective User");
         var hiddenEmail = CreateDisclosure("salt-2", "email", "hidden@example.com");
         var issuerJwt = CreateIssuerJwt([ComputeDisclosureDigest(disclosedName)], holderJkt);
-        var kbJwt = CreateKeyBindingJwt(holderKey, holderJwk, issuerJwt, [disclosedName, hiddenEmail], "sentinel-api");
+        using var challenge = await _client.PostAsync("/v1/profile/nonce", null, CancellationToken.None);
+        challenge.EnsureSuccessStatusCode();
+        var nonce = await challenge.Content.ReadAsStringAsync(CancellationToken.None);
+        Assert.Equal(64, nonce.Length);
+        var kbJwt = CreateKeyBindingJwt(holderKey, holderJwk, issuerJwt, [disclosedName, hiddenEmail], "sentinel-api", nonce);
         var presentation = $"{issuerJwt}~{disclosedName}~{hiddenEmail}~{kbJwt}";
 
         using var request = new HttpRequestMessage(HttpMethod.Get, "/v1/profile");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", presentation);
 
-        var response = await _client.SendAsync(request, CancellationToken.None);
+        using var mismatch = new HttpRequestMessage(HttpMethod.Get, "/v1/profile");
+        mismatch.Headers.Authorization = request.Headers.Authorization;
+        mismatch.Headers.Add("X-SD-JWT-Nonce", new string('0', 64));
+        using var invalid = await _client.SendAsync(mismatch, CancellationToken.None);
+        Assert.Equal(HttpStatusCode.Unauthorized, invalid.StatusCode);
+
+        request.Headers.Add("X-SD-JWT-Nonce", nonce);
+        using var response = await _client.SendAsync(request, CancellationToken.None);
         var body = await response.Content.ReadAsStringAsync(CancellationToken.None);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("Selective User", body, StringComparison.Ordinal);
         Assert.DoesNotContain("hidden@example.com", body, StringComparison.Ordinal);
+
+        using var replay = new HttpRequestMessage(HttpMethod.Get, "/v1/profile");
+        replay.Headers.Authorization = request.Headers.Authorization;
+        replay.Headers.Add("X-SD-JWT-Nonce", nonce);
+        using var rejected = await _client.SendAsync(replay, CancellationToken.None);
+        Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
     }
 
     private static string CreateIssuerJwt(string[] disclosureDigests, string holderJkt)
@@ -89,13 +105,14 @@ public sealed class SdJwtFlowIntegrationTests(SdJwtFlowIntegrationTests.SdJwtApi
     }
 
     private static string CreateKeyBindingJwt(ECDsa holderKey, Dictionary<string, string> holderJwk, string issuerJwt,
-        string[] disclosures, string audience)
+        string[] disclosures, string audience, string nonce)
     {
         var descriptor = new SecurityTokenDescriptor
         {
             Audience = audience,
             Claims = new Dictionary<string, object>
             {
+                ["nonce"] = nonce,
                 ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 ["sd_hash"] = ComputeSdHash(issuerJwt, disclosures)
             },
@@ -208,11 +225,9 @@ public sealed class SdJwtFlowIntegrationTests(SdJwtFlowIntegrationTests.SdJwtApi
                     ["Keycloak:Authority"] = "https://localhost:8443/realms/sentinel",
                     ["Keycloak:Audience"] = "sentinel-api",
                     ["Keycloak:RequireHttpsMetadata"] = "false",
-                    ["ConnectionStrings:Redis"] = _redisConnectionString,
                     ["Sentinel:Redis:EndPoint"] = _redisConnectionString,
                     ["Sentinel:Redis:EnableInMemoryFallback"] = "true",
                     ["SdJwt:Enabled"] = "true",
-                    ["SdJwt:RequireKeyBindingNonce"] = "false",
                     ["Sentinel:Security:Captcha:SecretKey"] = "0x4AAAAAAABB-MOCK-SECRET",
                     ["Sentinel:Security:Captcha:Enabled"] = "false"
                 });
@@ -253,7 +268,6 @@ public sealed class SdJwtFlowIntegrationTests(SdJwtFlowIntegrationTests.SdJwtApi
                     })
                     .Build();
                 services.AddRedisSecurityCaches(redisConfig);
-                services.AddTransient<ISdJwtTokenValidator, TestSdJwtTokenValidator>();
                 services.AddSingleton<ISsfTokenValidator, TestSsfTokenValidator>();
                 services.AddScoped<ISsfEventProcessor, SsfEventProcessorAdapter>();
                 services.AddScoped<IAuthRevocationService, AuthRevocationServiceAdapter>();

@@ -72,9 +72,11 @@ api:
 
   secrets:
     existingSecret: "sentinel-runtime-secrets"
+    captchaSecret: "captcha-secret"
+    encryptionKey: "encryption-key"
+    privacyPepper: "privacy-pepper"
     postgresKey: "postgres-connection-string"
     redisPasswordKey: "redis-password"
-    redisKey: "redis-connection-string"
     keycloakClientSecretKey: "keycloak-client-secret"
 
   tls:

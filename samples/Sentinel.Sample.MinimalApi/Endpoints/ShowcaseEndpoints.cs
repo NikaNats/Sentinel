@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
+using Sentinel.Security.Abstractions.Nonce;
 using Microsoft.AspNetCore.Mvc;
 using Sentinel.Application.Auth;
 using Sentinel.Application.Auth.Rar;
@@ -20,6 +22,8 @@ internal static class ShowcaseEndpoints
             .WithName($"GetSecurityContext:{prefix}")
             .Produces<SecurityContextDto>()
             .Produces(StatusCodes.Status401Unauthorized);
+
+        group.MapPost("/profile/nonce", IssueNonceAsync).AllowAnonymous();
 
         group.MapGet("/profile", GetProfileAsync)
             .AllowAnonymous()
@@ -63,7 +67,18 @@ internal static class ShowcaseEndpoints
             context.TraceIdentifier));
     }
 
+    private static async Task<IResult> IssueNonceAsync(HttpContext context,
+        [FromServices] IDpopNonceStore store, CancellationToken cancellationToken)
+    {
+        var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        await store.SetNonceAsync("sdjwt:" + nonce, nonce, DateTimeOffset.UtcNow.AddMinutes(2), cancellationToken);
+        context.Response.Headers.CacheControl = "no-store";
+        return TypedResults.Text(nonce);
+    }
+
     private static async Task<IResult> GetProfileAsync(
+        [FromServices] IDpopNonceStore store,
+        [FromServices] IConfiguration configuration,
         HttpContext context,
         [FromServices] SdJwtPresenter presenter,
         CancellationToken cancellationToken)
@@ -74,13 +89,18 @@ internal static class ShowcaseEndpoints
             var bearerToken = authHeader["Bearer ".Length..].Trim();
             if (bearerToken.Contains('~', StringComparison.Ordinal))
             {
+                var nonce = context.Request.Headers["X-SD-JWT-Nonce"].ToString();
+                if (nonce.Length != 64 || !nonce.All(char.IsAsciiHexDigit))
+                    return TypedResults.Unauthorized();
+
                 var verification = await presenter.VerifyPresentationAsync(
                     bearerToken,
-                    "sentinel-api",
-                    null,
+                    configuration["Keycloak:Audience"]!,
+                    nonce,
                     cancellationToken);
 
-                if (!verification.IsValid || verification.Principal is null)
+                if (!verification.IsValid || verification.Principal is null ||
+                    !await store.ConsumeNonceIfMatchesAsync("sdjwt:" + nonce, nonce, cancellationToken))
                 {
                     return TypedResults.Unauthorized();
                 }

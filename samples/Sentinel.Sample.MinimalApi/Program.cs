@@ -1,14 +1,8 @@
 ﻿using System.Diagnostics;
-using System.Net.Security;
-using System.Security.Authentication;
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -27,14 +21,12 @@ using Scalar.AspNetCore;
 using Sentinel.Application.Auth.Interfaces;
 using Sentinel.Application.Auth.Models;
 using Sentinel.Application.DependencyInjection;
-using Sentinel.AspNetCore.Authentication;
 using Sentinel.AspNetCore.Endpoints;
 using Sentinel.AspNetCore.Extensions;
 using Sentinel.AspNetCore.Infrastructure;
 using Sentinel.Infrastructure.Auth;
 using Sentinel.Infrastructure.DependencyInjection;
 using Sentinel.Keycloak.Extensions;
-using Sentinel.Keycloak.Services;
 using Sentinel.Security.Diagnostics;
 using Sentinel.RAR.Extensions;
 using Sentinel.Redis.Extensions;
@@ -49,21 +41,8 @@ using JsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var keycloakSection = builder.Configuration.GetSection("Keycloak");
 var isDevelopment = builder.Environment.IsDevelopment();
-var localCaPath = builder.Configuration["Security:TrustedRootCaPath"];
-var testPublicKey = builder.Configuration["Security:TestPublicKey"];
-
-if (isDevelopment)
-{
-    builder.Services.Configure<KestrelServerOptions>(options =>
-    {
-        options.ConfigureHttpsDefaults(httpsOptions =>
-        {
-            httpsOptions.ClientCertificateMode = ClientCertificateMode.DelayCertificate;
-        });
-    });
-}
+builder.Services.AddSingleton<IPrivacyKeyManager>(SampleSecrets.Create(builder));
 
 builder.WebHost.ConfigureKestrel(options =>
 {
@@ -89,7 +68,7 @@ if (builder.Configuration.GetSection("Kestrel:CertificateReloader:Path").Exists(
     builder.WebHost.UseKestrelCertificateReloader();
 }
 
-builder.Services.AddOpenApi();
+if (isDevelopment) builder.Services.AddOpenApi();
 
 var otlpEndpoint = builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"];
 
@@ -147,7 +126,7 @@ if (allowedCorsOrigins.Length > 0)
         options.AddDefaultPolicy(policy => policy
             .WithOrigins(allowedCorsOrigins)
             .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
-            .WithHeaders("Authorization", "DPoP", "Content-Type", "Idempotency-Key", "SSF-Auth-Token")
+            .WithHeaders("Authorization", "DPoP", "Content-Type", "Idempotency-Key", "SSF-Auth-Token", "X-SD-JWT-Nonce")
             .WithExposedHeaders("DPoP-Nonce", "WWW-Authenticate"));
     });
 }
@@ -160,12 +139,13 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.ForwardLimit = 2;
     var trustedProxies = builder.Configuration.GetSection("Sentinel:Mtls:TrustedProxies").Get<string[]>() ??
                          ["127.0.0.1/32", "::1/128"];
+    if (trustedProxies.Length == 0)
+        throw new InvalidOperationException("Configure trusted proxy networks before enabling forwarded headers.");
     foreach (var cidr in trustedProxies)
     {
-        if (IPNetwork.TryParse(cidr, out var network))
-        {
-            options.KnownIPNetworks.Add(network);
-        }
+        if (!IPNetwork.TryParse(cidr, out var network) || network.PrefixLength == 0)
+            throw new InvalidOperationException("Specify a restricted trusted proxy CIDR.");
+        options.KnownIPNetworks.Add(network);
     }
 });
 
@@ -175,183 +155,6 @@ builder.Services.Configure<JsonOptions>(options =>
     options.SerializerOptions.TypeInfoResolverChain.Insert(0, SampleJsonContext.Default);
 });
 
-#pragma warning disable CA2000
-X509Certificate2? trustedCa = null;
-if (!string.IsNullOrWhiteSpace(localCaPath) && File.Exists(localCaPath))
-{
-    var pem = File.ReadAllText(localCaPath);
-    var certStart = pem.IndexOf("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal);
-    var certEnd = pem.IndexOf("-----END CERTIFICATE-----", StringComparison.Ordinal);
-    if (certStart >= 0 && certEnd >= 0)
-    {
-        var headerLen = "-----BEGIN CERTIFICATE-----".Length;
-        var base64 = pem.Substring(certStart + headerLen, certEnd - certStart - headerLen);
-        base64 = Regex.Replace(base64, @"\s+", "");
-        var derBytes = Convert.FromBase64String(base64);
-        trustedCa = X509CertificateLoader.LoadCertificate(derBytes);
-    }
-    else
-    {
-        trustedCa = X509CertificateLoader.LoadCertificate(File.ReadAllBytes(localCaPath));
-    }
-}
-#pragma warning restore CA2000
-
-var tls13HandlerFactory = () =>
-{
-    var handler = new SocketsHttpHandler
-    {
-        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
-        SslOptions = new SslClientAuthenticationOptions
-        {
-            EnabledSslProtocols = SslProtocols.Tls13,
-            CertificateRevocationCheckMode = isDevelopment
-                ? X509RevocationMode.NoCheck
-                : X509RevocationMode.Online
-        }
-    };
-
-    if (trustedCa is not null)
-    {
-        handler.SslOptions.RemoteCertificateValidationCallback = (sender, cert, chain, errors) =>
-        {
-            if (errors == SslPolicyErrors.None)
-            {
-                return true;
-            }
-
-            using var customChain = new X509Chain();
-            customChain.ChainPolicy.RevocationMode = isDevelopment
-                ? X509RevocationMode.NoCheck
-                : X509RevocationMode.Online;
-            customChain.ChainPolicy.DisableCertificateDownloads = true;
-            customChain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-            customChain.ChainPolicy.CustomTrustStore.Add(trustedCa);
-
-            return customChain.Build((X509Certificate2)cert!);
-        };
-    }
-    else if (isDevelopment)
-    {
-        var devThumbprint = builder.Configuration["Security:ExpectedDevCertificateThumbprint"];
-        handler.SslOptions.RemoteCertificateValidationCallback = (sender, cert, chain, errors) =>
-        {
-            if (errors == SslPolicyErrors.None)
-            {
-                return true;
-            }
-
-            if (cert is X509Certificate2 xc && !string.IsNullOrWhiteSpace(devThumbprint))
-            {
-                var actualThumbprint = xc.GetCertHashString(HashAlgorithmName.SHA256);
-                return string.Equals(actualThumbprint, devThumbprint, StringComparison.OrdinalIgnoreCase);
-            }
-
-            return false;
-        };
-    }
-
-    return handler;
-};
-
-var sharedTlsHandler = tls13HandlerFactory();
-builder.Services.AddSingleton<HttpMessageHandler>(sharedTlsHandler);
-
-var authority = keycloakSection["Authority"]?.TrimEnd('/');
-var audience = keycloakSection["Audience"];
-
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.MapInboundClaims = false;
-        options.Authority = authority;
-        options.Audience = audience;
-        options.RequireHttpsMetadata = !string.Equals(keycloakSection["RequireHttpsMetadata"], "false", StringComparison.OrdinalIgnoreCase);
-
-        options.BackchannelHttpHandler = sharedTlsHandler;
-        options.Backchannel = new HttpClient(sharedTlsHandler) { Timeout = TimeSpan.FromSeconds(15) };
-
-        if (!string.IsNullOrWhiteSpace(authority) && string.IsNullOrWhiteSpace(testPublicKey))
-        {
-            var metadataEndpoint = $"{authority}/.well-known/openid-configuration";
-
-            var configManagerHandler = new HttpClientHandler
-            {
-                ServerCertificateCustomValidationCallback = (sender, cert, chain, errors) =>
-                {
-                    if (errors == SslPolicyErrors.None)
-                    {
-                        return true;
-                    }
-
-                    if (trustedCa is not null)
-                    {
-                        using var customChain = new X509Chain();
-                        customChain.ChainPolicy.RevocationMode = isDevelopment
-                            ? X509RevocationMode.NoCheck
-                            : X509RevocationMode.Online;
-                        customChain.ChainPolicy.DisableCertificateDownloads = true;
-                        customChain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-                        customChain.ChainPolicy.CustomTrustStore.Add(trustedCa);
-                        return customChain.Build((X509Certificate2)cert!);
-                    }
-
-                    return false;
-                }
-            };
-
-            options.ConfigurationManager = new ConfigurationManager<OpenIdConnectConfiguration>(
-                metadataEndpoint,
-                new OpenIdConnectConfigurationRetriever(),
-                new HttpDocumentRetriever(new HttpClient(configManagerHandler) { Timeout = TimeSpan.FromSeconds(15) })
-                {
-                    RequireHttps = true
-                });
-        }
-
-        var allowedIssuers = new List<string>();
-        if (!string.IsNullOrWhiteSpace(authority))
-        {
-            allowedIssuers.Add(authority);
-            if (authority.Contains("keycloak:8443", StringComparison.OrdinalIgnoreCase))
-            {
-                allowedIssuers.Add(authority.Replace("keycloak:8443", "localhost:8443", StringComparison.OrdinalIgnoreCase));
-            }
-        }
-
-        if (isDevelopment && !allowedIssuers.Contains("https://localhost:8443/realms/sentinel"))
-        {
-            allowedIssuers.Add("https://localhost:8443/realms/sentinel");
-        }
-
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidIssuers = allowedIssuers,
-            ValidateAudience = true,
-            ValidAudience = audience,
-            ValidateLifetime = true,
-            ClockSkew = isDevelopment ? TimeSpan.FromSeconds(60) : TimeSpan.Zero,
-            ValidateIssuerSigningKey = true,
-            ValidAlgorithms = ["PS256", "ES256"]
-        };
-
-        // Support test public key when testing without Keycloak discovery (Acceptance Tests)
-        if (isDevelopment && !string.IsNullOrWhiteSpace(testPublicKey))
-        {
-            var ecdsa = ECDsa.Create();
-            ecdsa.ImportSubjectPublicKeyInfo(Convert.FromBase64String(testPublicKey), out _);
-            var key = new ECDsaSecurityKey(ecdsa) { KeyId = "test-authority-key" };
-            options.TokenValidationParameters.IssuerSigningKey = key;
-            options.TokenValidationParameters.IssuerSigningKeys = [key];
-            options.ConfigurationManager = null;
-        }
-
-        // Library-provided handlers: DPoP-scheme extraction, TokenValidationService (session blacklist +
-        // jti single use), sanitized RFC 9457 401 challenge and JWKS kid-miss telemetry.
-        options.Events = SentinelJwtBearerEvents.Create();
-    });
-
 builder.Services
     .AddRedisSecurityCaches(builder.Configuration.GetSection("Sentinel:Redis"))
     .AddApplicationLayer(builder.Configuration)
@@ -360,23 +163,12 @@ builder.Services
     .AddKeycloakIntegration(builder.Configuration)
     .AddInfrastructureLayer(builder.Configuration);
 
-builder.Services.AddSingleton<IPrivacyKeyManager>(new DefaultPrivacyKeyManager());
+var trustedCa = builder.AddSampleAuthentication();
 builder.Services.AddSingleton<IPrivacyPreservingHasher, PrivacyPreservingHasher>();
-
-_ = builder.Services.AddHttpClient("keycloak-admin").ConfigurePrimaryHttpMessageHandler(tls13HandlerFactory);
-_ = builder.Services.AddHttpClient(typeof(IUmaPermissionService).FullName!).ConfigurePrimaryHttpMessageHandler(tls13HandlerFactory);
-_ = builder.Services.AddHttpClient(typeof(ITokenRefreshService).FullName!).ConfigurePrimaryHttpMessageHandler(tls13HandlerFactory);
-_ = builder.Services.AddHttpClient(typeof(ITokenExchangeService).FullName!).ConfigurePrimaryHttpMessageHandler(tls13HandlerFactory);
-_ = builder.Services.AddHttpClient(typeof(IIdentityRegistry).FullName!).ConfigurePrimaryHttpMessageHandler(tls13HandlerFactory);
-_ = builder.Services.AddHttpClient(typeof(IUserProfileManager).FullName!).ConfigurePrimaryHttpMessageHandler(tls13HandlerFactory);
-_ = builder.Services.AddHttpClient(typeof(IIdentityFederationProvider).FullName!).ConfigurePrimaryHttpMessageHandler(tls13HandlerFactory);
-_ = builder.Services.AddHttpClient(typeof(IAuthRevocationService).FullName!).ConfigurePrimaryHttpMessageHandler(tls13HandlerFactory);
-_ = builder.Services.AddHttpClient(typeof(KeycloakConfigurationManager).FullName!).ConfigurePrimaryHttpMessageHandler(tls13HandlerFactory);
-_ = builder.Services.AddHttpClient(typeof(ICaptchaService).FullName!).ConfigurePrimaryHttpMessageHandler(tls13HandlerFactory);
 
 builder.Services.AddSingleton(Options.Create(new SdJwtVerificationOptions
 {
-    RequireKeyBindingNonce = false,
+    RequireKeyBindingNonce = true,
     KeyBindingMaxAgeSeconds = 300,
     AllowedClockSkewSeconds = 60,
     AllowedDisclosureHashAlgorithms = ["sha-256"]
@@ -384,18 +176,20 @@ builder.Services.AddSingleton(Options.Create(new SdJwtVerificationOptions
 builder.Services.AddSingleton<SdJwtVerificationOptions>(sp => sp.GetRequiredService<IOptions<SdJwtVerificationOptions>>().Value);
 
 builder.Services.AddTransient<SdJwtPresenter>();
+
 builder.Services.AddTransient<ISdJwtTokenValidator>(sp =>
     new SampleSdJwtTokenValidator(
         sp.GetRequiredService<IConfiguration>(),
         sp.GetRequiredService<IOptions<SdJwtVerificationOptions>>(),
-        sp.GetRequiredService<IWebHostEnvironment>()
+        sp.GetRequiredService<IWebHostEnvironment>(),
+        sp.GetRequiredService<IConfigurationManager<OpenIdConnectConfiguration>>()
     ));
 
 builder.Services.AddSingleton<ISsfTokenValidator>(sp =>
     new SsfTokenValidator(
         sp.GetRequiredService<IConfiguration>(),
         sp.GetRequiredService<IWebHostEnvironment>(),
-        sp.GetService<IConfigurationManager<OpenIdConnectConfiguration>>()
+        sp.GetRequiredService<IConfigurationManager<OpenIdConnectConfiguration>>()
     ));
 
 builder.Services.AddSentinelHostBridges();
@@ -490,7 +284,7 @@ if (!string.IsNullOrWhiteSpace(app.Configuration["Keycloak:DpopPrivateKeyPath"])
 
 if (trustedCa is not null)
 {
-    app.Lifetime.ApplicationStopping.Register(trustedCa.Dispose);
+    app.Lifetime.ApplicationStopped.Register(trustedCa.Dispose);
 }
 
 app.UseExceptionHandler(errorApp =>
@@ -589,14 +383,17 @@ if (rateLimitSection.GetValue<bool>("Distributed"))
 }
 app.UseSentinelPostAuthenticationSecurity();
 app.UseAuthorization();
-app.MapOpenApi();
-app.MapPrometheusScrapingEndpoint();
-app.MapScalarApiReference("/docs", options =>
+if (isDevelopment)
 {
-    options.Title = "Sentinel API Documentation";
-    options.Theme = ScalarTheme.Moon;
-    options.DefaultHttpClient = new KeyValuePair<ScalarTarget, ScalarClient>(ScalarTarget.CSharp, ScalarClient.HttpClient);
-});
+    app.MapOpenApi();
+    app.MapPrometheusScrapingEndpoint();
+    app.MapScalarApiReference("/docs", options =>
+    {
+        options.Title = "Sentinel API Documentation";
+        options.Theme = ScalarTheme.Moon;
+        options.DefaultHttpClient = new KeyValuePair<ScalarTarget, ScalarClient>(ScalarTarget.CSharp, ScalarClient.HttpClient);
+    });
+}
 
 const string securityPrefix = "v1";
 const string documentsPrefix = "v1/documents";
@@ -605,7 +402,7 @@ const string showcasePrefix = "v1";
 
 app.MapGet("/", () => TypedResults.Ok(new SampleInfoResponse(
         "Sentinel.Sample.MinimalApi",
-        "/docs",
+        isDevelopment ? "/docs" : null,
         new EndpointMap("/healthz", $"/{securityPrefix}", $"/{documentsPrefix}", $"/{financePrefix}", $"/{showcasePrefix}"))))
     .AllowAnonymous();
 
@@ -618,19 +415,6 @@ app.MapShowcaseEndpoints(showcasePrefix);
 
 app.Run();
 
-internal sealed class DefaultPrivacyKeyManager : IPrivacyKeyManager
-{
-    private static readonly byte[] MasterPepper =
-    [
-        0x5E, 0x2A, 0xC1, 0x9B, 0x77, 0x44, 0xD8, 0x13,
-        0xA6, 0x0F, 0x3B, 0xE9, 0x81, 0x50, 0xCC, 0x27,
-        0x92, 0x4D, 0x1E, 0xB0, 0x63, 0xFA, 0x09, 0x35,
-        0xC8, 0x72, 0xE5, 0x14, 0x8D, 0x4A, 0x6F, 0xD1
-    ];
-
-    public ReadOnlySpan<byte> GetMasterPepper() => MasterPepper;
-}
-
-internal sealed record SampleInfoResponse(string Service, string Docs, EndpointMap Endpoints);
+internal sealed record SampleInfoResponse(string Service, string? Docs, EndpointMap Endpoints);
 internal sealed record EndpointMap(string Health, string Security, string Documents, string Finance, string Showcase);
 internal sealed record HealthResponse(string Status, DateTimeOffset Utc);

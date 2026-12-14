@@ -20,11 +20,6 @@ spec:
     metadata:
       labels:
         {{- include "sentinel.selectorLabels" . | nindent 8 }}
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/scheme: "https"
-        prometheus.io/path: "/metrics"
-        prometheus.io/port: "8080"
     spec:
       serviceAccountName: {{ include "sentinel.serviceAccountName" . }}
       automountServiceAccountToken: false
@@ -41,6 +36,21 @@ spec:
               containerPort: 8080
               protocol: TCP
           env:
+            - name: Sentinel__Security__Captcha__SecretKey
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.secrets.existingSecret }}
+                  key: {{ .Values.api.secrets.captchaSecret }}
+            - name: Cryptography__KeyRing__default
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.secrets.existingSecret }}
+                  key: {{ .Values.api.secrets.encryptionKey }}
+            - name: Sentinel__PrivacyPepper
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.secrets.existingSecret }}
+                  key: {{ .Values.api.secrets.privacyPepper }}
             - name: ASPNETCORE_URLS
               value: "https://+:8080"
             - name: Kestrel__CertificateReloader__Path
@@ -95,11 +105,6 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.api.secrets.existingSecret }}
                   key: {{ .Values.api.secrets.postgresKey }}
-            - name: ConnectionStrings__Redis
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.api.secrets.existingSecret }}
-                  key: {{ .Values.api.secrets.redisKey }}
             - name: Sentinel__Keycloak__ClientSecret
               valueFrom:
                 secretKeyRef:
