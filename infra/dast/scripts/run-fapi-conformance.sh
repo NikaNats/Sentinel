@@ -17,7 +17,7 @@
 # Two modes (FAPI_MODE):
 #   local (default)   - suite runs locally via
 #                       docker compose -f infra/fapi-conformance/docker-compose.yml;
-#                       SUITE_URL defaults to https://localhost:8443 (nginx proxy),
+#                       SUITE_URL defaults to https://localhost:8444 (nginx proxy),
 #                       token defaults to local-dev-token; a pre-flight
 #                       reachability check runs before plan creation.
 #   remote            - hosted/self-hosted suite (certification runs):
@@ -67,7 +67,7 @@ fi
 FAPI_MODE="${FAPI_MODE:-local}"
 case "$FAPI_MODE" in
   local)
-    SUITE_URL="${FAPI_SUITE_URL:-https://localhost:${FAPI_PROXY_PORT:-8443}}"
+    SUITE_URL="${FAPI_SUITE_URL:-https://localhost:${FAPI_PROXY_PORT:-8444}}"
     SUITE_TOKEN="${FAPI_SUITE_TOKEN:-local-dev-token}"
     ;;
   remote)
@@ -113,8 +113,10 @@ for cmd in jq curl; do
     exit 1
   fi
 done
-if ! command -v unzip >/dev/null 2>&1; then
-  echo "::warning::unzip not found - report extraction will be skipped (install unzip for full evidence pack)" >&2
+# Native Windows jq otherwise appends CR to runner IDs and status values.
+if [[ "$OSTYPE" == msys* && $(jq -nr '1') == $'1\r' ]]; then
+  jq() { command jq -b "$@"; }
+  export -f jq
 fi
 
 mkdir -p "$REPORT_DIR" "$JWKS_DIR"
@@ -130,14 +132,21 @@ fi
 # Current local suite images require private client signing keys in the plan
 # configuration. Generate ephemeral keys per run unless callers provide them.
 if [ -z "${FAPI_CLIENT_PRIVATE_JWKS:-}" ] || [ -z "${FAPI_CLIENT2_PRIVATE_JWKS:-}" ]; then
-  if ! command -v python3 >/dev/null 2>&1; then
-    echo "::error::python3 is required to generate ephemeral FAPI client JWKS." >&2
+  # Git Bash may resolve python3 to the Windows Store alias.
+  PYTHON_CMD=""
+  for candidate in python3 python; do
+    if "$candidate" -c 'import sys, cryptography; sys.exit(sys.version_info.major != 3)' >/dev/null 2>&1; then
+      PYTHON_CMD="$candidate"
+      break
+    fi
+  done
+  if [ -z "$PYTHON_CMD" ]; then
+    echo "::error::Python 3 with cryptography is required to generate ephemeral FAPI client JWKS." >&2
     exit 1
   fi
-  PRIVATE_JWKS_DIR="${TMPDIR:-/tmp}/sentinel-fapi-jwks-$$"
-  mkdir -m 700 "$PRIVATE_JWKS_DIR"
+  PRIVATE_JWKS_DIR=$(mktemp -d "${TMPDIR:-/tmp}/sentinel-fapi-jwks.XXXXXXXX")
   trap 'rm -rf "$PRIVATE_JWKS_DIR"' EXIT
-  python3 - "$PRIVATE_JWKS_DIR" "$JWKS_DIR" <<'PY'
+  "$PYTHON_CMD" - "$PRIVATE_JWKS_DIR" "$JWKS_DIR" <<'PY'
 import base64, hashlib, json, os, sys
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives import serialization
@@ -338,9 +347,9 @@ EXPORT_ZIP="$ARTIFACTS_DIR/fapi-report.zip"
 if suite_curl -fsS "$SUITE_URL/api/plan/exporthtml/$PLAN_ID" "${AUTH_HDR[@]}" \
     -o "$EXPORT_ZIP" 2>/dev/null; then
   if command -v unzip >/dev/null 2>&1; then
-    (cd "$REPORT_DIR" && unzip -oq "$EXPORT_ZIP" 2>/dev/null) || echo "::warning::report zip is not a valid archive"
+    unzip -oq "$EXPORT_ZIP" -d "$REPORT_DIR" 2>/dev/null || echo "::warning::report zip is not a valid archive"
   else
-    python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$EXPORT_ZIP" "$REPORT_DIR" 2>/dev/null || echo "::warning::report zip extraction failed (python fallback)"
+    "${PYTHON_CMD:-python3}" -m zipfile -e "$EXPORT_ZIP" "$REPORT_DIR" 2>/dev/null || echo "::warning::report zip extraction failed (python fallback)"
   fi
   echo "    report pack: $EXPORT_ZIP (+ extracted $REPORT_DIR)"
 else

@@ -13,12 +13,12 @@ configure_suite_transport
 args=$(suite_curl "$SUITE_URL")
 [[ $args == --disable* && $args == *'=https'* && $args != *--insecure* ]]
 FAPI_MODE=local
-SUITE_URL=https://localhost:8443
+SUITE_URL=https://localhost:8444
 configure_suite_transport
-[[ $(suite_curl "$SUITE_URL") == *--insecure* ]]
+args=$(suite_curl "$SUITE_URL")
+[[ $args == *--cacert* && $args == *infra/fapi-conformance/certs/ca.crt* && $args != *--insecure* ]]
 SUITE_URL=https://localhost.example.test
-configure_suite_transport
-[[ $(suite_curl "$SUITE_URL") != *--insecure* ]]
+if configure_suite_transport 2>/dev/null; then exit 1; fi
 
 ok='{"id":"a","status":"FINISHED","result":"PASSED"}'
 [[ $(classify_fapi_results 1 <<< "[$ok]") == PASSED ]]

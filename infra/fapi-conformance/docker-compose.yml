@@ -39,7 +39,7 @@ services:
 
   # ── OIDF Conformance Suite (official image) ────────────────────
   conformance-server:
-    image: registry.gitlab.com/openid/conformance-suite:latest
+    image: registry.gitlab.com/openid/conformance-suite@sha256:61783c4d663a1923620c7e1bae5667a304309a9fd626f3c6adb672f17d29eae8
     container_name: fapi-suite-server
     depends_on:
       mongodb:
@@ -58,6 +58,8 @@ services:
       OIDC_GITLAB_SECRET: "dummy-client-secret-for-local-dev"
       OIDC_GOOGLE_CLIENTID: "dummy-google-client-id"
       OIDC_GOOGLE_SECRET: "dummy-google-secret"
+      # Match mongo:7. The suite default attempts a database FCV downgrade.
+      OPENID_MONGODB_TARGETFEATURECOMPATIBILITYVERSION: "7.0"
       # --- TLS inside the container ---
       SERVER_SSL_ENABLED: "true"
       SERVER_SSL_KEY_STORE: "file:/app/certs/keystore.p12"
@@ -71,9 +73,10 @@ services:
       LOGGING_LEVEL_ROOT: "INFO"
       LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_WEB: "${FAPI_LOG_LEVEL:-WARN}"
     volumes:
-      - ./certs:/app/certs:ro
+      - ./certs/keystore.p12:/app/certs/keystore.p12:ro
+      - ./certs/truststore.p12:/app/certs/truststore.p12:ro
     ports:
-      - "9443:9443"
+      - "127.0.0.1:9443:9443"
     healthcheck:
       test: ["CMD", "curl", "-k", "-sf", "https://localhost:9443/actuator/health"]
       interval: 15s
@@ -87,7 +90,7 @@ services:
       - sentinel-stack
 
   # ── TLS reverse proxy (nginx) ──────────────────────────────────
-  # Exposes the suite at https://localhost:8443 (browser + runner default).
+  # Exposes the suite at https://localhost:8444 (browser + runner default).
   fapi-proxy:
     image: nginx:1.27-alpine
     container_name: fapi-proxy
@@ -95,10 +98,11 @@ services:
       conformance-server:
         condition: service_healthy
     ports:
-      - "${FAPI_PROXY_PORT:-8443}:8443"
+      - "127.0.0.1:${FAPI_PROXY_PORT:-8444}:8443"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./certs:/etc/nginx/certs:ro
+      - ./certs/server.crt:/etc/nginx/certs/server.crt:ro
+      - ./certs/server.key:/etc/nginx/certs/server.key:ro
     networks:
       - fapi-net
 

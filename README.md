@@ -569,6 +569,24 @@ dotnet test tests/Sentinel.Tests.DPoP/Sentinel.Tests.DPoP.csproj
 - Kestrel configured for TLS 1.3 and delayed client certificate mode
 - FIPS compatibility switch enabled; Linux FIPS kernel flag is detected and logged
 
+### Local Helm verification
+
+Enable Kubernetes in Docker Desktop. Use PowerShell 7.4+, Helm 3 and kubectl
+from the repository root. Generate disposable TLS files with
+`bash infra/certs/generate-certs.sh` if they are missing.
+
+```powershell
+docker build -f samples/Sentinel.Sample.MinimalApi/Dockerfile -t sentinel-local:verify .
+./tests/scripts/verify-local-chart.ps1
+```
+
+The script lints production values, then installs and upgrades the development
+chart in a temporary namespace on the `docker-desktop` context. It checks that
+runtime secrets survive the upgrade, waits for all four deployments and requests
+namespace deletion on exit. The sample shares a disposable TLS certificate between
+services for this check. Production deployments need separately managed secrets,
+certificates and a production application image.
+
 ## Development Workflow
 
 This project follows a spec-driven workflow with comprehensive documentation:

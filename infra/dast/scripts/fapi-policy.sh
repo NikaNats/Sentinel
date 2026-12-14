@@ -10,7 +10,14 @@ configure_suite_transport() {
     fi
     SUITE_CURL_ARGS+=(--proto '=https')
   elif [[ "$SUITE_URL" =~ ^https://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/|$) ]]; then
-    SUITE_CURL_ARGS+=(--insecure)
+    SUITE_CURL_ARGS+=(--proto '=https' --noproxy '*' --cacert infra/fapi-conformance/certs/ca.crt)
+    # The generated local CA has no revocation server. Keep certificate and hostname checks.
+    if [[ $(curl --disable --version) == *Schannel* ]]; then
+      SUITE_CURL_ARGS+=(--ssl-revoke-best-effort)
+    fi
+  else
+    echo "::error::Local FAPI requires an HTTPS loopback URL" >&2
+    return 1
   fi
 }
 

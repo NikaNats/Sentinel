@@ -56,7 +56,7 @@ fapi-conformance:
 # ─── OIDF FAPI 2.0 Conformance Suite (local self-hosted) ───────────────────
 # Stands up the OIDF suite (MongoDB + conformance-server + nginx proxy) via
 # infra/fapi-conformance/docker-compose.yml, against Keycloak + Sentinel API
-# from the root docker-compose.yml. Suite URL: https://localhost:8443.
+# from the root docker-compose.yml. Suite URL: https://localhost:8444.
 
 FAPI_COMPOSE = infra/fapi-conformance/docker-compose.yml
 FAPI_ENV     = infra/fapi-conformance/.env
@@ -70,9 +70,10 @@ fapi-up: fapi-certs  ## Start the local OIDF Conformance Suite
 	@test -f $(FAPI_ENV) || { cp $(FAPI_ENV).example $(FAPI_ENV); echo "Created $(FAPI_ENV) — edit FAPI_SUITE_TOKEN, then re-run 'make fapi-up'"; exit 1; }
 	docker compose -f $(FAPI_COMPOSE) --env-file $(FAPI_ENV) up -d --build
 	@echo "Waiting for suite to become healthy..."
-	@for i in $$(seq 1 60); do \
-		if curl -ksf https://localhost:8443/api/info > /dev/null 2>&1; then \
-			echo "✓ OIDF suite is up at https://localhost:8443"; exit 0; \
+	@port=$$(docker compose -f $(FAPI_COMPOSE) --env-file $(FAPI_ENV) port fapi-proxy 8443 | cut -d: -f2 | tr -d '\r'); \
+	for i in $$(seq 1 60); do \
+		if bash -c 'source infra/dast/scripts/fapi-policy.sh && FAPI_MODE=local && SUITE_URL="https://localhost:$$1" && configure_suite_transport && suite_curl -sf "$$SUITE_URL/actuator/health"' _ "$$port" > /dev/null 2>&1; then \
+			echo "✓ OIDF suite is up at https://localhost:$$port"; exit 0; \
 		fi; \
 		sleep 2; \
 	done; \
@@ -87,7 +88,6 @@ fapi-suite-logs:  ## Tail local OIDF suite logs
 fapi-conformance-local:  ## Run FAPI 2.0 conformance against the local stack
 	@test -f $(FAPI_ENV) || { echo "ERROR: $(FAPI_ENV) missing. Run 'make fapi-up' first."; exit 1; }
 	FAPI_MODE=local \
-	FAPI_SUITE_URL=https://localhost:8443 \
 	FAPI_SUITE_TOKEN=$$(grep '^FAPI_SUITE_TOKEN=' $(FAPI_ENV) | cut -d= -f2-) \
 	ISSUER_URL=$$(grep '^KEYCLOAK_ISSUER=' $(FAPI_ENV) | cut -d= -f2-) \
 	RESOURCE_URL=$$(grep '^SENTINEL_API_URL=' $(FAPI_ENV) | cut -d= -f2-) \

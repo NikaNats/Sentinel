@@ -57,7 +57,8 @@ public sealed class RealKeycloakApiFactory : WebApplicationFactory<Program>, IAs
     private const string AdminPassword = "admin";
     private static readonly TimeSpan KeycloakHttpClientTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan KeycloakConnectTimeout = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan KeycloakReadinessTimeout = TimeSpan.FromSeconds(90);
+    // Cold Keycloak augmentation can exceed 90 seconds on shared Docker runners.
+    private static readonly TimeSpan KeycloakReadinessTimeout = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan RedisReadinessTimeout = TimeSpan.FromSeconds(30);
 
     private readonly string _keycloakCertDirectory;

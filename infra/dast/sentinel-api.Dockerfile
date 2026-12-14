@@ -20,6 +20,7 @@ RUN update-ca-certificates
 
 # Copy project files and restore dependencies
 COPY Directory.Build.props ./
+COPY Directory.Build.targets ./
 COPY Directory.Packages.props ./
 COPY global.json ./
 COPY .editorconfig ./
