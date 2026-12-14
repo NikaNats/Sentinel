@@ -3,7 +3,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: {{ include "sentinel.fullname" . }}-redis-ha-config
-  namespace: {{ .Values.global.namespace }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "sentinel.labels" . | nindent 4 }}
 data:
@@ -14,7 +14,7 @@ data:
     case "$REDISCLI_AUTH" in *[!A-Za-z0-9_-]*) exit 1 ;; esac
     test "${#REDISCLI_AUTH}" -ge 32
     service="{{ include "sentinel.fullname" . }}-redis-ha"
-    primary="$service-0.$service.{{ .Values.global.namespace }}.svc.cluster.local"
+    primary="$service-0.$service.{{ .Release.Namespace }}.svc.cluster.local"
     # Preserve Sentinel epochs and rewritten primary/replica roles on restart.
     if [ ! -s /data/redis.conf ]; then
       {
@@ -23,7 +23,7 @@ data:
         echo "dir /data"
         echo "appendonly yes"
         echo "appendfsync always"
-        echo "replica-announce-ip $HOSTNAME.$service.{{ .Values.global.namespace }}.svc.cluster.local"
+        echo "replica-announce-ip $HOSTNAME.$service.{{ .Release.Namespace }}.svc.cluster.local"
         if [ "${HOSTNAME##*-}" != 0 ]; then echo "replicaof $primary 6379"; fi
       } > /data/redis.conf.tmp
       mv /data/redis.conf.tmp /data/redis.conf
@@ -56,7 +56,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: {{ include "sentinel.fullname" . }}-redis-ha
-  namespace: {{ .Values.global.namespace }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "sentinel.labels" . | nindent 4 }}
 spec:
@@ -78,7 +78,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: {{ include "sentinel.fullname" . }}-redis-ha
-  namespace: {{ .Values.global.namespace }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "sentinel.labels" . | nindent 4 }}
 spec:
@@ -210,7 +210,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  namespace: {{ .Values.global.namespace }}
+  namespace: {{ .Release.Namespace }}
   name: {{ include "sentinel.fullname" . }}-redis-ha
 spec:
   podSelector:

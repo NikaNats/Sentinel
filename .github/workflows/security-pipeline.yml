@@ -402,7 +402,7 @@ jobs:
       - name: Verify Redis failover and render production manifests
         run: |
           docker run --rm --network none -i redis:7.4-alpine sh -s < tests/scripts/redis-ha-smoke.sh
-          helm template sentinel infra/helm/sentinel -f infra/helm/sentinel/values.prod.yaml > /dev/null
+          pwsh -NoProfile -File tests/scripts/verify-local-chart.ps1 -RenderOnly
 
       - name: Install Native AOT prerequisites (clang, zlib)
         run: |

@@ -578,12 +578,24 @@ from the repository root. Generate disposable TLS files with
 ```powershell
 docker build -f samples/Sentinel.Sample.MinimalApi/Dockerfile -t sentinel-local:verify .
 ./tests/scripts/verify-local-chart.ps1
+./tests/scripts/verify-local-chart.ps1 -RedisHA
 ```
 
-The script lints production values, then installs and upgrades the development
-chart in a temporary namespace on the `docker-desktop` context. It checks that
-runtime secrets survive the upgrade, waits for all four deployments and requests
-namespace deletion on exit. The sample shares a disposable TLS certificate between
+Use `-RenderOnly` for the CI check of production values and release-specific
+Redis DNS without a cluster. Both live runs submit production manifests for
+server-side dry run and install the development chart in a temporary namespace
+on the `docker-desktop` context. They verify that runtime secrets survive an
+upgrade to two ready API replicas and request namespace deletion on exit.
+
+The default run uses standalone Redis. The `-RedisHA` run uses three Redis
+nodes with Sentinel, requests a planned failover, waits for replication, then
+checks for fresh API readiness writes on the promoted primary. It uses temporary
+volumes and disposable credentials. Set the deployment namespace with Helm
+`--namespace`. The bundled Redis HA service and API use the same release name
+and namespace. For external Redis, disable bundled Redis and Redis HA and supply
+`api.config.redis.endpoint` and, for an external Sentinel pool, `api.config.redis.serviceName`.
+
+The sample shares a disposable TLS certificate between
 services for this check. Production deployments need separately managed secrets,
 certificates and a production application image.
 

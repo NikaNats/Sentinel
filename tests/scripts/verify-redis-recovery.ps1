@@ -35,7 +35,7 @@ function Test-Marker([string]$Value) {
     }
 }
 $chart = (Resolve-Path "$PSScriptRoot/../../infra/helm/sentinel").Path
-$manifest = docker run --rm --network none --mount "type=bind,source=$chart,target=/chart,readonly" alpine/helm:3.17.3 template sentinel /chart -f /chart/values.prod.yaml --show-only templates/infrastructure/redis-ha.yaml --set global.namespace=$ns
+$manifest = docker run --rm --network none --mount "type=bind,source=$chart,target=/chart,readonly" alpine/helm:3.17.3 template sentinel /chart -f /chart/values.prod.yaml --show-only templates/infrastructure/redis-ha.yaml --namespace $ns
 if ($LASTEXITCODE) { throw 'Helm failed' }
 Invoke-Cluster create namespace $ns
 try {

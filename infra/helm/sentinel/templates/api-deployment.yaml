@@ -83,10 +83,17 @@ spec:
                   key: {{ .Values.api.secrets.redisPasswordKey }}
             {{- end }}
             - name: Sentinel__Redis__EndPoint
+            {{- if .Values.bundledServices.redisHA.enabled }}
+              {{- $service := printf "%s-redis-ha" (include "sentinel.fullname" .) }}
+              value: "{{ $service }}-0.{{ $service }}:26379,{{ $service }}-1.{{ $service }}:26379,{{ $service }}-2.{{ $service }}:26379"
+            - name: Sentinel__Redis__ServiceName
+              value: "mymaster"
+            {{- else }}
               value: {{ .Values.api.config.redis.endpoint | quote }}
             {{- with .Values.api.config.redis.serviceName }}
             - name: Sentinel__Redis__ServiceName
               value: {{ . | quote }}
+            {{- end }}
             {{- end }}
             - name: Sentinel__Redis__ConnectTimeout
               value: {{ .Values.api.config.redis.connectTimeout | default 5000 | quote }}

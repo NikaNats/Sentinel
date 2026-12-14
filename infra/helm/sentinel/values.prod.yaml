@@ -1,6 +1,5 @@
 global:
   environment: "production"
-  namespace: "sentinel-prod"
 
 api:
   replicaCount: 3
@@ -24,9 +23,7 @@ api:
       dpopPrivateKeySecretKey: "dpop-private-key.der"
     redis:
       distributedQuota: true
-      # Redis Sentinel HA pool (3 Quorum nodes)
-      endpoint: "sentinel-redis-ha-0.sentinel-redis-ha:26379,sentinel-redis-ha-1.sentinel-redis-ha:26379,sentinel-redis-ha-2.sentinel-redis-ha:26379"
-      serviceName: "mymaster"
+      # Bundled Sentinel endpoints and master name come from the release.
       keyPrefix: "sentinel_prod:"
       syncTimeout: 2000
       connectTimeout: 4000
