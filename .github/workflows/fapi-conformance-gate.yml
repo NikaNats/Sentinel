@@ -52,6 +52,18 @@ jobs:
       - name: Test FAPI transport and result policy
         run: bash tests/scripts/test-fapi-policy.sh
 
+      - name: Validate hosted settings before contacting staging
+        env:
+          STAGING_KEYCLOAK_ISSUER: ${{ secrets.STAGING_KEYCLOAK_ISSUER }}
+          STAGING_KEYCLOAK_ADMIN_URL: ${{ secrets.STAGING_KEYCLOAK_ADMIN_URL }}
+          STAGING_KEYCLOAK_ADMIN_USER: ${{ secrets.STAGING_KEYCLOAK_ADMIN_USER }}
+          STAGING_KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.STAGING_KEYCLOAK_ADMIN_PASSWORD }}
+          STAGING_KEYCLOAK_REALM: ${{ secrets.STAGING_KEYCLOAK_REALM }}
+          STAGING_API_RESOURCE_URL: ${{ secrets.STAGING_API_RESOURCE_URL }}
+          FAPI_SUITE_URL: ${{ secrets.FAPI_SUITE_URL }}
+          FAPI_SUITE_TOKEN: ${{ secrets.FAPI_SUITE_TOKEN }}
+        run: python3 infra/staging/check-hosted-settings.py
+
       - name: Verify FAPI Readiness (Pre-flight)
         shell: bash
         env:
@@ -83,9 +95,15 @@ jobs:
         run: |
           bash infra/dast/scripts/run-fapi-conformance.sh
 
+      - name: Verify hosted evidence against the tested commit
+        shell: bash
+        run: |
+          source infra/dast/scripts/fapi-policy.sh
+          verify_fapi_evidence artifacts/fapi/fapi-certificate.pdf artifacts/fapi/fapi-evidence-manifest.txt "$GITHUB_SHA"
+
       - name: Commit Evidence on PASSED
         id: archive
-        if: success()
+        if: success() && startsWith(github.ref, 'refs/heads/release/')
         shell: bash
         run: |
           set -euo pipefail
@@ -119,7 +137,7 @@ jobs:
     name: FAPI 2.0 Evidence Gate (release proof)
     runs-on: ubuntu-latest
     needs: fapi-conformance
-    if: needs.fapi-conformance.result == 'success' && startsWith(github.ref_name, 'release/')
+    if: needs.fapi-conformance.result == 'success' && startsWith(github.ref, 'refs/heads/release/')
     steps:
       - uses: actions/checkout@v7
         with:

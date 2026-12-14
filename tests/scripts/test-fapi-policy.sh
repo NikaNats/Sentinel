@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+bash "$(dirname "$0")/test-fapi-readiness.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../infra/dast/scripts/fapi-policy.sh"
 
 configure_fapi_scopes <<< '{"client":{},"client2":{}}' |

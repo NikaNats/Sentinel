@@ -40,32 +40,26 @@ command -v curl >/dev/null 2>&1 || { echo "error: curl is required" >&2; exit 2;
 command -v jq >/dev/null 2>&1 || { echo "error: jq is required" >&2; exit 2; }
 command -v openssl >/dev/null 2>&1 || { echo "error: openssl is required" >&2; exit 2; }
 
-TMPDIR_R="${TMPDIR:-/tmp}/fapi-readiness.$$"
-mkdir -p "$TMPDIR_R"
-trap 'rm -rf "$TMPDIR_R"' EXIT
-
 PASS=0
 FAIL=0
 
 check() {
-    local name="$1" rc=0
+    local name="$1"
     shift
-    if "$@" >"$TMPDIR_R/out" 2>&1; then
+    if "$@" >/dev/null 2>&1; then
         PASS=$((PASS + 1))
         echo "[PASS] $name"
     else
-        rc=$?
         FAIL=$((FAIL + 1))
         echo "[FAIL] $name"
-        sed 's/^/       /' "$TMPDIR_R/out" | tail -n 4
     fi
-    return 0
 }
 
-fail_here() {
-    echo "[FAIL] $1"
-    sed 's/^/       /' <<<"$2" | tail -n 4
-    FAIL=$((FAIL + 1))
+json_matches() {
+    local predicate="$1"
+    shift
+    curl -fsS --max-time 20 "$@" |
+        jq -es --arg e "$KEYCLOAK_URL" "length == 1 and (.[0] | ($predicate))"
 }
 
 echo "==> acquiring admin token"
@@ -74,68 +68,70 @@ if [[ -z "$ADMIN_TOKEN" ]]; then
         echo "error: KC_ADMIN_USER/KC_ADMIN_PASSWORD or KC_ADMIN_TOKEN is required" >&2
         exit 2
     }
-    ADMIN_TOKEN=$(curl -fsS \
+    ADMIN_TOKEN=$(curl -fsS --max-time 20 \
         -d "client_id=admin-cli" \
         -d "grant_type=password" \
-        -d "username=$ADMIN_USER" \
-        -d "password=$ADMIN_PASSWORD" \
+        --data-urlencode "username=$ADMIN_USER" \
+        --data-urlencode "password=$ADMIN_PASSWORD" \
         "$KC_ADMIN_URL/realms/master/protocol/openid-connect/token" \
-        | jq -r '.access_token')
+        | jq -er '.access_token | select(type == "string" and test("[^[:space:]]"))')
 fi
 
 # 1. discovery document
 check "discovery document (200 + issuer match)" \
-    curl -fsS "$KEYCLOAK_URL/.well-known/openid-configuration" \
-    | jq -e --arg e "$KEYCLOAK_URL" '.issuer == $e'
+    json_matches '.issuer == $e' "$KEYCLOAK_URL/.well-known/openid-configuration"
 
 # 2. PAR endpoint
 check "PAR endpoint advertised" \
-    curl -fsS "$KEYCLOAK_URL/.well-known/openid-configuration" \
-    | jq -e '.pushed_authorization_request_endpoint | length > 0'
+    json_matches '.pushed_authorization_request_endpoint | startswith("https://")' "$KEYCLOAK_URL/.well-known/openid-configuration"
 
 # 3. signing keys: PS256 present, no algorithm confusion (RS256 forbidden)
 check "realm keys advertise PS256 only/with ES256 (no RS256)" \
-    curl -fsS "$KEYCLOAK_URL/protocol/openid-connect/certs" \
-    | jq -e '.keys | map(.alg) | unique | index("PS256") != null and (index("RS256") == null)'
+    json_matches '.keys | map(.alg) | unique | index("PS256") != null and (index("RS256") == null)' "$KEYCLOAK_URL/protocol/openid-connect/certs"
 
 # 4/5. client policies + profiles (admin API)
 check "client policies bound (count > 0)" \
-    curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" \
-    "$KC_ADMIN_URL/admin/realms/$REALM/client-policies/policies" \
-    | jq -e '.policies | length > 0'
+    json_matches '.policies | any(.[]; .enabled == true)' -H "Authorization: Bearer $ADMIN_TOKEN" \
+    "$KC_ADMIN_URL/admin/realms/$REALM/client-policies/policies"
 
 check "client profiles present (count > 0)" \
-    curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" \
-    "$KC_ADMIN_URL/admin/realms/$REALM/client-policies/profiles" \
-    | jq -e '.profiles | length > 0'
+    json_matches '.profiles | length > 0' -H "Authorization: Bearer $ADMIN_TOKEN" \
+    "$KC_ADMIN_URL/admin/realms/$REALM/client-policies/profiles"
 
 # 6/7. DPoP + PAR features (serverinfo)
 check "DPoP feature enabled" \
-    curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" \
-    "$KC_ADMIN_URL/admin/serverinfo" \
-    | jq -e '.features | index("DPoP") != null'
+    json_matches '.features | any(.[]; .name == "DPOP" and .enabled == true)' -H "Authorization: Bearer $ADMIN_TOKEN" \
+    "$KC_ADMIN_URL/admin/serverinfo"
 
 check "PAR feature enabled" \
-    curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" \
-    "$KC_ADMIN_URL/admin/serverinfo" \
-    | jq -e '.features | index("PAR") != null'
+    json_matches '.features | any(.[]; .name == "PAR" and .enabled == true)' -H "Authorization: Bearer $ADMIN_TOKEN" \
+    "$KC_ADMIN_URL/admin/serverinfo"
 
 # 8. TLS 1.3 (the suite rejects the connection otherwise)
 if [[ "$VERIFY_TLS" == "true" ]]; then
     HOST_PORT="${KEYCLOAK_URL#https://}"
     HOST_PORT="${HOST_PORT%%/*}"
-    check "TLS 1.3 handshake + public CA chain validity ($HOST_PORT)" \
-        openssl s_client -connect "$HOST_PORT" -servername "${HOST_PORT%%:*}" \
-            -tls1_3 -brief -verify 1 -verify_return_error </dev/null
+    host="${HOST_PORT%%:*}"
+    [[ "$HOST_PORT" == *:* ]] || HOST_PORT="$HOST_PORT:443"
+    check "TLS 1.3 handshake and public CA chain validity" \
+        openssl s_client -connect "$HOST_PORT" -servername "$host" -verify_hostname "$host" \
+            -tls1_3 -brief -verify_return_error </dev/null
 else
     echo "[SKIP] TLS 1.3 handshake (VERIFY_TLS=false)"
 fi
 
+# A protected resource can challenge an anonymous GET.
+resource_reachable() {
+    local status
+    status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$RESOURCE_URL") || return 1
+    [[ "$status" == 2?? || "$status" == 401 ]]
+}
+
 # 9. Resource server reachability (DPoP resource tests); skipped when the
 #    run targets AS-only conformance (RESOURCE_URL unset).
 if [[ -n "${RESOURCE_URL:-}" ]]; then
-    check "resource server reachable over HTTPS ($RESOURCE_URL)" \
-        curl -fsSI --max-time 15 "$RESOURCE_URL"
+    check "resource server reachable over HTTPS" \
+        resource_reachable
 else
     echo "[SKIP] resource server check (RESOURCE_URL unset - RS tests omitted)"
 fi
