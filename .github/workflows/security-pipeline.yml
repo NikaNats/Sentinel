@@ -513,15 +513,13 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Generate suite TLS certs (keystore + CA truststore)
-        run: bash infra/fapi-conformance/certs/generate-fapi-certs.sh
-
-      - name: Generate Keycloak dev certs and start AS stack
+      - name: Generate Keycloak CA before the suite truststore and start AS stack
         run: |
           bash infra/certs/generate-certs.sh
+          bash infra/fapi-conformance/certs/generate-fapi-certs.sh
           docker compose up -d keycloak redis
           for i in $(seq 1 60); do
-            if curl -ksf https://localhost:8443/realms/sentinel-dast/.well-known/openid-configuration > /dev/null 2>&1; then
+            if curl -sf --cacert infra/certs/ca.crt https://localhost:8443/realms/sentinel-dast/.well-known/openid-configuration > /dev/null 2>&1; then
               echo "✓ Keycloak is up"
               break
             fi
@@ -541,7 +539,7 @@ jobs:
           docker compose -f infra/fapi-conformance/docker-compose.yml \
             --env-file infra/fapi-conformance/.env up -d --build
           for i in $(seq 1 90); do
-            if curl -ksf https://localhost:8443/api/info > /dev/null 2>&1; then
+            if curl -sf --cacert infra/fapi-conformance/certs/ca.crt https://localhost:8444/actuator/health > /dev/null 2>&1; then
               echo "✓ OIDF suite is up"
               break
             fi
@@ -552,9 +550,11 @@ jobs:
       - name: Run FAPI 2.0 Conformance (local pre-flight)
         env:
           FAPI_MODE: local
-          FAPI_SUITE_URL: https://localhost:8443
+          FAPI_SUITE_URL: https://localhost:8444
           FAPI_SUITE_TOKEN: ${{ env.FAPI_SUITE_TOKEN }}
           ISSUER_URL: https://keycloak:8443/realms/sentinel-dast
+          # This job starts only the authorization server. Hosted runs target Sentinel.
+          RESOURCE_URL: https://keycloak:8443/realms/sentinel-dast/protocol/openid-connect/userinfo
           FAPI_CLIENT_ID: sentinel-fapi-conformance
           FAPI_CLIENT2_ID: sentinel-fapi-conformance-mixup
           FAPI_PROVISION_HOOK: infra/keycloak/scripts/provision-fapi-conformance-clients.sh

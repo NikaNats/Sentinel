@@ -64,6 +64,7 @@ FAPI_ENV     = infra/fapi-conformance/.env
 .PHONY: fapi-certs fapi-up fapi-down fapi-suite-logs fapi-conformance-local
 
 fapi-certs:  ## Generate self-signed certs for the local OIDF suite
+	@test -s infra/certs/ca.crt || bash infra/certs/generate-certs.sh
 	bash infra/fapi-conformance/certs/generate-fapi-certs.sh
 
 fapi-up: fapi-certs  ## Start the local OIDF Conformance Suite
@@ -88,6 +89,7 @@ fapi-suite-logs:  ## Tail local OIDF suite logs
 fapi-conformance-local:  ## Run FAPI 2.0 conformance against the local stack
 	@test -f $(FAPI_ENV) || { echo "ERROR: $(FAPI_ENV) missing. Run 'make fapi-up' first."; exit 1; }
 	FAPI_MODE=local \
+	FAPI_PROXY_PORT=$$(grep '^FAPI_PROXY_PORT=' $(FAPI_ENV) | cut -d= -f2-) \
 	FAPI_SUITE_TOKEN=$$(grep '^FAPI_SUITE_TOKEN=' $(FAPI_ENV) | cut -d= -f2-) \
 	ISSUER_URL=$$(grep '^KEYCLOAK_ISSUER=' $(FAPI_ENV) | cut -d= -f2-) \
 	RESOURCE_URL=$$(grep '^SENTINEL_API_URL=' $(FAPI_ENV) | cut -d= -f2-) \

@@ -25,6 +25,17 @@ suite_curl() {
   curl "${SUITE_CURL_ARGS[@]}" "$@"
 }
 
+configure_fapi_scopes() {
+  # The scope-order module needs at least two distinct scopes.
+  jq -e '
+    if (.client | has("scope")) then . else .client.scope = "openid profile" end
+    | if (.client2 | has("scope")) then . else .client2.scope = .client.scope end
+    | if all(.client.scope, .client2.scope;
+        type == "string" and (split(" ") | index("openid") != null and
+          index("") == null and (unique | length) >= 2))
+      then . else error("Each FAPI client needs openid and another distinct scope") end'
+}
+
 prepare_fapi_evidence() {
   if [[ "$FAPI_MODE" == remote ]]; then
     mkdir -p -- "$(dirname -- "$1")" && mkdir -- "$1" || {

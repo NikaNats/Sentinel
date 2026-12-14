@@ -48,6 +48,8 @@ services:
       # --- Core ---
       MONGO_URI: "mongodb://mongodb:27017"
       SERVER_PORT: "9443"
+      # Browser callbacks must return to the proxy, not Keycloak on 8443.
+      BASE_URL: "https://localhost:${FAPI_PROXY_PORT:-8444}"
       # API bearer token; matches FAPI_SUITE_TOKEN in infra/fapi-conformance/.env
       TOKEN: "${FAPI_SUITE_TOKEN:?Set FAPI_SUITE_TOKEN in infra/fapi-conformance/.env}"
       # --- Local dev profile: suite runs without its own OIDC login ---

@@ -46,49 +46,39 @@ KCADM="${KCADM_BIN:-kcadm.sh}"
 DOCKER_FALLBACK="${DOCKER_FALLBACK:-}"
 TRUSTSTORE_IN_CONTAINER="/truststore/truststore.p12"
 
+# Keep the CLI session private to this run, including on shared Docker hosts.
+cli=("$KCADM")
+truststore="$KC_TRUSTSTORE_HOST"
 if ! command -v "$KCADM" >/dev/null 2>&1; then
-  if [ "$DOCKER_FALLBACK" = "true" ] && command -v docker >/dev/null 2>&1; then
-    # kcadm persists its session under Java user.home (the passwd home of the
-    # uid; the image's keycloak user has home=/opt/keycloak, root=/root). A
-    # named volume at /root/.keycloak keeps the session across the --rm
-    # invocations (each kcadm call is a separate container).
-    # --network host lets the container reach a local Keycloak at
-    # https://localhost:8443; the truststore is mounted read-only.
-    # KC_CLI_TRUSTSTORE env ensures all kcadm subcommands (get/create/update)
-    # trust the local CA, not just config credentials.
-    KCADM="docker run --rm -u root --network host -v kcadm-credentials:/root/.keycloak"
-    if [ -n "$KC_TRUSTSTORE_HOST" ]; then
-      KCADM="$KCADM -e KC_CLI_TRUSTSTORE=$TRUSTSTORE_IN_CONTAINER -e KC_CLI_TRUSTSTORE_PASSWORD=$KC_TRUSTSTORE_PASS -v $KC_TRUSTSTORE_HOST:$TRUSTSTORE_IN_CONTAINER:ro"
-    fi
-    KCADM="$KCADM --entrypoint /opt/keycloak/bin/kcadm.sh quay.io/keycloak/keycloak:26.6.4"
-  else
-    echo "::error::kcadm.sh not found. Install the Keycloak CLI, set KCADM_BIN, or use DOCKER_FALLBACK=true." >&2
+  if [[ "$DOCKER_FALLBACK" != true ]] || ! command -v docker >/dev/null; then
+    echo "::error::Install kcadm.sh or enable DOCKER_FALLBACK=true." >&2
     exit 1
   fi
-fi
-
-# Wrapper keeps "$@" quoted (no eval): KC_ADMIN_PASSWORD may contain shell
-# metacharacters. $KCADM expands unquoted by design - it can be a multi-word
-# docker command string; its value is operator-controlled, never a secret.
-# Under MSYS (Git Bash on Windows) docker.exe path-converts /opt/... into a
-# Windows path; MSYS_NO_PATHCONV=1 keeps the in-container path intact.
-# KC_TRUST_ARGS: when a truststore is supplied, kcadm trusts the local CA
-# (host kcadm uses the host path; the docker fallback uses the mount path).
-if [ -n "$KC_TRUSTSTORE_HOST" ]; then
-  if [ -z "$DOCKER_FALLBACK" ] || [ "$DOCKER_FALLBACK" != "true" ]; then
-    KC_TRUST_ARGS=(--truststore "$KC_TRUSTSTORE_HOST" --trustpass "$KC_TRUSTSTORE_PASS")
-  else
-    KC_TRUST_ARGS=(--truststore "$TRUSTSTORE_IN_CONTAINER" --trustpass "$KC_TRUSTSTORE_PASS")
+  session=$(docker volume create)
+  trap 'docker volume rm "$session" >/dev/null' EXIT
+  cli=(docker run --rm -u root --network host -v "$session:/root/.keycloak")
+  if [[ -n "$KC_TRUSTSTORE_HOST" ]]; then
+    if [[ -n "${MSYSTEM:-}" ]]; then
+      KC_TRUSTSTORE_HOST=$(cygpath -am "$KC_TRUSTSTORE_HOST")
+    fi
+    truststore="$TRUSTSTORE_IN_CONTAINER"
+    cli+=(-v "$KC_TRUSTSTORE_HOST:$truststore:ro" -e "KC_CLI_TRUSTSTORE=$truststore" -e "KC_CLI_TRUSTSTORE_PASSWORD=$KC_TRUSTSTORE_PASS")
   fi
-else
-  KC_TRUST_ARGS=()
+  cli+=(--entrypoint /opt/keycloak/bin/kcadm.sh quay.io/keycloak/keycloak:26.6.4)
 fi
+KC_TRUST_ARGS=()
+if [[ -n "$truststore" ]]; then
+  KC_TRUST_ARGS=(--truststore "$truststore" --trustpass "$KC_TRUSTSTORE_PASS")
+fi
+kcadm() { MSYS_NO_PATHCONV=1 "${cli[@]}" "$@" "${KC_TRUST_ARGS[@]}"; }
 
-if [ -n "${MSYSTEM:-}" ]; then
-  kcadm() { MSYS_NO_PATHCONV=1 $KCADM "$@" "${KC_TRUST_ARGS[@]}"; }
-else
-  kcadm() { $KCADM "$@" "${KC_TRUST_ARGS[@]}"; }
+# Runner IDs are assigned after provisioning. Limit callbacks to this suite's test path.
+suite="${FAPI_SUITE_URL:?Set FAPI_SUITE_URL to the HTTPS suite origin}"
+if [[ ! "$suite" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?(/[a-zA-Z0-9._~/-]*)?$ ]]; then
+  echo "::error::Invalid suite origin" >&2
+  exit 1
 fi
+callback="${suite%/}/test/*"
 
 # python3 is a Windows Store alias stub under Git Bash; prefer the real interpreter.
 if command -v python3 >/dev/null 2>&1 && python3 -c "import sys" >/dev/null 2>&1; then
@@ -138,10 +128,12 @@ PY
 }
 
 provision_client() {
-  local client_id="$1" jwks_file="$2" pem
+  local client_id="$1" jwks_file="$2" pem kid
   echo "==> provisioning client '${client_id}' in realm '${KC_REALM}'"
   [ -s "$jwks_file" ] || { echo "::error::JWKS file empty/missing: $jwks_file" >&2; exit 1; }
   pem=$(convert_jwks_to_pem "$jwks_file")
+  kid=$(jq -er '.keys[0].kid | select(type == "string" and length > 0)' "$jwks_file")
+  kid=${kid%$'\r'}
 
   local existing
   existing=$(kcadm get clients -r "$KC_REALM" -q clientId="$client_id" 2>/dev/null | \
@@ -150,21 +142,16 @@ provision_client() {
   local body
   body=$(jq -n \
     --arg clientId "$client_id" \
+    --arg callback "$callback" \
+    --arg kid "$kid" \
     --arg pem "$pem" \
     '{clientId:$clientId, name:"OIDF FAPI 2.0 Conformance client", enabled:true, publicClient:false,
       standardFlowEnabled:true, serviceAccountsEnabled:false, directAccessGrantsEnabled:false,
       clientAuthenticatorType:"client-jwt",
-      redirectUris:["https://www.certification.openid.net/test/a/*/callback",
-                   "https://www.certification.openid.net/test/a/*/callback?dummy1=lorem&dummy2=ipsum",
-                   "https://localhost:8443/test/a/*/callback",
-                   "https://localhost:8444/test/a/*/callback",
-                   "https://localhost:8443/test/*",
-                   "https://localhost:8444/test/*",
-                   "http://localhost:8080/*",
-                   "https://localhost:8443/*",
-                   "https://localhost:8444/*"],
+      redirectUris:[$callback],
       attributes:{
         "jwt.credential.public.key":$pem,
+        "jwt.credential.kid":$kid,
         "token.endpoint.auth.signing.alg":"PS256",
         "dpop.bound.access.tokens":"true",
         "pkce.code.challenge.method":"S256",
@@ -189,9 +176,4 @@ fi
 provision_client "$CLIENT_ID" "$JWKS1"
 provision_client "$CLIENT2_ID" "$JWKS2"
 
-echo "==> conformance clients provisioned. Redirect URIs:"
-echo "    https://www.certification.openid.net/test/a/*/callback"
-echo "    https://www.certification.openid.net/test/a/*/callback?dummy1=lorem&dummy2=ipsum"
-echo "    https://localhost:8443/test/a/*/callback"
-echo "    https://localhost:8444/test/a/*/callback"
-echo "    https://localhost:8443/test/*"
+echo "==> conformance clients provisioned for $callback"

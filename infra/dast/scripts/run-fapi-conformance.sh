@@ -104,6 +104,10 @@ fi
 ARTIFACTS_DIR="${ARTIFACTS_DIR:-artifacts/fapi}"
 MAX_POLL="${FAPI_MAX_POLL:-3600}"
 POLL_EVERY="${FAPI_POLL_INTERVAL:-15}"
+if [[ ! $MAX_POLL =~ ^[1-9][0-9]{0,7}$ || ! $POLL_EVERY =~ ^[1-9][0-9]{0,7}$ ]]; then
+  echo "::error::FAPI polling settings must be positive decimal seconds (up to 8 digits)." >&2
+  exit 1
+fi
 REPORT_DIR="$ARTIFACTS_DIR/report"
 JWKS_DIR="$ARTIFACTS_DIR/jwks"
 
@@ -190,8 +194,7 @@ fi
 
 # ---------------------------------------------------------------------------
 # Pre-flight: the suite must be reachable before we attempt plan creation.
-# Local mode serves a self-signed cert via the nginx proxy; -k covers both
-# local and remote (hosted suites carry valid CA certs, -k is harmless there).
+# Local runs use the proxy CA. Hosted runs use system trust.
 # ---------------------------------------------------------------------------
 echo "==> Pre-flight: verifying suite reachable at ${SUITE_URL}"
 SUITE_REACHABLE=false
@@ -228,6 +231,7 @@ else
     --arg resource "${RESOURCE_URL:-}" \
     '{server:{discoveryUrl:$issuer}, client:{client_id:$cid, client_name:"Sentinel FAPI Conformance"}, client2:{client_id:$c2id, client_name:"Sentinel FAPI Conformance (mixup)"}} + (if $resource != "" then {resource:{resourceUrl:$resource}} else {} end)')
 fi
+CONFIG_JSON=$(configure_fapi_scopes <<< "$CONFIG_JSON")
 # The suite needs the private signing keys in the plan configuration. These
 # optional files are also useful with local suite images that do not generate
 # client keys automatically.
@@ -245,14 +249,15 @@ VARIANT_ENC=$(jq -rn --arg v "$VARIANT_JSON" '$v | @uri')
 PLAN_RESPONSE=$(suite_curl -fsS -X POST "$SUITE_URL/api/plan?planName=${PLAN_NAME_ENC}&variant=${VARIANT_ENC}" \
   "${AUTH_HDR[@]}" \
   -H 'Content-Type: application/json' \
-  -d "$CONFIG_JSON") || {
+  --data-binary @- <<< "$CONFIG_JSON") || {
   echo "::error::Failed to create plan (is FAPI_SUITE_URL/FAPI_SUITE_TOKEN correct?)" >&2
   exit 1
 }
 
+unset CONFIG_JSON
 PLAN_ID=$(printf '%s' "$PLAN_RESPONSE" | jq -r '.id // .planId // empty')
 if [ -z "$PLAN_ID" ]; then
-  echo "::error::No plan id in suite response: $(printf '%s' "$PLAN_RESPONSE" | head -c 500)" >&2
+  echo "::error::No plan id in suite response" >&2
   exit 1
 fi
 echo "==> [2/6] Plan created: ${PLAN_ID}"
@@ -283,7 +288,7 @@ if [ -n "${FAPI_PROVISION_HOOK:-}" ]; then
     exit 1
   fi
   echo "==> [3b/6] Provisioning client JWKS into Keycloak via ${FAPI_PROVISION_HOOK}"
-  FAPI_CLIENT_JWKS="$JWKS_DIR/client-jwks.json" \
+  FAPI_SUITE_URL="$SUITE_URL" FAPI_CLIENT_JWKS="$JWKS_DIR/client-jwks.json" \
   FAPI_CLIENT2_JWKS="$JWKS_DIR/client2-jwks.json" \
   FAPI_CLIENT_ID="$CLIENT_ID" FAPI_CLIENT2_ID="$CLIENT2_ID" \
     bash "$FAPI_PROVISION_HOOK"
@@ -307,7 +312,7 @@ while IFS=$'\t' read -r module variant; do
   RUNNER_RESPONSE=$(suite_curl -fsS -X POST "$SUITE_URL/api/runner?test=${MODULE_ENC}&plan=${PLAN_ID}&variant=${VARIANT_ENC}" \
     "${AUTH_HDR[@]}") || { echo "::error::Failed to create runner for ${module}" >&2; exit 1; }
   RUNNER_ID=$(printf '%s' "$RUNNER_RESPONSE" | jq -r '.id // empty')
-  [ -n "$RUNNER_ID" ] || { echo "::error::No runner id for ${module}: $RUNNER_RESPONSE" >&2; exit 1; }
+  [ -n "$RUNNER_ID" ] || { echo "::error::No runner id for ${module}" >&2; exit 1; }
   printf '%s\t%s\n' "$RUNNER_ID" "$module" >> "$RUNNERS_FILE"
 done < <(printf '%s' "$MODULES_JSON" | jq -r '.[] | [.testModule, ((.variant // {}) | tojson)] | @tsv')
 

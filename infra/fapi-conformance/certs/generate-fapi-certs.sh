@@ -11,6 +11,12 @@ set -euo pipefail
 
 # Self-locating: always write artifacts next to this script regardless of CWD.
 cd "$(dirname "${BASH_SOURCE[0]}")"
+KEYCLOAK_CA="${KEYCLOAK_CA:-../../certs/ca.crt}"
+if [[ ! -s "$KEYCLOAK_CA" ]] || ! command -v keytool >/dev/null; then
+  echo "Generate infra/certs/ca.crt and install JDK keytool before generating suite certificates." >&2
+  exit 1
+fi
+export MSYS2_ARG_CONV_EXCL='/CN='
 
 umask 077
 
@@ -31,6 +37,8 @@ rm -f "$CA_KEY" "$CA_CRT" "$CA_CRT".srl "$SRV_KEY" "$SRV_CSR" "$SRV_CRT" "$PKCS1
 
 echo "==> Generating CA..."
 openssl req -x509 -newkey rsa:4096 -days "$DAYS" -nodes \
+  -addext "basicConstraints=critical,CA:TRUE" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign" \
   -keyout "$CA_KEY" -out "$CA_CRT" \
   -subj "/CN=Sentinel FAPI Suite CA/O=Sentinel" -sha256
 
@@ -41,6 +49,11 @@ openssl req -newkey rsa:2048 -nodes \
 
 cat > "$SAN_CNF" <<EOF
 [v3_ext]
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+authorityKeyIdentifier=keyid,issuer
+subjectKeyIdentifier=hash
 subjectAltName = @alt_names
 [alt_names]
 DNS.1 = localhost
@@ -64,13 +77,11 @@ openssl pkcs12 -export \
 echo "==> Building PKCS#12 truststore for outbound TLS (Keycloak's CA)..."
 # Java 9+ reads PKCS12 truststores natively; the suite's JVM uses this to
 # trust the infra/certs CA that signs Keycloak's dev certificate.
-openssl pkcs12 -export -nokeys \
-  -in "$CA_CRT" \
-  -out "$TRUSTSTORE" \
-  -passout "pass:${KEYSTORE_PASS}"
+KEYSTORE_PASS="$KEYSTORE_PASS" keytool -importcert -noprompt -alias sentinel-keycloak-ca \
+  -file "$KEYCLOAK_CA" -keystore "$TRUSTSTORE" -storetype PKCS12 -storepass:env KEYSTORE_PASS
 
-chmod 400 "$CA_KEY" "$SRV_KEY"
-chmod 444 "$CA_CRT" "$SRV_CRT" "$PKCS12" "$TRUSTSTORE"
+chmod 400 "$CA_KEY" "$SRV_KEY" "$PKCS12"
+chmod 444 "$CA_CRT" "$SRV_CRT" "$TRUSTSTORE"
 
 rm -f "$SRV_CSR" "$SAN_CNF" "$CA_CRT".srl
 

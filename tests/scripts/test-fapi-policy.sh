@@ -2,6 +2,17 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../../infra/dast/scripts/fapi-policy.sh"
 
+configure_fapi_scopes <<< '{"client":{},"client2":{}}' |
+  jq -e '.client.scope == "openid profile" and .client2.scope == .client.scope' >/dev/null
+configure_fapi_scopes <<< '{"client":{"scope":"openid email"},"client2":{"scope":"profile openid"}}' |
+  jq -e '.client.scope == "openid email" and .client2.scope == "profile openid"' >/dev/null
+for scope in 'null' '""' '"openid"' '"openid openid"' '"profile email"'; do
+  if configure_fapi_scopes <<< "{\"client\":{},\"client2\":{\"scope\":$scope}}" >/dev/null 2>&1; then
+    echo "Unexpectedly accepted client2 scope $scope" >&2
+    exit 1
+  fi
+done
+
 # Capture the actual curl arguments without network access.
 curl() { printf '%s\n' "$@"; }
 FAPI_MODE=remote
@@ -35,7 +46,7 @@ done
 echo 'FAPI transport and result checks passed'
 
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/cert" "$tmp/manifest" "$tmp/results" "$tmp/archive"; rmdir "$tmp/run/report" "$tmp/run/jwks" "$tmp/run" "$tmp"' EXIT
+trap 'rm -f "$tmp/cert" "$tmp/manifest" "$tmp/results" "$tmp/archive" "$tmp/kcadm" "$tmp/public.json" "$tmp/clients"; rmdir "$tmp/run/report" "$tmp/run/jwks" "$tmp/run" "$tmp"' EXIT
 FAPI_MODE=remote
 prepare_fapi_evidence "$tmp/run"
 if prepare_fapi_evidence "$tmp/run" 2>/dev/null; then exit 1; fi
@@ -69,3 +80,32 @@ printf '%%PDF-test' > "$tmp/cert"
 echo 'mode: local' >> "$tmp/manifest"
 if verify_fapi_evidence "$tmp/cert" "$tmp/manifest" abc; then exit 1; fi
 echo 'FAPI evidence checks passed'
+
+# Capture only client bodies. No admin connection is made.
+cat > "$tmp/kcadm" <<'SH'
+#!/usr/bin/env bash
+case "$1" in
+  config) exit 0 ;;
+  get) echo '[]' ;;
+  create)
+    while [[ $# -gt 0 && $1 != -b ]]; do shift; done
+    printf '%s\n' "${2:?Missing client body}" >> "$CLIENT_CAPTURE" ;;
+  *) exit 1 ;;
+esac
+SH
+chmod +x "$tmp/kcadm"
+"$PYTHON_CMD" - > "$tmp/public.json" <<'PY'
+import base64, json
+from cryptography.hazmat.primitives.asymmetric import rsa
+n = rsa.generate_private_key(65537, 2048).public_key().public_numbers().n
+print(json.dumps({"keys":[{"kty":"RSA","e":"AQAB","kid":"custom-id",
+    "n":base64.urlsafe_b64encode(n.to_bytes(256, "big")).decode().rstrip("=")}]}))
+PY
+CLIENT_CAPTURE="$tmp/clients" KCADM_BIN="$tmp/kcadm" KC_ADMIN_TOKEN=fixture \
+  KC_ADMIN_URL=https://keycloak.test FAPI_SUITE_URL=https://suite.test:9444/ \
+  FAPI_CLIENT_JWKS="$tmp/public.json" FAPI_CLIENT2_JWKS="$tmp/public.json" \
+  bash "$(dirname "${BASH_SOURCE[0]}")/../../infra/keycloak/scripts/provision-fapi-conformance-clients.sh" >/dev/null
+jq -se 'length == 2 and all(.[]; .redirectUris == ["https://suite.test:9444/test/*"]
+  and .attributes["jwt.credential.kid"] == "custom-id"
+  and .attributes["require.pushed.authorization.requests"] == "true")' "$tmp/clients" >/dev/null
+echo 'FAPI client provisioning checks passed'

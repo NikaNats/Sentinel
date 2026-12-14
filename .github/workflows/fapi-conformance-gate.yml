@@ -68,6 +68,7 @@ jobs:
         shell: bash
         env:
           FAPI_MODE: remote
+          DOCKER_FALLBACK: "true"
           FAPI_SUITE_URL: ${{ secrets.FAPI_SUITE_URL }}
           FAPI_SUITE_TOKEN: ${{ secrets.FAPI_SUITE_TOKEN }}
           ISSUER_URL: ${{ secrets.STAGING_KEYCLOAK_ISSUER }}
