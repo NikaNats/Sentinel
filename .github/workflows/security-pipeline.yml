@@ -502,6 +502,9 @@ jobs:
         with:
           node-version: 24
 
+      - name: Verify DPoP pool proof binding
+        run: node --test tests/scripts/dpop-proof.test.mjs
+
       - name: Generate Local CA/Keycloak Certificates (Docker build context)
         run: bash infra/certs/generate-certs.sh
 

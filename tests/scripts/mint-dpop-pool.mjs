@@ -48,7 +48,7 @@ function toPrivateKey(jwk) {
     return createPrivateKey({ key: { kty: 'EC', crv: jwk.crv, x: jwk.x, y: jwk.y, d: jwk.d }, format: 'jwk' });
 }
 
-function signProof(jwk, { method, url, nonce }) {
+function signProof(jwk, { method, url, nonce, accessToken }) {
     const header = { alg: 'ES256', typ: 'dpop+jwt', jwk: { kty: 'EC', crv: jwk.crv, x: jwk.x, y: jwk.y } };
     const payload = {
         jti: randomUUID().replaceAll('-', ''),
@@ -57,6 +57,9 @@ function signProof(jwk, { method, url, nonce }) {
         iat: Math.floor(Date.now() / 1000),
     };
     if (nonce) payload.nonce = nonce;
+    if (accessToken !== undefined) {
+        payload.ath = createHash('sha256').update(accessToken, 'ascii').digest('base64url');
+    }
     const input = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(payload))}`;
 
     const signature = createSign('SHA256').update(input).end().sign({

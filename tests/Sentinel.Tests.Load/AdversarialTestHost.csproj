@@ -36,4 +36,7 @@
     <RuntimeHostConfigurationOption Include="System.GC.LOHCompactionOnSection" Value="1" />
   </ItemGroup>
 
+  <Target Name="VerifyNativeAotHost" BeforeTargets="PrepareForPublish" Condition="'$(RequireNativeAotHost)' == 'true'">
+    <Error Condition="'$(PublishAot)' != 'true'" Text="The native gate requires PublishAot on AdversarialTestHost." />
+  </Target>
 </Project>

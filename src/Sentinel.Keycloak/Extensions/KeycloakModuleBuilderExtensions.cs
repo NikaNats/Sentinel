@@ -30,9 +30,8 @@ public static class KeycloakModuleBuilderExtensions
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        _ = builder.Services.AddKeycloakOptions()
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<KeycloakOptions>, KeycloakAnnotations>());
+        _ = builder.Services.AddKeycloakOptions().ValidateOnStart();
 
         _ = builder.Services.Configure<SocialFederationOptions>(configuration.GetSection("SocialFederation"));
 
@@ -116,3 +115,6 @@ public static class KeycloakModuleBuilderExtensions
         return builder;
     }
 }
+
+[OptionsValidator]
+internal sealed partial class KeycloakAnnotations : IValidateOptions<KeycloakOptions> { }

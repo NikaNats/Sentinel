@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Sentinel.Application.Auth.Interfaces;
 using Sentinel.Application.Auth.Options;
 using Sentinel.Infrastructure.Auth;
@@ -21,9 +22,9 @@ public static class SecurityControlsServiceCollectionExtensions
         services.AddSingleton<IPasswordStrengthValidator, EnterprisePasswordStrengthValidator>();
 
         // 2. Validate CAPTCHA options at startup (Fail-Fast)
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<CaptchaOptions>, CaptchaAnnotations>());
         services.AddOptions<CaptchaOptions>()
             .Bind(configuration.GetSection(CaptchaOptions.SectionName))
-            .ValidateDataAnnotations()
             .ValidateOnStart();
 
         // 3. Register CAPTCHA service with resilient HttpClient
@@ -40,3 +41,6 @@ public static class SecurityControlsServiceCollectionExtensions
         return services;
     }
 }
+
+[OptionsValidator]
+internal sealed partial class CaptchaAnnotations : IValidateOptions<CaptchaOptions> { }

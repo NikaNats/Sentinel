@@ -52,6 +52,7 @@ async function main() {
     }
 
     const proof = signProof(entry.jwk, {
+        accessToken: entry.token,
         method: opts.method ?? 'GET',
         url: opts.url,
         nonce: opts.nonce ?? null,

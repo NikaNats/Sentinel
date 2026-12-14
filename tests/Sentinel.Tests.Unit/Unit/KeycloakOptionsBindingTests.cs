@@ -9,6 +9,16 @@ namespace Sentinel.Tests.Unit.Unit;
 
 public sealed class KeycloakOptionsBindingTests
 {
+    [Theory]
+    [InlineData("invalid-url", "my-api")]
+    [InlineData("https://idp.example/realms/app", " ")]
+    public void AddKeycloak_RejectsInvalidConfiguration(string authority, string audience)
+    {
+        Assert.Throws<OptionsValidationException>(() => Resolve(
+            services => new TestSecurityBuilder(services).AddKeycloak(new ConfigurationBuilder().Build()),
+            ("Keycloak:Authority", authority), ("Keycloak:Audience", audience)));
+    }
+
     [Fact]
     public void AddKeycloakIntegration_BindsRootKeycloakSection()
     {

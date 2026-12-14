@@ -240,6 +240,8 @@ public sealed class DpopTimingSideChannelTests(DpopTimingSideChannelTests.Isolat
             {
                 services.RemoveAll<IDistributedCache>();
                 services.RemoveAll<IConnectionMultiplexer>();
+                // The isolated pipeline has no readiness or distributed quota endpoints.
+                services.RemoveAll<RedisRequestQuota>();
                 services.RemoveAll<IRedisConnectionProvider>();
                 services.RemoveAll<IIdempotencyStore>();
                 services.RemoveAll<IConfigurationManager<OpenIdConnectConfiguration>>();

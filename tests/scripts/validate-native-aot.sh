@@ -47,11 +47,17 @@ ok() {
 mkdir -p "$REPO_ROOT/artifacts/aot"
 
 echo "==> Publishing $RID Native AOT binary"
+# The host lock file includes both supported RIDs. Restoring with a global RID
+# would rewrite the platform-neutral lock files of the referenced libraries.
+dotnet restore "$PROJECT" --locked-mode -p:SkipGetBuildVersion=true -p:NBGV_Disable=true
+# PublishAot is set on the executable. A global override also targets unrelated
+# design-time code in referenced libraries, including EF migration factories.
 dotnet publish "$PROJECT" \
+  --no-restore \
   --configuration Release \
   --runtime "$RID" \
   --self-contained \
-  -p:PublishAot=true \
+  -p:RequireNativeAotHost=true \
   -p:SkipGetBuildVersion=true \
   -p:NBGV_Disable=true \
   -o "$PUBLISH_DIR"
