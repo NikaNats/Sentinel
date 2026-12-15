@@ -20,4 +20,6 @@ issue_leaf() {
 }
 issue_leaf resource sentinel-api serverAuth
 issue_leaf mtls-token mtls-token serverAuth
+issue_leaf mtls-proxy sentinel-proxy clientAuth
+issue_leaf mtls-client2 sentinel-client2 clientAuth
 issue_leaf mtls-client sentinel-client clientAuth

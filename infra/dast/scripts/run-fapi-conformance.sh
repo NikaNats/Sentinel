@@ -265,8 +265,10 @@ fi
 echo "==> [1/6] Creating FAPI 2.0 plan '${PLAN_NAME}' on ${SUITE_URL}"
 if [[ "$probe" == true ]]; then
   CONFIG_JSON=$(jq -c --rawfile cert infra/certs/mtls-client.crt \
+    --rawfile cert2 infra/certs/mtls-client2.crt --rawfile key2 infra/certs/mtls-client2.key \
     --rawfile key infra/certs/mtls-client.key --rawfile ca infra/certs/ca.crt \
     'def der: split("\n") | map(select(startswith("---") | not)) | join("") | gsub("\r"; "");
+     .mtls2 = {cert:($cert2|der), key:($key2|der), ca:($ca|der)} |
      .mtls = {cert:($cert|der), key:($key|der), ca:($ca|der)}' <<< "$CONFIG_JSON")
 fi
 echo "    variant: ${VARIANT_JSON}"
@@ -328,7 +330,7 @@ RUNNERS_FILE="$ARTIFACTS_DIR/runner-ids.tsv"
 : > "$RUNNERS_FILE"
 MODULES_JSON=$(printf '%s' "$PLAN_RESPONSE" | jq -c '.modules // []')
 if [[ "$probe" == true ]]; then
-  MODULES_JSON=$(jq -ce '[.[] | select(.testModule == "fapi2-security-profile-final-ensure-holder-of-key-required-at-non-alias-token-endpoint")] | select(length == 1)' <<< "$MODULES_JSON")
+  MODULES_JSON=$(jq -ce '[.[] | select(.testModule == "fapi2-security-profile-final-ensure-holder-of-key-required-at-non-alias-token-endpoint" or .testModule == "fapi2-security-profile-final-happy-flow")] | select(length == 2 and (map(.testModule)|unique|length) == 2)' <<< "$MODULES_JSON")
 fi
 MODULE_COUNT=$(printf '%s' "$MODULES_JSON" | jq 'length')
 [ "$MODULE_COUNT" -gt 0 ] || { echo "::error::Plan contains no test modules." >&2; exit 1; }
@@ -393,10 +395,17 @@ else
 fi
 
 if [[ "$probe" == true && "$STATUS" == PASSED ]]; then
-  runner_id=$(cut -f1 "$RUNNERS_FILE")
+  runner_id=$(awk '/-non-alias-token-endpoint$/ {print $1}' "$RUNNERS_FILE")
   log="$REPORT_DIR/test-log-fapi2-security-profile-final-ensure-holder-of-key-required-at-non-alias-token-endpoint-$runner_id.json"
   if ! verify_mtls_rejection "$log"; then
     echo "::error::No evidence of certificate-specific refusal at the non-alias endpoint." >&2
+    STATUS=ERROR
+  fi
+  happy_id=$(awk '/-happy-flow$/ {print $1}' "$RUNNERS_FILE")
+  if ! "${PYTHON_CMD:-python}" tests/scripts/verify_fapi_binding.py \
+      "$REPORT_DIR/test-log-fapi2-security-profile-final-happy-flow-$happy_id.json" \
+      infra/certs/mtls-client.crt infra/certs/mtls-client2.crt; then
+    echo "::error::Missing client certificate binding evidence." >&2
     STATUS=ERROR
   fi
 fi
@@ -444,7 +453,7 @@ fi
 } > "$ARTIFACTS_DIR/fapi-evidence-manifest.txt"
 
 if [ "$STATUS" = "PASSED" ]; then
-  if [[ "$probe" == true ]]; then echo "Local mTLS non-alias probe PASSED (one module only)"; exit 0; fi
+  if [[ "$probe" == true ]]; then echo "Local mTLS issuance and non-alias probes PASSED"; exit 0; fi
   echo "==> FAPI 2.0 Conformance: PASSED. Certificate + evidence archived in ${ARTIFACTS_DIR}"
   exit 0
 else

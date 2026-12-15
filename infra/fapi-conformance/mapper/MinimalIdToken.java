@@ -20,7 +20,7 @@ public final class MinimalIdToken extends AbstractOIDCProtocolMapper implements 
     @Override
     public IDToken transformIDToken(IDToken token, ProtocolMapperModel model,
             KeycloakSession session, UserSessionModel user, ClientSessionContext client) {
-        if ("sentinel-fapi".equals(session.getContext().getRealm().getName())
+        if (List.of("sentinel-fapi", "sentinel-fapi-mtls").contains(session.getContext().getRealm().getName())
                 && "ID".equals(token.getType())) {
             token.type(null);
             // These synthetic clients do not register a logout endpoint.
@@ -36,7 +36,11 @@ public final class MinimalIdToken extends AbstractOIDCProtocolMapper implements 
     @Override
     public AccessToken transformUserInfoToken(AccessToken token, ProtocolMapperModel model,
             KeycloakSession session, UserSessionModel user, ClientSessionContext client) {
-        if ("sentinel-fapi".equals(session.getContext().getRealm().getName())) {
+        if (List.of("sentinel-fapi", "sentinel-fapi-mtls").contains(session.getContext().getRealm().getName())) {
+            var date = java.time.format.DateTimeFormatter
+                    .ofPattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'", java.util.Locale.US)
+                    .withZone(java.time.ZoneOffset.UTC);
+            session.getContext().getHttpResponse().setHeader("Date", date.format(java.time.Instant.now()));
             token.getOtherClaims().remove("sid");
         }
         return token;

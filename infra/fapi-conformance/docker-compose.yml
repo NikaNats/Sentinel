@@ -32,6 +32,7 @@ services:
       - "127.0.0.1:8445:8445"
     volumes:
       - ../certs/ca.crt:/tls/ca.crt:ro
+      - ../certs/mtls-proxy.crt:/tls/proxy.crt:ro
       - ../certs/keycloak.crt:/tls/keycloak.crt:ro
       - ../certs/keycloak.key:/tls/keycloak.key:ro
       - ../../artifacts/local-check/mapper.jar:/opt/keycloak/providers/mapper.jar:ro
@@ -47,6 +48,8 @@ services:
     volumes:
       - ./nginx/mtls-token.conf:/etc/nginx/nginx.conf:ro
       - ../certs/mtls-token.crt:/tls/server.crt:ro
+      - ../certs/mtls-proxy.crt:/tls/proxy.crt:ro
+      - ../certs/mtls-proxy.key:/tls/proxy.key:ro
       - ../certs/mtls-token.key:/tls/server.key:ro
       - ../certs/ca.crt:/tls/ca.crt:ro
 

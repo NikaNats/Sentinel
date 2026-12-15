@@ -21,4 +21,7 @@ javac --release 21 -proc:none -classpath "$tmp/*" -d "$tmp/classes" infra/fapi-c
 echo io.sentinel.fapi.CodeOnlyPar > "$tmp/classes/META-INF/services/org.keycloak.protocol.oidc.ext.OIDCExtProviderFactory"
 echo io.sentinel.fapi.MinimalIdToken > "$tmp/classes/META-INF/services/org.keycloak.protocol.ProtocolMapper"
 echo io.sentinel.fapi.MtlsDiscovery > "$tmp/classes/META-INF/services/org.keycloak.wellknown.WellKnownProviderFactory"
+echo io.sentinel.fapi.ProxyCertificate > "$tmp/classes/META-INF/services/org.keycloak.services.x509.X509ClientCertificateLookupFactory"
+echo io.sentinel.fapi.ParPolicy > "$tmp/classes/META-INF/services/org.keycloak.services.clientpolicy.executor.ClientPolicyExecutorProviderFactory"
+echo io.sentinel.fapi.PendingPar > "$tmp/classes/META-INF/services/org.keycloak.protocol.LoginProtocolFactory"
 jar --create --file "$out/mapper.jar" -C "$tmp/classes" .

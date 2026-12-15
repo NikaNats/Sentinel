@@ -94,6 +94,7 @@ ERROR_PAGES = {
     "PAR not found. not issued or used multiple times.": "par-unavailable",
     "Invalid Request": "invalid-request",
     "request_uri not included.": "missing-request-uri",
+    "Include state in the pushed authorization request": "state-outside-par",
     "PAR request did not include necessary parameters": "missing-par-parameters",
 }
 

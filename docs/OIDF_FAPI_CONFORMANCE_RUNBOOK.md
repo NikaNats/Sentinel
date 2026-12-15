@@ -241,7 +241,7 @@ verification is separate.
 
 The Keycloak 26.6.4 and Sentinel resource run finished all 53 runners.
 Happy flow, user rejection and identity claims passed. The runner exited 1
-with 46 PASSED, 6 REVIEW, 0 WARNING and 1 SKIPPED (plan `Pqqr0GjkYstCT`).
+with 47 PASSED, 5 REVIEW, 0 WARNING and 1 SKIPPED (plan `HpfK4ytIQbflH`).
 All four former warnings passed, including code reuse and DPoP clock skew.
 The other two now receive HTTP 400 for unsupported response types. This
 depends on the local `CodeOnlyPar` Keycloak extension, which validates
@@ -249,26 +249,27 @@ form grants after client authentication. It uses the internal OIDC extension
 SPI. Retest it on every Keycloak upgrade. These results apply only to the
 customized fixture and do not establish hosted conformance.
 
-The suite requires review of the six browser captures. Check the captures
+The suite requires review of the five browser captures. Check the captures
 in the exported plan alongside the corresponding request logs.
 
 | Scenario | Observed Keycloak page | Assessment |
 |---|---|---|
-| State outside the request object | Missing required PAR parameters | The page does not identify missing state as requested by the suite. |
+| State outside the request object | Include state in the pushed authorization request | The error explicitly identifies state. |
 | Unsigned request without PAR | Missing request_uri | Consistent with rejection. |
-| Retry before login completes | PAR not found or already used | Mismatch. The second login page was expected. |
 | Reuse after completion | PAR not found or already used | Consistent with rejection. |
 | Expired request URI | PAR not found or already used | The trace confirms a 60-second wait before rejection. |
 | Different client | Invalid Request | The trace confirms the switch to sentinel-fapi-conformance-mixup before rejection. |
 
 Keycloak 26.6.4 consumes the PAR record in `AuthzEndpointParParser` on
-initial lookup. The early retry needs provider support for resuming a
-pending authorization while preventing reuse after completion. Keep the
-single-use check enabled.
+initial lookup. The pending retry passed. The local PendingPar extension
+resumes the unauthenticated tab for the identical query and client in the
+same browser session for up to 30 seconds. It never restores the PAR record.
+ParPolicy clarifies the error for state supplied outside PAR. Retest both
+internal SPI overrides on each Keycloak upgrade.
 
 The private_key_jwt + DPoP variant skips the non-alias holder-of-key test
 even when discovery publishes a separate alias. Preserve the original
-result. To run this one module separately, follow the same local steps
+result. To run this module and the mTLS happy flow separately, follow the same local steps
 with `FAPI_LOCAL_MTLS_PROBE=true` exported in both the browser and runner
 shells, using a new shared artifact directory. Unset it for the full plan.
 The probe provisions a separate `sentinel-fapi-mtls` realm with certificate
@@ -280,15 +281,20 @@ Run `python tests/scripts/verify_fapi_mtls.py -v` after provisioning the
 default realm. The Docker alias `https://mtls-token:8446` listens on host
 loopback port 8446 and accepts only token POSTs with a local CA-issued
 client certificate. The gateway terminates mTLS and verifies upstream TLS.
-It does not forward a certificate identity to Keycloak. These checks cover
-transport enforcement and refusal at the ordinary endpoint. Successful
-certificate-bound token issuance remains unverified.
+It overwrites the forwarded certificate header with the verified client leaf.
+Keycloak accepts this header only from the pinned proxy TLS peer on the
+local token paths. Regenerate fixture credentials together and recreate the
+containers when rotating the proxy certificate. The happy flow uses Keycloak
+UserInfo and two distinct client certificates. After the suite passes,
+the runner checks each exported access token's cnf.x5t#S256 against the
+SHA-256 digest of its client's DER certificate. Keep exports private.
 
 For each recognized error page the browser records a static observation
 and SHA-256 of the submitted PNG in `review-<runner-id>.json`. After export,
 run `python tests/scripts/verify_fapi_reviews.py "$ARTIFACTS_DIR"`.
-All six hashes matched in the run above. The separate mTLS probe passed
-(plan `a6daJSV5LkQ70`). Neither check changes the full plan verdict.
+All five hashes and request checks matched in the run above. Both separate
+mTLS modules passed (plan `u0oDjy2Z4CtOD`). Neither check changes the full
+plan verdict. OIDF review is still required.
 
 The local mapper omits session identifiers from ID tokens and UserInfo for
 these synthetic clients. The access token retains its session binding.
