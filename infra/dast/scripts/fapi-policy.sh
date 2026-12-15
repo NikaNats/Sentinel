@@ -37,12 +37,10 @@ configure_fapi_scopes() {
 }
 
 prepare_fapi_evidence() {
-  if [[ "$FAPI_MODE" == remote ]]; then
-    mkdir -p -- "$(dirname -- "$1")" && mkdir -- "$1" || {
-      echo "::error::Remote FAPI requires a new evidence directory" >&2
-      return 1
-    }
-  fi
+  mkdir -p -- "$(dirname -- "$1")" && mkdir -- "$1" || {
+    echo "::error::FAPI requires a new evidence directory. Set ARTIFACTS_DIR to an unused path." >&2
+    return 1
+  }
   mkdir -p -- "$1/report" "$1/jwks"
 }
 

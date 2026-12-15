@@ -191,9 +191,10 @@ make fapi-up
 # 3. Run conformance against the local stack
 make fapi-conformance-local
 
-# 4. Inspect evidence
-open artifacts/fapi/report/index.html     # extracted report pack
-cat artifacts/fapi/fapi-evidence-manifest.txt
+# 4. Use the exact evidence directory printed by this run
+run_dir='artifacts/fapi/run-<timestamp>-<pid>'
+open "$run_dir/report/index.html"
+cat "$run_dir/fapi-evidence-manifest.txt"
 
 # 5. Tear down
 make fapi-down

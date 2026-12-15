@@ -22,7 +22,9 @@ function Wait-Replication {
         if ($address -match "^$name-([012])\.") {
             $index = [int]$Matches[1]
             $info = Invoke-Redis $index 6379 'info','replication'
-            if ($info -contains 'role:master' -and $info -contains 'connected_slaves:2') {
+            # Connected replicas can still be receiving the initial snapshot.
+            $online = @($info -match '^slave[01]:.*state=online,')
+            if ($info -contains 'role:master' -and $online.Count -eq 2) {
                 return $index
             }
         }
@@ -30,9 +32,15 @@ function Wait-Replication {
     throw "Replication did not converge for $address"
 }
 function Test-Marker([string]$Value) {
-    foreach ($i in 0..2) {
-        if ((Invoke-Redis $i 6379 'get','dr-marker') -cne $Value) { throw "Marker missing on pod $i" }
-    }
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    do {
+        $missing = @(foreach ($i in 0..2) {
+            if ((Invoke-Redis $i 6379 'get','dr-marker') -cne $Value) { $i }
+        })
+        if (!$missing.Count) { return }
+        Start-Sleep -Seconds 1
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "Marker did not converge on pods $missing"
 }
 $chart = (Resolve-Path "$PSScriptRoot/../../infra/helm/sentinel").Path
 $manifest = docker run --rm --network none --mount "type=bind,source=$chart,target=/chart,readonly" alpine/helm:3.17.3 template sentinel /chart -f /chart/values.prod.yaml --show-only templates/infrastructure/redis-ha.yaml --namespace $ns

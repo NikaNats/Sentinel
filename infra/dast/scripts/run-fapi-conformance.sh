@@ -45,7 +45,7 @@
 #                        optional public JWKS files for Keycloak provisioning; generated when omitted
 #   FAPI_MAX_POLL     max seconds to poll (default 3600)
 #   PLAN_NAME         plan name (default fapi2-security-profile-final-test-plan)
-#   ARTIFACTS_DIR     evidence output dir (default artifacts/fapi)
+#   ARTIFACTS_DIR     new evidence directory (local default artifacts/fapi/run-*)
 #
 # Exit codes: 0 = PASSED, 1 = FAILED/ERROR/timeout/provisioning required.
 set -euo pipefail
@@ -101,6 +101,9 @@ AUTH_HDR=()
 if [ "$FAPI_MODE" = "remote" ]; then
   AUTH_HDR=(-H "Authorization: Bearer $SUITE_TOKEN")
 fi
+if [[ "$FAPI_MODE" == local && -z "${ARTIFACTS_DIR:-}" ]]; then
+  ARTIFACTS_DIR="artifacts/fapi/run-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+fi
 ARTIFACTS_DIR="${ARTIFACTS_DIR:-artifacts/fapi}"
 MAX_POLL="${FAPI_MAX_POLL:-3600}"
 POLL_EVERY="${FAPI_POLL_INTERVAL:-15}"
@@ -124,6 +127,7 @@ if [[ "$OSTYPE" == msys* && $(jq -nr '1') == $'1\r' ]]; then
 fi
 
 prepare_fapi_evidence "$ARTIFACTS_DIR"
+echo "==> Evidence directory: $ARTIFACTS_DIR"
 
 if { [ -n "${FAPI_CLIENT_PRIVATE_JWKS:-}" ] && [ -z "${FAPI_CLIENT_JWKS:-}" ]; } || \
    { [ -z "${FAPI_CLIENT_PRIVATE_JWKS:-}" ] && [ -n "${FAPI_CLIENT_JWKS:-}" ]; } || \

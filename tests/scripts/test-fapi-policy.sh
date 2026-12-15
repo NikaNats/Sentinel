@@ -51,6 +51,7 @@ trap 'rm -f "$tmp/cert" "$tmp/manifest" "$tmp/results" "$tmp/archive" "$tmp/kcad
 FAPI_MODE=remote
 prepare_fapi_evidence "$tmp/run"
 if prepare_fapi_evidence "$tmp/run" 2>/dev/null; then exit 1; fi
+if FAPI_MODE=local prepare_fapi_evidence "$tmp/run" 2>/dev/null; then exit 1; fi
 PYTHON_CMD=$(fapi_python)
 "$PYTHON_CMD" - "$tmp/archive" <<'PY'
 import sys, zipfile

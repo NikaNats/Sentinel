@@ -117,15 +117,19 @@ not corrupted and recovers when Redis returns.
 
 ### 4.4 Scenario D3 — Keycloak isolation
 
+Inject `KC_CLIENT_SECRET` through the environment. For the Sentinel realm, use a
+DPoP-bound client with service accounts enabled and k6 with WebCrypto globals.
+Each virtual user signs a fresh proof per request. The gate requires a nonempty
+access token on every request, the DPoP token type in this mode, and zero dropped
+iterations. Omit `KC_DPOP` for a separate bearer-only test realm.
+
 ```bash
 k6 run --quiet -e KC_TOKEN_URL=https://keycloak.../realms/<realm>/protocol/openid-connect/token \
-  -e KC_CLIENT_ID=sentinel-load-client -e KC_CLIENT_SECRET=... \
+  -e KC_CLIENT_ID=sentinel-load-client -e KC_DPOP=true \
   -e KC_RATE=2000 tests/load/keycloak-token-load.js
 ```
 
-Refresh-token rotation writes to PostgreSQL; lock contention surfaces as
-5xx/429. Triage: Infinispan `owners=2` / `num_segments=256`, `bruteForceProtected`
-thresholds, Keycloak PG `max_connections`, scale horizontally.
+This scenario measures client credentials issuance. Test refresh rotation separately.
 
 ## 5. Metric Reference (REAL Names)
 
