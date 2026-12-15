@@ -56,7 +56,11 @@ if ! command -v "$KCADM" >/dev/null 2>&1; then
   fi
   session=$(docker volume create)
   trap 'docker volume rm "$session" >/dev/null' EXIT
-  cli=(docker run --rm -u root --network host -v "$session:/root/.keycloak")
+  network=host
+  if [[ "${FAPI_MODE:-}" == local && "$KC_REALM" == sentinel-fapi ]]; then
+    network=container:fapi-keycloak
+  fi
+  cli=(docker run --rm -i -u root --network "$network" -v "$session:/root/.keycloak")
   if [[ -n "$KC_TRUSTSTORE_HOST" ]]; then
     if [[ -n "${MSYSTEM:-}" ]]; then
       KC_TRUSTSTORE_HOST=$(cygpath -am "$KC_TRUSTSTORE_HOST")
@@ -157,6 +161,22 @@ provision_client() {
         "pkce.code.challenge.method":"S256",
         "require.pushed.authorization.requests":"true"}}')
 
+  if [[ "${FAPI_MODE:-}" == local && "$KC_REALM" == sentinel-fapi ]]; then
+    # Pin signing explicitly. Keycloak's blanket signing defaults would also
+    # opt the clients into JWT UserInfo without a negotiated signing algorithm.
+    body=$(jq -c '.attributes += {
+      "id.token.signed.response.alg":"PS256",
+      "access.token.signed.response.alg":"PS256",
+      "request.object.signature.alg":"PS256"
+    } | .protocolMappers = [
+      {name:"minimal-id",protocol:"openid-connect",protocolMapper:"sentinel-fapi-minimal-id",config:{}},
+      {name:"sentinel-api-audience",protocol:"openid-connect",
+       protocolMapper:"oidc-audience-mapper",config:{"included.custom.audience":"sentinel-api",
+       "access.token.claim":"true","id.token.claim":"false"}},
+      {name:"sentinel-acr",protocol:"openid-connect",protocolMapper:"oidc-acr-mapper",
+       config:{"access.token.claim":"true","id.token.claim":"true"}}
+    ]' <<< "$body")
+  fi
   if [ -n "$existing" ]; then
     echo "    client exists (${existing}) - updating FAPI attributes"
     kcadm update "clients/$existing" -r "$KC_REALM" -b "$body"
@@ -171,6 +191,45 @@ if [ -n "${KC_ADMIN_TOKEN:-}" ]; then
   kcadm config credentials --server "$KC_ADMIN_URL" --realm master --token "$KC_ADMIN_TOKEN" >/dev/null
 else
   kcadm config credentials --server "$KC_ADMIN_URL" --realm master --user "$KC_ADMIN_USER" --password "$KC_ADMIN_PASSWORD" >/dev/null
+fi
+
+if [[ "${FAPI_MODE:-}" == local && "$KC_REALM" == sentinel-fapi ]]; then
+  [[ "$KC_ADMIN_URL" == https://localhost:8445 ]] || exit 1
+  # A disposable fixture only. Keep the DAST realm's separate nonce policy intact.
+  if ! kcadm get realms/sentinel-fapi --fields realm >/dev/null 2>&1; then
+    jq -c '
+      .realm = "sentinel-fapi" |
+      .displayName = "Sentinel FAPI (synthetic data only)" |
+      .users = [.users[0]] |
+      .clients = [] |
+      # Bind the synthetic user properties in their respective OIDC scopes.
+      (.clientScopes[] | select(.name=="profile") | .protocolMappers) |=
+        (. + [(.[] | select(.name=="username")) as $base |
+          ["given_name","family_name"][] as $claim |
+          $base | .name=$claim | .config["claim.name"]=$claim]) |
+      (.clientScopes[] | select(.name=="profile" or .name=="email") |
+        .protocolMappers[] | select(.protocolMapper=="oidc-usermodel-property-mapper") |
+        .config) |= (.["user.attribute"] = ({
+          preferred_username:"username",given_name:"firstName",family_name:"lastName",
+          email:"email",email_verified:"emailVerified"
+        }[.["claim.name"]])) |
+      # Set the Keycloak UserInfo flag independently of ID-token inclusion.
+      (.clientScopes[] | select(.name=="profile" or .name=="email") |
+        .protocolMappers[].config) |=
+        (del(.["user.info.token.claim"]) | .["userinfo.token.claim"]="true") |
+      # Keep email out of ID tokens for openid profile requests.
+      (.clientScopes[] | select(.name=="email") | .protocolMappers[] |
+        .config["id.token.claim"]) = "false" |
+      # FAPI 2.0 5.3.2.1(9): confidential, sender-constrained clients retry refresh.
+      .revokeRefreshToken = false |
+      .clientProfiles.profiles[0].executors |=
+        (map(select(.executor != "secure-session" and .executor != "secure-signature-algorithm")) + [
+          {executor:"secure-client-authentication-assertion",configuration:{}},
+          {executor:"secure-signature-algorithm-signed-jwt",configuration:{}},
+          {executor:"reject-implicit-grant",configuration:{"auto-configure":true}}
+        ])
+    ' infra/keycloak/realms/sentinel-dast.json | kcadm create realms -f -
+  fi
 fi
 
 provision_client "$CLIENT_ID" "$JWKS1"

@@ -1,4 +1,4 @@
-"""Drive a fresh local FAPI plan with the disposable sentinel-dast fixture."""
+"""Drive a fresh local FAPI plan with the disposable sentinel-fapi fixture."""
 
 import argparse
 import asyncio
@@ -10,14 +10,16 @@ import re
 import ssl
 import time
 from pathlib import Path
-from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, build_opener
+from urllib.parse import quote
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
 from cryptography import x509
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from playwright.async_api import async_playwright
 
 SUITE = "https://localhost:8444/"
-REALM = "https://keycloak:8443/realms/sentinel-dast/"
+API = "https://127.0.0.1:8444/api/"
+REALM = "https://keycloak:8445/realms/sentinel-fapi/"
 AUTH = REALM + "protocol/openid-connect/auth"
 LOGIN = REALM + "login-actions/authenticate"
 
@@ -35,13 +37,46 @@ def pin(path):
     return base64.b64encode(hashlib.sha256(key).digest()).decode()
 
 
-def redirect(identifier):
+def suite_client():
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.load_verify_locations(cafile="infra/fapi-conformance/certs/ca.crt")
-    client = build_opener(ProxyHandler({}), NoRedirect(), HTTPSHandler(context=ctx))
-    with client.open(SUITE + "api/log/" + identifier, timeout=12) as response:
-        logs = json.load(response)
-    return logs[-1].get("redirect_to") if logs else None
+    return build_opener(ProxyHandler({}), NoRedirect(), HTTPSHandler(context=ctx))
+
+
+def next_step(identifier):
+    client = suite_client()
+    with client.open(API + "info/" + identifier, timeout=12) as response:
+        status = json.load(response)["status"]
+    if status != "WAITING":
+        return status, None
+    with client.open(API + "runner/" + identifier, timeout=12) as response:
+        browser = json.load(response)["browser"]
+    return status, redirect(browser)
+
+
+def redirect(browser):
+    urls = browser.get("urls", [])
+    if urls:
+        return len(browser.get("visited", [])), urls[0]
+
+
+def record_visit(identifier, url):
+    endpoint = f"{API}runner/browser/{identifier}/visit?url={quote(url, safe='')}"
+    with suite_client().open(Request(endpoint, method="POST"), timeout=12):
+        pass
+
+
+def submit_error(identifier, png):
+    client = suite_client()
+    endpoint = API + "log/" + identifier + "/images"
+    with client.open(endpoint, timeout=12) as response:
+        slots = [x["upload"] for x in json.load(response) if x.get("upload")]
+    if len(slots) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]+", slots[0]):
+        return "manual"
+    data = b"data:image/png;base64," + base64.b64encode(png)
+    request = Request(endpoint + "/" + slots[0], data, {"Content-Type": "text/plain"})
+    with client.open(request, timeout=12):
+        return "evidence submitted"
 
 
 async def restrict(route):
@@ -51,7 +86,7 @@ async def restrict(route):
         await route.abort()
 
 
-async def drive(browser, user, url, module):
+async def drive(browser, user, url, module, identifier, first):
     context = await browser.new_context(service_workers="block")
     try:
         await context.route("**/*", restrict)
@@ -59,6 +94,10 @@ async def drive(browser, user, url, module):
         page.set_default_timeout(12000)
         await page.goto(url, wait_until="domcontentloaded")
         form = page.locator("#kc-form-login")
+        await asyncio.to_thread(record_visit, identifier, url)
+        if first and module.endswith("-prior-to-auth-completion-succeeds"):
+            await form.wait_for(state="visible")
+            return "login opened"
         if await form.count():
             if await form.evaluate("f => f.action.split('?')[0]") != LOGIN:
                 return "unexpected form"
@@ -74,6 +113,9 @@ async def drive(browser, user, url, module):
                     user["credentials"][0]["value"]
                 )
                 await form.locator("[type=submit]").first.click()
+        if page.url.startswith(REALM) and await page.locator("#kc-error-message").is_visible():
+            png = await page.locator("#kc-error-message").screenshot()
+            return await asyncio.to_thread(submit_error, identifier, png)
         await page.wait_for_url(SUITE + "test/**", wait_until="domcontentloaded")
         await page.wait_for_load_state("networkidle")
         return "callback"
@@ -81,7 +123,7 @@ async def drive(browser, user, url, module):
         await context.close()
 
 
-async def main(root, timeout):
+async def main(root, timeout, ready_file=None):
     ids = root / "runner-ids.tsv"
     if root.exists() and any(root.iterdir()):
         raise SystemExit("Start before the runner with a fresh artifact directory")
@@ -93,19 +135,38 @@ async def main(root, timeout):
             pin, ["infra/certs/keycloak.crt", "infra/fapi-conformance/certs/server.crt"]
         )
     )
-    limit = asyncio.Semaphore(3)
+    # Modules in a plan can share a proof key and rotate the same resource nonce.
+    limit = asyncio.Semaphore(1)
 
     async def attempt(identifier, module):
-        for _ in range(12):
+        seen = set()
+        outcome = "no redirect"
+        while time.monotonic() < end and not (root / "fapi-result.json").exists():
             await asyncio.sleep(1)
-            url = await asyncio.to_thread(redirect, identifier)
-            if not url:
+            status, step = await asyncio.to_thread(next_step, identifier)
+            if status == "FINISHED":
+                return outcome
+            if status == "INTERRUPTED":
+                return "interrupted"
+            if not step or step in seen:
                 continue
+            _, url = step
             if url.split("?")[0] != AUTH:
                 return "manual"
             async with limit:
-                return await drive(browser, user, url, module)
-        return "no redirect"
+                outcome = await drive(browser, user, url, module, identifier, not seen)
+                if outcome not in ("callback", "evidence submitted", "login opened"):
+                    return outcome
+                seen.add(step)
+                # This module drives many resource calls after the callback.
+                # Keep the shared nonce stable until it finishes the batch.
+                if module.endswith("-dpop-negative-tests"):
+                    while time.monotonic() < end:
+                        state, pending = await asyncio.to_thread(next_step, identifier)
+                        if state in ("FINISHED", "INTERRUPTED") or pending:
+                            break
+                        await asyncio.sleep(0.5)
+        return "unfinished"
 
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(
@@ -116,6 +177,8 @@ async def main(root, timeout):
                 "--ignore-certificate-errors-spki-list=" + pins,
             ],
         )
+        if ready_file:
+            ready_file.touch(exist_ok=False)
         jobs = {}
         end = time.monotonic() + timeout
         while time.monotonic() < end:
@@ -138,8 +201,9 @@ async def main(root, timeout):
                 r if isinstance(r, str) else type(r).__name__ for r in results
             )
         )
+        completed = ("callback", "no redirect", "evidence submitted")
         for job, result in zip(jobs.values(), results, strict=True):
-            if result not in ("callback", "no redirect"):
+            if result not in completed:
                 # Playwright errors may include authorization URLs.
                 print(
                     job.get_name(),
@@ -148,7 +212,7 @@ async def main(root, timeout):
         if (
             not (root / "fapi-result.json").exists()
             or "callback" not in results
-            or any(r not in ("callback", "no redirect") for r in results)
+            or any(r not in completed for r in results)
         ):
             raise SystemExit(1)
 
@@ -157,5 +221,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("artifacts", type=Path)
     parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--ready-file", type=Path)
     args = parser.parse_args()
-    asyncio.run(main(args.artifacts, args.timeout))
+    asyncio.run(main(args.artifacts, args.timeout, args.ready_file))

@@ -61,15 +61,22 @@ fapi-conformance:
 FAPI_COMPOSE = infra/fapi-conformance/docker-compose.yml
 FAPI_ENV     = infra/fapi-conformance/.env
 
-.PHONY: fapi-certs fapi-up fapi-down fapi-suite-logs fapi-conformance-local
+.PHONY: fapi-certs fapi-resource fapi-up fapi-down fapi-suite-logs fapi-conformance-local
 
 fapi-certs:  ## Generate self-signed certs for the local OIDF suite
 	@test -s infra/certs/ca.crt || bash infra/certs/generate-certs.sh
 	bash infra/fapi-conformance/certs/generate-fapi-certs.sh
 
-fapi-up: fapi-certs  ## Start the local OIDF Conformance Suite
+fapi-resource: fapi-certs  ## Publish the managed sample for local resource tests
+	bash infra/certs/generate-fapi-resource.sh
+	bash infra/fapi-conformance/build-mapper.sh
+	dotnet restore samples/Sentinel.Sample.MinimalApi/Sentinel.Sample.MinimalApi.csproj --locked-mode
+	dotnet publish samples/Sentinel.Sample.MinimalApi/Sentinel.Sample.MinimalApi.csproj -c Release --no-restore -p:PublishAot=false -p:PublishTrimmed=false -p:SkipGetBuildVersion=true -p:NBGV_Disable=true -o artifacts/local-check/rs
+
+fapi-up: fapi-resource  ## Start the local OIDF Conformance Suite
 	@test -f $(FAPI_ENV) || { cp $(FAPI_ENV).example $(FAPI_ENV); echo "Created $(FAPI_ENV) — edit FAPI_SUITE_TOKEN, then re-run 'make fapi-up'"; exit 1; }
-	docker compose -f $(FAPI_COMPOSE) --env-file $(FAPI_ENV) up -d --build
+	docker compose -f $(FAPI_COMPOSE) --env-file $(FAPI_ENV) --profile resource up -d --build
+	docker compose -f $(FAPI_COMPOSE) --env-file $(FAPI_ENV) --profile resource restart sentinel-api fapi-proxy
 	@echo "Waiting for suite to become healthy..."
 	@port=$$(docker compose -f $(FAPI_COMPOSE) --env-file $(FAPI_ENV) port fapi-proxy 8443 | cut -d: -f2 | tr -d '\r'); \
 	for i in $$(seq 1 60); do \
@@ -81,14 +88,14 @@ fapi-up: fapi-certs  ## Start the local OIDF Conformance Suite
 	echo "ERROR: suite did not become healthy (see: make fapi-suite-logs)"; exit 1
 
 fapi-down:  ## Tear down the local OIDF Conformance Suite
-	docker compose -f $(FAPI_COMPOSE) down -v --remove-orphans
+	docker compose -f $(FAPI_COMPOSE) --profile resource down -v --remove-orphans
 
 fapi-suite-logs:  ## Tail local OIDF suite logs
 	docker compose -f $(FAPI_COMPOSE) logs -f conformance-server
 
 fapi-conformance-local:  ## Run FAPI 2.0 conformance against the local stack
 	@test -f $(FAPI_ENV) || { echo "ERROR: $(FAPI_ENV) missing. Run 'make fapi-up' first."; exit 1; }
-	FAPI_MODE=local \
+	DOCKER_FALLBACK=true KC_TRUSTSTORE_HOST="$(CURDIR)/infra/fapi-conformance/certs/truststore.p12" FAPI_MODE=local \
 	FAPI_PROXY_PORT=$$(grep '^FAPI_PROXY_PORT=' $(FAPI_ENV) | cut -d= -f2-) \
 	FAPI_SUITE_TOKEN=$$(grep '^FAPI_SUITE_TOKEN=' $(FAPI_ENV) | cut -d= -f2-) \
 	ISSUER_URL=$$(grep '^KEYCLOAK_ISSUER=' $(FAPI_ENV) | cut -d= -f2-) \

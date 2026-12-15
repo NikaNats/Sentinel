@@ -28,7 +28,7 @@
 #   FAPI_SUITE_TOKEN  API token for plan creation (remote mode only)
 #   ISSUER_URL        Keycloak issuer under test, e.g.
 #                     https://keycloak.staging.sentinel.io/realms/sentinel-dast
-#                     LOCAL: https://host.docker.internal:8443/realms/sentinel-dast
+#                     LOCAL: https://keycloak:8445/realms/sentinel-fapi
 #                     (the suite must be able to reach it)
 #   RESOURCE_URL      public Sentinel API base URL used by DPoP resource tests
 #   FAPI_CLIENT_ID    conformance client id (default: sentinel-fapi-conformance)
@@ -64,7 +64,7 @@ if [ -f "$FAPI_ENV_FILE" ]; then
   done < "$FAPI_ENV_FILE"
 fi
 
-FAPI_MODE="${FAPI_MODE:-local}"
+export FAPI_MODE="${FAPI_MODE:-local}"
 case "$FAPI_MODE" in
   local)
     SUITE_URL="${FAPI_SUITE_URL:-https://localhost:${FAPI_PROXY_PORT:-8444}}"

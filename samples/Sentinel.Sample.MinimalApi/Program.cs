@@ -386,6 +386,21 @@ app.UseAuthorization();
 if (isDevelopment)
 {
     app.MapOpenApi();
+    if (app.Configuration.GetValue<bool>("Fapi:EnableLocalResource"))
+    {
+        app.MapGet("/fapi/resource", (HttpContext context) =>
+        {
+            if (context.Items["dpop.jkt"] is not string { Length: > 0 } ||
+                !context.Request.Headers.Authorization.ToString().StartsWith("DPoP ", StringComparison.OrdinalIgnoreCase))
+                return Results.Unauthorized();
+
+            const string header = "x-fapi-interaction-id";
+            var supplied = context.Request.Headers[header].ToString();
+            context.Response.Headers[header] = Guid.TryParseExact(supplied, "D", out _) ? supplied : Guid.NewGuid().ToString("D");
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Text("""{"account":"synthetic-account"}""", "application/json");
+        }).RequireAuthorization();
+    }
     app.MapPrometheusScrapingEndpoint();
     app.MapScalarApiReference("/docs", options =>
     {

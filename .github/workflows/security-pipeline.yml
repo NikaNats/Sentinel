@@ -513,75 +513,66 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Generate Keycloak CA before the suite truststore and start AS stack
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install local browser driver
         run: |
-          bash infra/certs/generate-certs.sh
-          bash infra/fapi-conformance/certs/generate-fapi-certs.sh
-          docker compose up -d keycloak redis
-          for i in $(seq 1 60); do
-            if curl -sf --cacert infra/certs/ca.crt https://localhost:8443/realms/sentinel-dast/.well-known/openid-configuration > /dev/null 2>&1; then
-              echo "✓ Keycloak is up"
-              break
-            fi
-            [ "$i" -eq 60 ] && { echo "Keycloak failed to start"; docker compose logs keycloak; exit 1; }
-            sleep 3
-          done
+          python3 -m venv "$RUNNER_TEMP/fapi-venv"
+          source "$RUNNER_TEMP/fapi-venv/bin/activate"
+          pip install playwright==1.61.0 cryptography==46.0.5
+          python tests/scripts/test_fapi_local_browser.py
+          echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
 
       - name: Create .env for local suite
         run: |
           cp infra/fapi-conformance/.env.example infra/fapi-conformance/.env
           TOKEN=$(openssl rand -hex 32)
-          sed -i "s/REPLACE_ME_WITH_RANDOM_HEX/${TOKEN}/" infra/fapi-conformance/.env
-          echo "FAPI_SUITE_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+          ADMIN_PASSWORD=$(openssl rand -hex 32)
+          echo "::add-mask::$TOKEN"
+          echo "::add-mask::$ADMIN_PASSWORD"
+          sed -i -e "s/REPLACE_ME_WITH_RANDOM_HEX/$TOKEN/" \
+            -e "s/^KC_ADMIN_PASSWORD=.*/KC_ADMIN_PASSWORD=$ADMIN_PASSWORD/" infra/fapi-conformance/.env
 
       - name: Start OIDF Conformance Suite
         run: |
-          docker compose -f infra/fapi-conformance/docker-compose.yml \
-            --env-file infra/fapi-conformance/.env up -d --build
-          for i in $(seq 1 90); do
-            if curl -sf --cacert infra/fapi-conformance/certs/ca.crt https://localhost:8444/actuator/health > /dev/null 2>&1; then
-              echo "✓ OIDF suite is up"
-              break
-            fi
-            [ "$i" -eq 90 ] && { echo "Suite failed to start"; docker compose -f infra/fapi-conformance/docker-compose.yml logs conformance-server; exit 1; }
-            sleep 2
-          done
+          make fapi-up
 
-      - name: Run FAPI 2.0 Conformance (local pre-flight)
+      - name: Run interactive FAPI plan against Sentinel
         env:
-          FAPI_MODE: local
-          FAPI_SUITE_URL: https://localhost:8444
-          FAPI_SUITE_TOKEN: ${{ env.FAPI_SUITE_TOKEN }}
-          ISSUER_URL: https://keycloak:8443/realms/sentinel-dast
-          # This job starts only the authorization server. Hosted runs target Sentinel.
-          RESOURCE_URL: https://keycloak:8443/realms/sentinel-dast/protocol/openid-connect/userinfo
-          FAPI_CLIENT_ID: sentinel-fapi-conformance
-          FAPI_CLIENT2_ID: sentinel-fapi-conformance-mixup
-          FAPI_PROVISION_HOOK: infra/keycloak/scripts/provision-fapi-conformance-clients.sh
-          DOCKER_FALLBACK: "true"
-          KC_ADMIN_URL: https://localhost:8443
-          KC_ADMIN_USER: admin
-          KC_ADMIN_PASSWORD: admin
-          KC_REALM: sentinel-dast
-          KC_TRUSTSTORE_HOST: ${{ github.workspace }}/infra/fapi-conformance/certs/truststore.p12
-          KC_TRUSTSTORE_PASS: sentinel-fapi
+          ARTIFACTS_DIR: artifacts/fapi/local
           FAPI_MAX_POLL: 2400
           FAPI_POLL_INTERVAL: 15
-        run: bash infra/dast/scripts/run-fapi-conformance.sh
+        run: |
+          python tests/scripts/fapi_local_browser.py "$ARTIFACTS_DIR" --timeout 2700 --ready-file "$RUNNER_TEMP/browser-ready" &
+          driver=$!
+          trap 'kill "$driver" 2>/dev/null || true' EXIT
+          for i in {1..60}; do
+            test -f "$RUNNER_TEMP/browser-ready" && break
+            kill -0 "$driver" || exit 1
+            sleep 1
+          done
+          test -f "$RUNNER_TEMP/browser-ready"
+          make fapi-conformance-local
+          wait "$driver"
+          trap - EXIT
 
       - name: Upload FAPI conformance evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: fapi-local-preflight-evidence-${{ github.sha }}
-          path: artifacts/fapi/
-          retention-days: 365
+          path: artifacts/fapi/local/fapi-result.json
+          retention-days: 14
 
       - name: Tear down suite + AS stack
         if: always()
         run: |
-          docker compose -f infra/fapi-conformance/docker-compose.yml down -v --remove-orphans || true
-          docker compose down -v --remove-orphans || true
+          make fapi-down
 
   release-evidence:
     if: startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/v')

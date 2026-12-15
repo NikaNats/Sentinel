@@ -249,9 +249,7 @@ public sealed class DpopValidationMiddlewareSecurityTests
         context.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
     }
 
-    [Fact(DisplayName =
-        "🛡️ Concurrency: When nonce atomic consumption fails (TOCTOU), issues new rotated challenge nonce")]
-    public async Task InvokeAsync_WhenNonceConsumptionFails_IssuesNewChallengeNonce()
+    private (string Proof, string Thumbprint) CreateSignedProof()
     {
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var key = new ECDsaSecurityKey(ecdsa);
@@ -279,11 +277,36 @@ public sealed class DpopValidationMiddlewareSecurityTests
         };
 
         var dpopProof = CreateAsymmetricToken(key, SecurityAlgorithms.EcdsaSha256, header, payload);
-        var context = CreateHttpContextWithHeaders("DPoP access-token", dpopProof);
-
         using var jwkDoc = JsonDocument.Parse(
             JsonSerializer.Serialize(header["jwk"], DpopMiddlewareTestJsonContext.Default.DictionaryStringObject));
-        var thumbprint = _thumbprintComputer.Compute(jwkDoc.RootElement);
+        return (dpopProof, _thumbprintComputer.Compute(jwkDoc.RootElement));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InvokeAsync_DuplicateProofs_RejectBeforeNonceLookup(bool folded)
+    {
+        var (proof, _) = CreateSignedProof();
+        var context = CreateHttpContextWithHeaders("DPoP access-token", proof);
+        context.Request.Headers["DPoP"] = folded
+            ? new Microsoft.Extensions.Primitives.StringValues($"{proof}, {proof}")
+            : new Microsoft.Extensions.Primitives.StringValues(new[] { proof, proof });
+        var middleware = new DpopValidationMiddleware(_ => throw new InvalidOperationException(),
+            _thumbprintComputer, _timeProvider, _l1Cache, NullLogger<DpopValidationMiddleware>.Instance, _dpopOptions);
+
+        await middleware.InvokeAsync(context, _validatorMock.Object, _nonceStoreMock.Object);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+        _nonceStoreMock.VerifyNoOtherCalls();
+        _validatorMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task InvokeAsync_WhenNonceConsumptionFails_IssuesNewChallengeNonce()
+    {
+        var (proof, thumbprint) = CreateSignedProof();
+        var context = CreateHttpContextWithHeaders("DPoP access-token", proof);
 
         _nonceStoreMock
             .Setup(x => x.GetNonceAsync(thumbprint, It.IsAny<CancellationToken>()))

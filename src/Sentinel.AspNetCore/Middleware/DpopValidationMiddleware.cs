@@ -123,9 +123,10 @@ internal sealed class DpopValidationMiddleware
         }
 
         var dpopHeaderValues = context.Request.Headers["DPoP"];
-        if (dpopHeaderValues.Count == 0)
+        if (dpopHeaderValues.Count != 1 || dpopHeaderValues[0]?.Contains(',') == true)
         {
-            await EnforceConstantTimeFailureAsync(startTimestamp, context, "missing_dpop_proof")
+            await EnforceConstantTimeFailureAsync(startTimestamp, context,
+                    dpopHeaderValues.Count == 0 ? "missing_dpop_proof" : "invalid_dpop_proof")
                 .ConfigureAwait(false);
             return;
         }
