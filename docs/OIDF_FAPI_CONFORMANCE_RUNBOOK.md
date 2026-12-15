@@ -194,7 +194,19 @@ Development and Fapi__EnableLocalResource=true. It exercises JWT and DPoP
 validation. Keycloak UserInfo is checked separately for identity claims.
 
 The hook creates sentinel-fapi from a synthetic DAST user and provisions two
-confidential clients. The local mapper minimizes claims before signing. The
+confidential suite clients. A separate confidential resource client named
+`sentinel-api` has login and service account flows disabled. The resource
+checks token activity online after JWT and DPoP validation to detect
+revocation after code reuse. The mapper build generates its credential in
+`artifacts/local-check/introspection.secret`. Keep it out of reports. Rotate
+it by recreating the disposable realm and resource with a fresh secret.
+
+Only the local resource opts into `DPoP__UseServerNonceTime`. It uses the
+short lifetime of a matching server nonce for freshness and atomically
+consumes it before dispatch. Without a matching store lookup the normal
+client timestamp check applies. JTI replay checks remain enabled.
+
+The local mapper minimizes claims before signing. The
 realm permits retries of sender-constrained refresh tokens per
 [FAPI 2.0 §5.3.2.1](https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1).
 The Docker CLI fallback shares Keycloak's network namespace. Use the local
@@ -229,19 +241,35 @@ verification is separate.
 
 The Keycloak 26.6.4 and Sentinel resource run finished all 53 runners.
 Happy flow, user rejection and identity claims passed. The runner exited 1
-with 42 PASSED, 6 REVIEW, 4 WARNING and 1 SKIPPED.
+with 46 PASSED, 6 REVIEW, 0 WARNING and 1 SKIPPED (plan `OLDYG71sGUZYy`).
+All four former warnings passed, including code reuse and DPoP clock skew.
+The other two now receive HTTP 400 for unsupported response types. This
+depends on the local `CodeOnlyPar` Keycloak extension, which validates
+form grants after client authentication. It uses the internal OIDC extension
+SPI. Retest it on every Keycloak upgrade. These results apply only to the
+customized fixture and do not establish hosted conformance.
 
-* Review the six browser captures for state handling, unsigned authorization
-  without PAR, and four request URI lifecycle cases. Submission alone does
-  not establish that the page shows the expected error.
-* Two unsupported response types returned HTTP 401 at PAR. The suite
-  expected HTTP 400. Check the provider response before changing client policy.
-* After authorization code reuse, the resource still accepted the issued
-  access token. Verify provider revocation propagation to the resource.
-* Two DPoP requests expected to succeed returned HTTP 401. Preserve proof
-  freshness checks when investigating clock skew.
-* Discovery offered no distinct mTLS token endpoint alias, so the suite
-  skipped the non-alias holder-of-key test.
+The suite requires review of the six browser captures. Check the captures
+in the exported plan alongside the corresponding request logs.
+
+| Scenario | Observed Keycloak page | Assessment |
+|---|---|---|
+| State outside the request object | Missing required PAR parameters | The page does not identify missing state as requested by the suite. |
+| Unsigned request without PAR | Missing request_uri | Consistent with rejection. |
+| Retry before login completes | PAR not found or already used | Mismatch. The second login page was expected. |
+| Reuse after completion | PAR not found or already used | Consistent with rejection. |
+| Expired request URI | PAR not found or already used | The trace confirms a 60-second wait before rejection. |
+| Different client | Invalid Request | The trace confirms the switch to sentinel-fapi-conformance-mixup before rejection. |
+
+Keycloak 26.6.4 consumes the PAR record in `AuthzEndpointParParser` on
+initial lookup. The early retry needs provider support for resuming a
+pending authorization while preventing reuse after completion. Keep the
+single-use check enabled.
+
+The non-alias holder-of-key module was skipped because discovery offers
+no distinct mTLS token endpoint. It needs an actual separate mTLS endpoint
+with client certificate enforcement and corresponding discovery metadata.
+The DPoP-only run cannot establish that result.
 
 The local mapper omits session identifiers from ID tokens and UserInfo for
 these synthetic clients. The access token retains its session binding.

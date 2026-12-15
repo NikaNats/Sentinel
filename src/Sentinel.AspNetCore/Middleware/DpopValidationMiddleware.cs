@@ -75,7 +75,9 @@ internal sealed class DpopValidationMiddleware
 
         var options = dpopOptions?.Value ?? throw new ArgumentNullException(nameof(dpopOptions));
         _allowedAlgorithms = new HashSet<string>(options.AllowedAlgorithms, StringComparer.OrdinalIgnoreCase);
-        _nonceTtl = TimeSpan.FromMinutes(5);
+        _nonceTtl = options.UseServerNonceTime
+            ? TimeSpan.FromSeconds(options.ProofLifetimeSeconds)
+            : TimeSpan.FromMinutes(5);
         _supportedAlgsHeaderValue = string.Join(' ', options.AllowedAlgorithms);
     }
 

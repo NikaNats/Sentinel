@@ -42,6 +42,7 @@ services:
     networks: [fapi-net]
     volumes:
       - ../../artifacts/local-check/rs:/app:ro
+      - ../../artifacts/local-check/introspection.secret:/run/secrets/introspection:ro
       - ../certs/resource.crt:/tls/resource.crt:ro
       - ../certs/resource.key:/tls/resource.key:ro
       - ../certs/ca.crt:/tls/ca.crt:ro
@@ -54,6 +55,7 @@ services:
       Kestrel__Certificates__Default__KeyPath: /tls/resource.key
       Security__TrustedRootCaPath: /tls/ca.crt
       Fapi__EnableLocalResource: "true"
+      DPoP__UseServerNonceTime: "true"
       Keycloak__Authority: https://keycloak:8445/realms/sentinel-fapi
       Sentinel__Redis__EndPoint: redis:6379
       Sentinel__Redis__KeyPrefix: "fapi:"

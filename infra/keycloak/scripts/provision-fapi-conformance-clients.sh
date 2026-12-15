@@ -197,11 +197,14 @@ if [[ "${FAPI_MODE:-}" == local && "$KC_REALM" == sentinel-fapi ]]; then
   [[ "$KC_ADMIN_URL" == https://localhost:8445 ]] || exit 1
   # A disposable fixture only. Keep the DAST realm's separate nonce policy intact.
   if ! kcadm get realms/sentinel-fapi --fields realm >/dev/null 2>&1; then
-    jq -c '
+    [[ $(<artifacts/local-check/introspection.secret) =~ ^[a-f0-9]{64}$ ]] || exit 1
+    jq -c --rawfile secret artifacts/local-check/introspection.secret '
       .realm = "sentinel-fapi" |
       .displayName = "Sentinel FAPI (synthetic data only)" |
       .users = [.users[0]] |
-      .clients = [] |
+      .clients = [{clientId:"sentinel-api",clientAuthenticatorType:"client-secret",
+        secret:($secret | rtrimstr("\n")),publicClient:false,standardFlowEnabled:false,
+        implicitFlowEnabled:false,directAccessGrantsEnabled:false,serviceAccountsEnabled:false}] |
       # Bind the synthetic user properties in their respective OIDC scopes.
       (.clientScopes[] | select(.name=="profile") | .protocolMappers) |=
         (. + [(.[] | select(.name=="username")) as $base |

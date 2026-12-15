@@ -33,6 +33,13 @@ public sealed class DPoPOptions
     public bool RequireNonce { get; set; }
 
     /// <summary>
+    /// Use the lifetime of a matching server-issued nonce as the freshness bound
+    /// (RFC 9449 section 11.1). Requires a short-lived, single-use nonce store.
+    /// Direct validation without a store lookup retains the client timestamp check.
+    /// </summary>
+    public bool UseServerNonceTime { get; set; }
+
+    /// <summary>
     ///     Gets or sets allowed JWS algorithms for proof JWTs.
     ///     STRICT FAPI 2.0 INVARIANT: restricted to PS256 and ES256 only.
     /// </summary>

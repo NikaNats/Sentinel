@@ -388,10 +388,26 @@ if (isDevelopment)
     app.MapOpenApi();
     if (app.Configuration.GetValue<bool>("Fapi:EnableLocalResource"))
     {
-        app.MapGet("/fapi/resource", (HttpContext context) =>
+        app.MapGet("/fapi/resource", async (HttpContext context, IHttpClientFactory factory) =>
         {
             if (context.Items["dpop.jkt"] is not string { Length: > 0 } ||
                 !context.Request.Headers.Authorization.ToString().StartsWith("DPoP ", StringComparison.OrdinalIgnoreCase))
+                return Results.Unauthorized();
+
+            // JWT validation alone cannot observe a session revoked after code reuse.
+            using var client = factory.CreateClient("fapi-introspection");
+            using var body = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["token"] = context.Request.Headers.Authorization.ToString()[5..].Trim()
+            });
+            using var response = await client.PostAsync(client.BaseAddress, body, context.RequestAborted);
+            if (!response.IsSuccessStatusCode)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+            using var payload = System.Text.Json.JsonDocument.Parse(
+                await response.Content.ReadAsByteArrayAsync(context.RequestAborted));
+            if (!payload.RootElement.TryGetProperty("active", out var active) ||
+                active.ValueKind != System.Text.Json.JsonValueKind.True)
                 return Results.Unauthorized();
 
             const string header = "x-fapi-interaction-id";

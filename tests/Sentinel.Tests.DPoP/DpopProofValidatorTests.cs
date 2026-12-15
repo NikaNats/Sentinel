@@ -456,6 +456,33 @@ public sealed class DpopProofValidatorTests : IDisposable
         result.ErrorMessage.Should().Be("use_dpop_nonce");
     }
 
+    [Theory]
+    [InlineData(3600)]
+    [InlineData(-3600)]
+    public async Task ServerTimeRequiresFreshMatchingStoreNonce(int offset)
+    {
+        var proof = CreateSignedProof("GET", "https://api.io/t", "fresh",
+            iat: _timeProvider.GetUtcNow().AddSeconds(offset));
+        var request = new DpopValidationRequest(proof, "GET", new Uri("https://api.io/t"));
+        Task<string?> Lookup(CancellationToken _) => Task.FromResult<string?>("fresh");
+
+        (await _validator.ValidateWithNonceLookupAsync(request, Lookup, TestCancellationToken))
+            .ErrorMessage.Should().Be("iat_out_of_bounds");
+        _dpopOptions.Value.UseServerNonceTime = true;
+        var supplied = new DpopValidationRequest(proof, "GET", new Uri("https://api.io/t"),
+            expectedNonce: "fresh");
+        (await _validator.ValidateAsync(supplied, TestCancellationToken))
+            .ErrorMessage.Should().Be("iat_out_of_bounds");
+        (await _validator.ValidateWithNonceLookupAsync(request, _ => Task.FromResult<string?>(null), TestCancellationToken))
+            .ErrorMessage.Should().Be("iat_out_of_bounds");
+        (await _validator.ValidateWithNonceLookupAsync(request, _ => Task.FromResult<string?>("other"), TestCancellationToken))
+            .ErrorMessage.Should().Be("use_dpop_nonce");
+        (await _validator.ValidateWithNonceLookupAsync(request, Lookup, TestCancellationToken))
+            .IsSuccess.Should().BeTrue();
+        (await _validator.ValidateWithNonceLookupAsync(request, Lookup, TestCancellationToken))
+            .ErrorMessage.Should().Be("jti_replay_detected");
+    }
+
     [Fact(DisplayName = "🔐 Nonce 4: RequireNonce=True and valid matching nonce MUST succeed")]
     public async Task ValidateAsync_RequireNonceTrue_ValidMatchingNonce_Succeeds()
     {

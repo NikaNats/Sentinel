@@ -65,6 +65,22 @@ internal static class SampleAuthentication
             return handler;
         };
 
+        if (isDevelopment && builder.Configuration.GetValue<bool>("Fapi:EnableLocalResource"))
+        {
+            var secret = File.ReadAllText("/run/secrets/introspection").Trim();
+            if (secret.Length != 64 || !secret.All(char.IsAsciiHexDigit))
+                throw new InvalidOperationException("Invalid local introspection credential.");
+
+            builder.Services.AddHttpClient("fapi-introspection", client =>
+            {
+                client.BaseAddress = new Uri($"{authority}/protocol/openid-connect/token/introspect");
+                client.Timeout = TimeSpan.FromSeconds(5);
+                client.MaxResponseContentBufferSize = 65536;
+                client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
+                    "Basic", Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes($"sentinel-api:{secret}")));
+            }).ConfigurePrimaryHttpMessageHandler(tls13HandlerFactory);
+        }
+
         var sharedTlsHandler = tls13HandlerFactory();
         builder.Services.AddSingleton<HttpMessageHandler>(sharedTlsHandler);
 

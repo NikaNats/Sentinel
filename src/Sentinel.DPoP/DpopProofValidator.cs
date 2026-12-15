@@ -239,8 +239,13 @@ public sealed class DpopProofValidator : IDpopProofValidator
                 return SecurityResultFactory.Failure<DpopValidationSuccess>("missing_iat");
             }
 
-            var iatTime = DateTimeOffset.FromUnixTimeSeconds(iat);
+            var issuedAt = DateTimeOffset.FromUnixTimeSeconds(iat);
             var now = _timeProvider.GetUtcNow();
+            // Only the trusted lookup path can attest freshness. Middleware must
+            // atomically consume this nonce before forwarding the request.
+            var serverTimed = _options.UseServerNonceTime && request.ExpectedNonce is null &&
+                              lookupNonce is not null && !string.IsNullOrWhiteSpace(expectedNonce);
+            var iatTime = serverTimed ? now : issuedAt;
             var skew = TimeSpan.FromSeconds(_options.AllowedClockSkewSeconds);
 
             if (iatTime < now.AddSeconds(-_options.ProofLifetimeSeconds).Subtract(skew) ||
