@@ -200,6 +200,29 @@ cat "$run_dir/fapi-evidence-manifest.txt"
 make fapi-down
 ```
 
+### Optional local browser driver
+
+Use only the disposable `sentinel-dast` realm with Keycloak on port 8443
+and the local suite on 8444. Install Chrome and the Python packages
+`playwright` and `cryptography` in a test environment. Start the driver
+from the repository root before starting the plan. Choose the same unused
+directory in both terminals for each run.
+
+```bash
+# Terminal 1
+python tests/scripts/fapi_local_browser.py artifacts/fapi/browser-01
+# Terminal 2
+ARTIFACTS_DIR=artifacts/fapi/browser-01 make fapi-conformance-local
+```
+
+The driver uses a separate browser context per module and the first fixture
+user. For user rejection it submits Keycloak's cancel parameter directly.
+This exercises server handling without testing whether the theme exposes
+a cancel button. Inspect pending multi-step interactions in the suite UI.
+Callback counts measure navigation only. Use the runner exit status and
+verified report for conformance. A run against Keycloak UserInfo does not
+exercise the Sentinel resource server. Never use this driver for hosted runs.
+
 **Topology & TLS trust:** the suite container joins the root stack network
 (`sentinel-fapi2-stack_default`, declared `external`), so it reaches the AS
 as `https://keycloak:8443` — the dev cert from `infra/certs/generate-certs.sh`
