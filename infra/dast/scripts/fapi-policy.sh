@@ -103,3 +103,14 @@ classify_fapi_results() {
        all(.[]; (.id | type == "string" and test("^\\S+$")) and .status == "FINISHED" and .result == "PASSED")
     then "PASSED" else "FAILED" end' | tr -d "\r"
 }
+
+# The suite also accepts unrelated invalid_request failures (e.g. missing DPoP).
+verify_mtls_rejection() {
+  jq -e '
+    .results | map(.src) as $steps |
+    ($steps | index("RemoveMTLSCertificates")) as $removed |
+    $removed != null and any(.[$removed+1:][];
+      .src == "ValidateErrorDescriptionFromTokenEndpointResponseError" and
+      .error_description == "Client Certification missing for MTLS HoK Token Binding")
+  ' "$1" >/dev/null
+}

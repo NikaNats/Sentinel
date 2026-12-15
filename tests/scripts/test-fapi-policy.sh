@@ -3,6 +3,14 @@ set -euo pipefail
 bash "$(dirname "$0")/test-fapi-readiness.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../infra/dast/scripts/fapi-policy.sh"
 
+probe_log='{"results":[{"src":"RemoveMTLSCertificates"},{"src":"ValidateErrorDescriptionFromTokenEndpointResponseError","error_description":"Client Certification missing for MTLS HoK Token Binding"}]}'
+verify_mtls_rejection - <<< "$probe_log"
+if verify_mtls_rejection - <<< "${probe_log/Client Certification missing for MTLS HoK Token Binding/DPoP proof is missing}" ||
+   verify_mtls_rejection - <<< "${probe_log/RemoveMTLSCertificates/OtherStep}"; then
+  echo 'Accepted insufficient mTLS evidence' >&2
+  exit 1
+fi
+
 configure_fapi_scopes <<< '{"client":{},"client2":{}}' |
   jq -e '.client.scope == "openid profile" and .client2.scope == .client.scope' >/dev/null
 configure_fapi_scopes <<< '{"client":{"scope":"openid email"},"client2":{"scope":"profile openid"}}' |

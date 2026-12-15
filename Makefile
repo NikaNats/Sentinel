@@ -76,7 +76,7 @@ fapi-resource: fapi-certs  ## Publish the managed sample for local resource test
 fapi-up: fapi-resource  ## Start the local OIDF Conformance Suite
 	@test -f $(FAPI_ENV) || { cp $(FAPI_ENV).example $(FAPI_ENV); echo "Created $(FAPI_ENV) — edit FAPI_SUITE_TOKEN, then re-run 'make fapi-up'"; exit 1; }
 	docker compose -f $(FAPI_COMPOSE) --env-file $(FAPI_ENV) --profile resource up -d --build
-	docker compose -f $(FAPI_COMPOSE) --env-file $(FAPI_ENV) --profile resource restart sentinel-api fapi-proxy
+	docker compose -f $(FAPI_COMPOSE) --env-file $(FAPI_ENV) --profile resource restart sentinel-api mtls-token fapi-proxy
 	@echo "Waiting for suite to become healthy..."
 	@port=$$(docker compose -f $(FAPI_COMPOSE) --env-file $(FAPI_ENV) port fapi-proxy 8443 | cut -d: -f2 | tr -d '\r'); \
 	for i in $$(seq 1 60); do \

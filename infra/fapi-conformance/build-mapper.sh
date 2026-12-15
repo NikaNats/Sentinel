@@ -20,4 +20,5 @@ docker cp "$cid:/opt/keycloak/lib/lib/main/jakarta.ws.rs.jakarta.ws.rs-api-3.1.0
 javac --release 21 -proc:none -classpath "$tmp/*" -d "$tmp/classes" infra/fapi-conformance/mapper/*.java
 echo io.sentinel.fapi.CodeOnlyPar > "$tmp/classes/META-INF/services/org.keycloak.protocol.oidc.ext.OIDCExtProviderFactory"
 echo io.sentinel.fapi.MinimalIdToken > "$tmp/classes/META-INF/services/org.keycloak.protocol.ProtocolMapper"
+echo io.sentinel.fapi.MtlsDiscovery > "$tmp/classes/META-INF/services/org.keycloak.wellknown.WellKnownProviderFactory"
 jar --create --file "$out/mapper.jar" -C "$tmp/classes" .

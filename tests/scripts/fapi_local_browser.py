@@ -6,6 +6,7 @@ import base64
 import collections
 import hashlib
 import json
+import os
 import re
 import ssl
 import time
@@ -20,6 +21,8 @@ from playwright.async_api import async_playwright
 SUITE = "https://localhost:8444/"
 API = "https://127.0.0.1:8444/api/"
 REALM = "https://keycloak:8445/realms/sentinel-fapi/"
+if os.environ.get("FAPI_LOCAL_MTLS_PROBE") == "true":
+    REALM = "https://keycloak:8445/realms/sentinel-fapi-mtls/"
 AUTH = REALM + "protocol/openid-connect/auth"
 LOGIN = REALM + "login-actions/authenticate"
 
@@ -86,41 +89,55 @@ async def restrict(route):
         await route.abort()
 
 
-async def drive(browser, user, url, module, identifier, first):
-    context = await browser.new_context(service_workers="block")
-    try:
-        await context.route("**/*", restrict)
-        page = await context.new_page()
-        page.set_default_timeout(12000)
-        await page.goto(url, wait_until="domcontentloaded")
-        form = page.locator("#kc-form-login")
-        await asyncio.to_thread(record_visit, identifier, url)
-        if first and module.endswith("-prior-to-auth-completion-succeeds"):
-            await form.wait_for(state="visible")
-            return "login opened"
-        if await form.count():
-            if await form.evaluate("f => f.action.split('?')[0]") != LOGIN:
-                return "unexpected form"
-            if module.endswith("-user-rejects-authentication"):
-                await form.evaluate("""f => {
-      const cancel = document.createElement('input');
-      cancel.name = 'cancel'; cancel.value = 'true';
-      f.append(cancel); f.requestSubmit();
-    }""")
-            else:
-                await form.locator("[name=username]").fill(user["username"])
-                await form.locator("[name=password]").fill(
-                    user["credentials"][0]["value"]
-                )
-                await form.locator("[type=submit]").first.click()
-        if page.url.startswith(REALM) and await page.locator("#kc-error-message").is_visible():
-            png = await page.locator("#kc-error-message").screenshot()
-            return await asyncio.to_thread(submit_error, identifier, png)
-        await page.wait_for_url(SUITE + "test/**", wait_until="domcontentloaded")
-        await page.wait_for_load_state("networkidle")
-        return "callback"
-    finally:
-        await context.close()
+# Only record known static page messages. Dynamic errors can contain sensitive data.
+ERROR_PAGES = {
+    "PAR not found. not issued or used multiple times.": "par-unavailable",
+    "Invalid Request": "invalid-request",
+    "request_uri not included.": "missing-request-uri",
+    "PAR request did not include necessary parameters": "missing-par-parameters",
+}
+
+
+async def drive(context, user, url, module, identifier, first, root):
+    # Keep the first login tab and its cookies alive during a pending PAR retry.
+    page = await context.new_page()
+    page.set_default_timeout(12000)
+    await page.goto(url, wait_until="domcontentloaded")
+    form = page.locator("#kc-form-login")
+    await asyncio.to_thread(record_visit, identifier, url)
+    if first and module.endswith("-prior-to-auth-completion-succeeds"):
+        await form.wait_for(state="visible")
+        return "login opened"
+    if await form.count():
+        if await form.evaluate("f => f.action.split('?')[0]") != LOGIN:
+            return "unexpected form"
+        if module.endswith("-user-rejects-authentication"):
+            await form.evaluate("""f => {
+  const cancel = document.createElement('input');
+  cancel.name = 'cancel'; cancel.value = 'true';
+  f.append(cancel); f.requestSubmit();
+}""")
+        else:
+            await form.locator("[name=username]").fill(user["username"])
+            await form.locator("[name=password]").fill(
+                user["credentials"][0]["value"]
+            )
+            await form.locator("[type=submit]").first.click()
+    error = page.locator("#kc-error-message")
+    if page.url.startswith(REALM) and await error.is_visible():
+        message = " ".join((await error.inner_text()).split())
+        observation = ERROR_PAGES.get(message)
+        if not observation:
+            return "manual"
+        png = await error.screenshot()
+        (root / f"review-{identifier}.json").write_text(json.dumps({
+            "module": module, "observation": observation,
+            "screenshot_sha256": hashlib.sha256(png).hexdigest(),
+        }), encoding="utf-8")
+        return await asyncio.to_thread(submit_error, identifier, png)
+    await page.wait_for_url(SUITE + "test/**", wait_until="domcontentloaded")
+    await page.wait_for_load_state("networkidle")
+    return "callback"
 
 
 async def main(root, timeout, ready_file=None):
@@ -139,6 +156,14 @@ async def main(root, timeout, ready_file=None):
     limit = asyncio.Semaphore(1)
 
     async def attempt(identifier, module):
+        context = await browser.new_context(service_workers="block")
+        try:
+            await context.route("**/*", restrict)
+            return await run_steps(context, identifier, module)
+        finally:
+            await context.close()
+
+    async def run_steps(context, identifier, module):
         seen = set()
         outcome = "no redirect"
         while time.monotonic() < end and not (root / "fapi-result.json").exists():
@@ -154,7 +179,7 @@ async def main(root, timeout, ready_file=None):
             if url.split("?")[0] != AUTH:
                 return "manual"
             async with limit:
-                outcome = await drive(browser, user, url, module, identifier, not seen)
+                outcome = await drive(context, user, url, module, identifier, not seen, root)
                 if outcome not in ("callback", "evidence submitted", "login opened"):
                     return outcome
                 seen.add(step)

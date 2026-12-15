@@ -241,7 +241,7 @@ verification is separate.
 
 The Keycloak 26.6.4 and Sentinel resource run finished all 53 runners.
 Happy flow, user rejection and identity claims passed. The runner exited 1
-with 46 PASSED, 6 REVIEW, 0 WARNING and 1 SKIPPED (plan `OLDYG71sGUZYy`).
+with 46 PASSED, 6 REVIEW, 0 WARNING and 1 SKIPPED (plan `Pqqr0GjkYstCT`).
 All four former warnings passed, including code reuse and DPoP clock skew.
 The other two now receive HTTP 400 for unsupported response types. This
 depends on the local `CodeOnlyPar` Keycloak extension, which validates
@@ -266,10 +266,29 @@ initial lookup. The early retry needs provider support for resuming a
 pending authorization while preventing reuse after completion. Keep the
 single-use check enabled.
 
-The non-alias holder-of-key module was skipped because discovery offers
-no distinct mTLS token endpoint. It needs an actual separate mTLS endpoint
-with client certificate enforcement and corresponding discovery metadata.
-The DPoP-only run cannot establish that result.
+The private_key_jwt + DPoP variant skips the non-alias holder-of-key test
+even when discovery publishes a separate alias. Preserve the original
+result. To run this one module separately, follow the same local steps
+with `FAPI_LOCAL_MTLS_PROBE=true` exported in both the browser and runner
+shells, using a new shared artifact directory. Unset it for the full plan.
+The probe provisions a separate `sentinel-fapi-mtls` realm with certificate
+binding. It requires the exported trace to show certificate removal and
+Keycloak's specific missing-certificate response. A generic OAuth rejection
+or missing DPoP proof fails this check.
+
+Run `python tests/scripts/verify_fapi_mtls.py -v` after provisioning the
+default realm. The Docker alias `https://mtls-token:8446` listens on host
+loopback port 8446 and accepts only token POSTs with a local CA-issued
+client certificate. The gateway terminates mTLS and verifies upstream TLS.
+It does not forward a certificate identity to Keycloak. These checks cover
+transport enforcement and refusal at the ordinary endpoint. Successful
+certificate-bound token issuance remains unverified.
+
+For each recognized error page the browser records a static observation
+and SHA-256 of the submitted PNG in `review-<runner-id>.json`. After export,
+run `python tests/scripts/verify_fapi_reviews.py "$ARTIFACTS_DIR"`.
+All six hashes matched in the run above. The separate mTLS probe passed
+(plan `a6daJSV5LkQ70`). Neither check changes the full plan verdict.
 
 The local mapper omits session identifiers from ID tokens and UserInfo for
 these synthetic clients. The access token retains its session binding.

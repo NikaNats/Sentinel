@@ -57,7 +57,7 @@ if ! command -v "$KCADM" >/dev/null 2>&1; then
   session=$(docker volume create)
   trap 'docker volume rm "$session" >/dev/null' EXIT
   network=host
-  if [[ "${FAPI_MODE:-}" == local && "$KC_REALM" == sentinel-fapi ]]; then
+  if [[ "${FAPI_MODE:-}" == local && ( "$KC_REALM" == sentinel-fapi || "$KC_REALM" == sentinel-fapi-mtls ) ]]; then
     network=container:fapi-keycloak
   fi
   cli=(docker run --rm -i -u root --network "$network" -v "$session:/root/.keycloak")
@@ -161,7 +161,7 @@ provision_client() {
         "pkce.code.challenge.method":"S256",
         "require.pushed.authorization.requests":"true"}}')
 
-  if [[ "${FAPI_MODE:-}" == local && "$KC_REALM" == sentinel-fapi ]]; then
+  if [[ "${FAPI_MODE:-}" == local && ( "$KC_REALM" == sentinel-fapi || "$KC_REALM" == sentinel-fapi-mtls ) ]]; then
     # Pin signing explicitly. Keycloak's blanket signing defaults would also
     # opt the clients into JWT UserInfo without a negotiated signing algorithm.
     body=$(jq -c '.attributes += {
@@ -177,13 +177,17 @@ provision_client() {
        config:{"access.token.claim":"true","id.token.claim":"true"}}
     ]' <<< "$body")
   fi
+  if [[ "${FAPI_MODE:-}" == local && "$KC_REALM" == sentinel-fapi-mtls ]]; then
+    body=$(jq -c '.attributes += {"dpop.bound.access.tokens":"false",
+      "tls.client.certificate.bound.access.tokens":"true"}' <<< "$body")
+  fi
   if [ -n "$existing" ]; then
     echo "    client exists (${existing}) - updating FAPI attributes"
     kcadm update "clients/$existing" -r "$KC_REALM" -b "$body"
   else
     kcadm create clients -r "$KC_REALM" -b "$body"
   fi
-  echo "    client '${client_id}' configured (PS256 private_key_jwt + DPoP + PKCE S256 + PAR required)"
+  echo "    client '${client_id}' configured (PS256 private_key_jwt + PKCE S256 + PAR required)"
 }
 
 echo "==> authenticating kcadm against ${KC_ADMIN_URL}"
@@ -193,13 +197,13 @@ else
   kcadm config credentials --server "$KC_ADMIN_URL" --realm master --user "$KC_ADMIN_USER" --password "$KC_ADMIN_PASSWORD" >/dev/null
 fi
 
-if [[ "${FAPI_MODE:-}" == local && "$KC_REALM" == sentinel-fapi ]]; then
+if [[ "${FAPI_MODE:-}" == local && ( "$KC_REALM" == sentinel-fapi || "$KC_REALM" == sentinel-fapi-mtls ) ]]; then
   [[ "$KC_ADMIN_URL" == https://localhost:8445 ]] || exit 1
   # A disposable fixture only. Keep the DAST realm's separate nonce policy intact.
-  if ! kcadm get realms/sentinel-fapi --fields realm >/dev/null 2>&1; then
+  if ! kcadm get "realms/$KC_REALM" --fields realm >/dev/null 2>&1; then
     [[ $(<artifacts/local-check/introspection.secret) =~ ^[a-f0-9]{64}$ ]] || exit 1
-    jq -c --rawfile secret artifacts/local-check/introspection.secret '
-      .realm = "sentinel-fapi" |
+    jq -c --arg realm "$KC_REALM" --rawfile secret artifacts/local-check/introspection.secret '
+      .realm = $realm |
       .displayName = "Sentinel FAPI (synthetic data only)" |
       .users = [.users[0]] |
       .clients = [{clientId:"sentinel-api",clientAuthenticatorType:"client-secret",
@@ -225,6 +229,9 @@ if [[ "${FAPI_MODE:-}" == local && "$KC_REALM" == sentinel-fapi ]]; then
         .config["id.token.claim"]) = "false" |
       # FAPI 2.0 5.3.2.1(9): confidential, sender-constrained clients retry refresh.
       .revokeRefreshToken = false |
+      if $realm == "sentinel-fapi-mtls" then
+        .clientProfiles.profiles[0].executors |= map(select(.executor != "dpop-bind-enforcer"))
+      else . end |
       .clientProfiles.profiles[0].executors |=
         (map(select(.executor != "secure-session" and .executor != "secure-signature-algorithm")) + [
           {executor:"secure-client-authentication-assertion",configuration:{}},

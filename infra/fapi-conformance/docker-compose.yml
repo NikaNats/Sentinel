@@ -23,16 +23,32 @@ services:
       KC_FEATURES: dpop,par
       KC_HTTP_ENABLED: "false"
       KC_HTTPS_PORT: 8445
+      KC_HTTPS_CLIENT_AUTH: request
+      KC_TRUSTSTORE_PATHS: /tls/ca.crt
       KC_HTTPS_PROTOCOLS: TLSv1.3
       KC_HTTPS_CERTIFICATE_FILE: /tls/keycloak.crt
       KC_HTTPS_CERTIFICATE_KEY_FILE: /tls/keycloak.key
     ports:
       - "127.0.0.1:8445:8445"
     volumes:
+      - ../certs/ca.crt:/tls/ca.crt:ro
       - ../certs/keycloak.crt:/tls/keycloak.crt:ro
       - ../certs/keycloak.key:/tls/keycloak.key:ro
       - ../../artifacts/local-check/mapper.jar:/opt/keycloak/providers/mapper.jar:ro
     command: ["start-dev"]
+
+  mtls-token:
+    profiles: ["resource"]
+    image: nginx:1.27-alpine
+    networks: [fapi-net]
+    depends_on: [keycloak]
+    ports:
+      - "127.0.0.1:8446:8446"
+    volumes:
+      - ./nginx/mtls-token.conf:/etc/nginx/nginx.conf:ro
+      - ../certs/mtls-token.crt:/tls/server.crt:ro
+      - ../certs/mtls-token.key:/tls/server.key:ro
+      - ../certs/ca.crt:/tls/ca.crt:ro
 
   sentinel-api:
     profiles: ["resource"]

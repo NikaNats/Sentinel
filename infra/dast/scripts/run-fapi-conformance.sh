@@ -225,6 +225,22 @@ echo "    suite is up."
 # ---------------------------------------------------------------------------
 VARIANT_JSON='{"openid":"openid_connect","client_auth_type":"private_key_jwt","sender_constrain":"dpop","fapi_profile":"plain_fapi"}'
 
+# Supplemental fixture probe only. Never submit local TLS keys to a hosted suite.
+probe=${FAPI_LOCAL_MTLS_PROBE:-false}
+if [[ "$probe" == true ]]; then
+  if [[ "$FAPI_MODE" != local || "$SUITE_URL" != https://localhost:8444 ||
+        "$ISSUER_URL" != https://keycloak:8445/realms/sentinel-fapi ||
+        "${KC_REALM:-}" != sentinel-fapi || -n "${FAPI_PLAN_CONFIG:-}" ]]; then
+    echo "::error::mTLS probe requires the disposable local FAPI stack." >&2
+    exit 1
+  fi
+  export KC_REALM=sentinel-fapi-mtls
+  ISSUER_URL=https://keycloak:8445/realms/sentinel-fapi-mtls
+  RESOURCE_URL="$ISSUER_URL/protocol/openid-connect/userinfo"
+  CLIENT_ID=sentinel-fapi-mtls
+  CLIENT2_ID=sentinel-fapi-mtls-mixup
+  VARIANT_JSON=$(jq -c '.sender_constrain = "mtls"' <<< "$VARIANT_JSON")
+fi
 if [ -n "${FAPI_PLAN_CONFIG:-}" ]; then
   CONFIG_JSON=$(cat "$FAPI_PLAN_CONFIG")
 else
@@ -247,6 +263,12 @@ if [ -n "${FAPI_CLIENT2_PRIVATE_JWKS:-}" ]; then
 fi
 
 echo "==> [1/6] Creating FAPI 2.0 plan '${PLAN_NAME}' on ${SUITE_URL}"
+if [[ "$probe" == true ]]; then
+  CONFIG_JSON=$(jq -c --rawfile cert infra/certs/mtls-client.crt \
+    --rawfile key infra/certs/mtls-client.key --rawfile ca infra/certs/ca.crt \
+    'def der: split("\n") | map(select(startswith("---") | not)) | join("") | gsub("\r"; "");
+     .mtls = {cert:($cert|der), key:($key|der), ca:($ca|der)}' <<< "$CONFIG_JSON")
+fi
 echo "    variant: ${VARIANT_JSON}"
 PLAN_NAME_ENC=$(jq -rn --arg v "$PLAN_NAME" '$v | @uri')
 VARIANT_ENC=$(jq -rn --arg v "$VARIANT_JSON" '$v | @uri')
@@ -305,6 +327,9 @@ fi
 RUNNERS_FILE="$ARTIFACTS_DIR/runner-ids.tsv"
 : > "$RUNNERS_FILE"
 MODULES_JSON=$(printf '%s' "$PLAN_RESPONSE" | jq -c '.modules // []')
+if [[ "$probe" == true ]]; then
+  MODULES_JSON=$(jq -ce '[.[] | select(.testModule == "fapi2-security-profile-final-ensure-holder-of-key-required-at-non-alias-token-endpoint")] | select(length == 1)' <<< "$MODULES_JSON")
+fi
 MODULE_COUNT=$(printf '%s' "$MODULES_JSON" | jq 'length')
 [ "$MODULE_COUNT" -gt 0 ] || { echo "::error::Plan contains no test modules." >&2; exit 1; }
 
@@ -367,8 +392,17 @@ else
   echo "::warning::report export unavailable (plan may not be finished); continuing."
 fi
 
+if [[ "$probe" == true && "$STATUS" == PASSED ]]; then
+  runner_id=$(cut -f1 "$RUNNERS_FILE")
+  log="$REPORT_DIR/test-log-fapi2-security-profile-final-ensure-holder-of-key-required-at-non-alias-token-endpoint-$runner_id.json"
+  if ! verify_mtls_rejection "$log"; then
+    echo "::error::No evidence of certificate-specific refusal at the non-alias endpoint." >&2
+    STATUS=ERROR
+  fi
+fi
+
 CERT_FILE="$ARTIFACTS_DIR/fapi-certificate.pdf"
-if [ "$STATUS" = "PASSED" ]; then
+if [[ "$STATUS" == PASSED && "$probe" != true ]]; then
   if suite_curl -fsS "$SUITE_URL/api/plan/$PLAN_ID/certificate" \
       "${AUTH_HDR[@]}" -H 'Accept: application/pdf' \
       -o "$CERT_FILE" 2>/dev/null && [ -s "$CERT_FILE" ]; then
@@ -393,6 +427,7 @@ fi
 # Chain-of-custody manifest (SHA-256 of every artifact + run provenance).
 {
   echo "FAPI 2.0 CONFORMANCE EVIDENCE MANIFEST"
+  echo "local_mtls_probe: $probe"
   echo "mode:           ${FAPI_MODE}"
   echo "source_sha:     ${GITHUB_SHA:-local}"
   echo "generated:      $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -409,6 +444,7 @@ fi
 } > "$ARTIFACTS_DIR/fapi-evidence-manifest.txt"
 
 if [ "$STATUS" = "PASSED" ]; then
+  if [[ "$probe" == true ]]; then echo "Local mTLS non-alias probe PASSED (one module only)"; exit 0; fi
   echo "==> FAPI 2.0 Conformance: PASSED. Certificate + evidence archived in ${ARTIFACTS_DIR}"
   exit 0
 else
