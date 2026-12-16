@@ -16,6 +16,8 @@ services:
       KC_HOSTNAME: https://keycloak:8443
   sentinel-api:
     environment:
+      # Compile hot paths once on this short, CPU-shared benchmark.
+      DOTNET_TieredCompilation: "0"
       Logging__LogLevel__Default: Warning
       Logging__LogLevel__Microsoft: Warning
       Sentinel__RateLimiting__PrimaryPermitLimit: "100000"

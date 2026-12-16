@@ -267,7 +267,7 @@ export default async function () {
   rpsTracker.add(1);
 
   socketErrors.add(0);
-  if (res.status === 200 || res.status === 503) {
+  if (res.status === 200 || (res.status === 503 && __ENV.SRE_CI_SMOKE !== '1')) {
     // expected resilient / fail-closed responses
   } else {
     // Anything else is unexpected: persistent 401/400 after nonce retries,
@@ -328,8 +328,10 @@ function getScenarios() {
       rate: div(SOAK_RPS),
       timeUnit: '1s',
       duration: SOAK_DURATION,
-      preAllocatedVUs: Math.min(div(SOAK_RPS), 2000),
-      maxVUs: Math.max(div(SOAK_RPS) * 2, 2000),
+      // 128 active runtimes cover 256ms at 500 RPS. Never share the
+      // fixture's 600 nonce-bound credentials between concurrent VUs.
+      preAllocatedVUs: __ENV.SRE_CI_SMOKE === '1' ? 128 : Math.min(div(SOAK_RPS), 2000),
+      maxVUs: __ENV.SRE_CI_SMOKE === '1' ? poolKeys.length : Math.max(div(SOAK_RPS) * 2, 2000),
     },
   };
 }
@@ -338,6 +340,10 @@ export const options = {
   scenarios: getScenarios(),
   insecureSkipTLSVerify: __ENV.K6_INSECURE === '1', // KinD/dev self-signed certs (never in prod)
   thresholds: {
+    ...(__ENV.SRE_CI_SMOKE === '1' ? {
+      dropped_iterations: ['count==0'],
+      sentinel_completed_requests: ['count>=60000'],
+    } : {}),
     // NOTE: no http_req_failed threshold by design. Expected 401
     // use_dpop_nonce challenges (one per nonce rotation) count as failed
     // requests in k6 and would breach any sub-1% bar by construction (~50%
