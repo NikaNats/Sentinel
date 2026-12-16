@@ -41,9 +41,8 @@ workloads in `infra/k8s/sre/`.
   `sentinel-prod` namespace, matching the existing CRDs).
 - Runner pods in the **same AZ as the Sentinel ingress** (no cross-AZ latency
   jitter) but on **separate node pools** (no CPU starvation of the API).
-- Per-runner rate = aggregate ÷ parallelism: the suite divides by
-  `K6_PARALLELISM`, so 10 runners × 2,000 RPS = 20,000 RPS aggregate
-  (not 200,000).
+- The k6 operator partitions the aggregate target into execution segments.
+  Leave K6_PARALLELISM unset in TestRun to avoid dividing the rate twice.
 
 ### 3.2 HTTP/2 & Socket Exhaustion
 
@@ -211,10 +210,22 @@ kind for newer operator versions — both take the same `spec`.
   cluster on every relevant push (stock k6, local runner).
 - `.github/workflows/sre-distributed-gate.yml` — workflow_dispatch: builds
   and pushes the xk6 image to GHCR, provisions the suite ConfigMap + pool
-  Secret, installs the operator, executes a distributed spike, and **fails
+  Secret, uses the preinstalled operator, executes a distributed spike, and **fails
   on threshold breaches via runner Job/pod completion** (k6 exits 99 on a
   breach, so the Job lands in `Failed` even when the operator reports
   `stage=finished`).
+- Protect the GitHub environment `staging-sre` with approval for the target,
+  rate and time window. Use an isolated staging tenant with no real transfers.
+  Install the Grafana k6 operator with TestRun support and provision namespace
+  `sentinel-sre` with GHCR pull access and permission to manage the test
+  objects, read Jobs and list Pods. Allow Actions to push the runner image.
+- Set HTTPS origins `SENTINEL_LOAD_URL` and `SRE_KEYCLOAK_URL` (no trailing
+  slash or realm), `SRE_KEYCLOAK_REALM` and `SRE_CLIENT_ID` as variables.
+  Store `SRE_CLIENT_SECRET` as a secret. Use a dedicated DPoP client with
+  client credentials, PS256, sentinel-api audience, acr3, fresh auth_time and
+  authorization_details matching the synthetic transfer in sre-load-gate.yml
+  (sre-fixture-001, 250.50 USD, acc-enterprise-999). Keep the entire test
+  within the token and step-up lifetimes. Use trusted TLS certificates.
 - **Cluster access** — `SRE_CLUSTER_AUTH` repo variable selects the provider:
   `kubeconfig` (default bootstrap: `KUBECONFIG` secret, keep it short-lived
   and namespace-scoped; **follow-up ticket: OIDC/workload-identity

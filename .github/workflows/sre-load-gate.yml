@@ -154,7 +154,7 @@ jobs:
         # 500-RPS soak with headroom.
         shell: bash
         run: |
-          NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/scripts/mint-dpop-pool.mjs \
+          NODE_EXTRA_CA_CERTS="$PWD/infra/certs/ca.crt" node tests/scripts/mint-dpop-pool.mjs \
             --count 600 --out tests/load/dpop-pool-gate.json \
             --keycloak-url https://localhost:8443 \
             --realm sentinel --client sentinel-sre \

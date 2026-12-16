@@ -29,6 +29,7 @@
 const crypto = globalThis.crypto || require('k6/experimental/webcrypto').crypto;
 import encoding from 'k6/encoding';
 import http from 'k6/http';
+import { SharedArray } from 'k6/data';
 import { check } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
 
@@ -83,21 +84,23 @@ export function setSigner(fn) {
 // ---- DPoP pool (minted by tests/scripts/mint-dpop-pool.mjs) ----------------
 let poolKeys = [];
 try {
-  // k6 open() resolves relative to the SCRIPT directory, so also accept the
-  // bare filename (CI/make pass a path relative to the repo root).
-  const candidates = [POOL_FILE, POOL_FILE.split(/[\\/]/).pop()];
-  let raw = null;
-  for (const cand of candidates) {
-    try {
-      raw = open(cand);
-      break;
-    } catch (e) {
-      /* try next */
+  poolKeys = new SharedArray('dpop-pool', () => {
+    // k6 open() resolves relative to the SCRIPT directory, so also accept the
+    // bare filename (CI/make pass a path relative to the repo root).
+    const candidates = [POOL_FILE, POOL_FILE.split(/[\\/]/).pop()];
+    let raw = null;
+    for (const cand of candidates) {
+      try {
+        raw = open(cand);
+        break;
+      } catch (e) {
+        /* try next */
+      }
     }
-  }
-  if (raw === null) throw new Error('not found in script dir or repo root');
-  const parsed = JSON.parse(raw);
-  poolKeys = parsed.keys || [];
+    if (raw === null) throw new Error('not found in script dir or repo root');
+    const parsed = JSON.parse(raw);
+    return parsed.keys || [];
+  });
 } catch (e) {
   throw new Error(`[SRE-SUITE] cannot read DPoP pool '${POOL_FILE}': ${e.message} - run tests/scripts/mint-dpop-pool.mjs first`);
 }
@@ -230,8 +233,11 @@ export function responseHeader(res, name) {
   return null;
 }
 
+// Each k6 VU has an isolated JS runtime and one bound key. Use the nonce
+// returned on success for the next proof, keeping challenge recovery enabled.
+let nextNonce = null;
 async function transferWithRetry(token, timeout) {
-  let { res } = await doTransfer(token, null, timeout);
+  let { res } = await doTransfer(token, nextNonce, timeout);
   let attempts = 1;
   while (USE_NONCE && attempts < MAX_NONCE_RETRIES && (res.status === 401 || res.status === 400)) {
     // k6 v0.52 preserves server header casing (Go canonical form:
@@ -245,6 +251,7 @@ async function transferWithRetry(token, timeout) {
     attempts += 1;
   }
 
+  nextNonce = USE_NONCE && res.status === 200 ? responseHeader(res, 'dpop-nonce') : null;
   return res;
 }
 
@@ -259,6 +266,7 @@ export default async function () {
   const res = await transferWithRetry(token, '2s');
   rpsTracker.add(1);
 
+  socketErrors.add(0);
   if (res.status === 200 || res.status === 503) {
     // expected resilient / fail-closed responses
   } else {

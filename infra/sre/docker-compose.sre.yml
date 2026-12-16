@@ -16,6 +16,8 @@ services:
       KC_HOSTNAME: https://keycloak:8443
   sentinel-api:
     environment:
+      Logging__LogLevel__Default: Warning
+      Logging__LogLevel__Microsoft: Warning
       Sentinel__RateLimiting__PrimaryPermitLimit: "100000"
       Sentinel__RateLimiting__PrimaryQueueLimit: "10000"
       Sentinel__RateLimiting__FloorPermitLimit: "100000"

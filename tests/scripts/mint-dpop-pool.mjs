@@ -6,7 +6,6 @@ import { createHash, createPrivateKey, createSign, generateKeyPairSync, randomUU
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import https from 'node:https';
 
 const b64url = (buf) => Buffer.from(buf).toString('base64url');
 
@@ -31,7 +30,7 @@ function parseArgs(argv) {
         keycloak_url: opts.keycloak_url ?? null,
         realm: opts.realm ?? 'sentinel',
         client: opts.client ?? 'sentinel-gate',
-        client_secret: opts.client_secret ?? null,
+        client_secret: opts.use_sre_secret === 'true' ? process.env.SRE_CLIENT_SECRET : opts.client_secret ?? null,
         grant_type: opts.grant_type ?? null,
         username: opts.username ?? 'gate-user',
         password: opts.password ?? null,
@@ -101,8 +100,6 @@ async function mintViaKeycloak(cfg, jwk) {
     }
 
     const body = new URLSearchParams(bodyParams);
-    // Allow self-signed certs for local development (NODE_TLS_REJECT_UNAUTHORIZED=0)
-    const agent = new https.Agent({ rejectUnauthorized: false });
     const res = await fetch(tokenUrl, {
         method: 'POST',
         headers: {
@@ -110,14 +107,21 @@ async function mintViaKeycloak(cfg, jwk) {
             'DPoP': proof,
         },
         body,
-        agent,
+        redirect: 'error',
     });
     if (res.status !== 200) {
-        throw new Error(`Keycloak mint failed (HTTP ${res.status}): ${(await res.text()).slice(0, 240)}`);
+        throw new Error(`Keycloak mint failed (HTTP ${res.status})`);
     }
     const json = await res.json();
     if (!json.access_token) throw new Error('No access_token in Keycloak response');
     return json.access_token;
+}
+
+export function verifyBinding(token, expected, allowUnbound = false) {
+    const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+    if (payload.cnf?.jkt === expected) return true;
+    if (allowUnbound && payload.cnf?.jkt === undefined) return false;
+    throw new Error('Keycloak token missing the expected DPoP cnf.jkt binding');
 }
 
 async function main() {
@@ -134,7 +138,7 @@ async function main() {
         return;
     }
     if (!cfg.out) throw new Error('--out is required');
-    if (cfg.count < 1 || cfg.count > 4096) throw new Error('--count must be 1..4096');
+    if (!Number.isInteger(cfg.count) || cfg.count < 1 || cfg.count > 4096) throw new Error('--count must be 1..4096');
     if (cfg.keycloak_url && !cfg.password && !cfg.client_secret) {
         throw new Error('--password or --client-secret is required with --keycloak-url');
     }
@@ -148,27 +152,13 @@ async function main() {
         let mintNote = 'self-signed pool (no Keycloak endpoint)';
 
         if (cfg.keycloak_url) {
-            try {
-                token = await mintViaKeycloak(cfg, jwk);
-                const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
-                if (payload.cnf && payload.cnf.jkt && payload.cnf.jkt !== jkt) {
-                    throw new Error(`Token #${i} bound to DIFFERENT jkt (${payload.cnf.jkt.slice(0, 12)}...) vs ${jkt.slice(0, 12)}...`);
-                }
-                if (!payload.cnf || !payload.cnf.jkt) {
-                    mintNote = 'UNBOUND: Keycloak returned no cnf.jkt (dpop feature/client config missing)';
-                    if (!cfg.allow_unbound) {
-                        throw new Error('Keycloak did not DPoP-bind the token (no cnf.jkt). Set KC_FEATURES=dpop,par + DPoP-enabled client.');
-                    }
-                } else {
-                    bound += 1;
-                    const activeGrant = cfg.grant_type ?? (cfg.client_secret ? 'client_credentials' : 'password');
-                    mintNote = `keycloak(${activeGrant}, DPoP-bound): cnf.jkt verified`;
-                }
-            } catch (err) {
-                console.error(`WARN: mint of key #${i} failed: ${err.message}`);
-            }
-            if (!token && !cfg.allow_unbound) {
-                throw new Error(`Aborting: key #${i} could not be minted (fail-close, see warning above).`);
+            token = await mintViaKeycloak(cfg, jwk);
+            if (!verifyBinding(token, jkt, cfg.allow_unbound)) {
+                mintNote = 'UNBOUND: Keycloak returned no cnf.jkt (dpop feature/client config missing)';
+            } else {
+                bound += 1;
+                const activeGrant = cfg.grant_type ?? (cfg.client_secret ? 'client_credentials' : 'password');
+                mintNote = `keycloak(${activeGrant}, DPoP-bound): cnf.jkt verified`;
             }
         }
 
@@ -189,6 +179,7 @@ async function main() {
             null,
             2,
         ),
+        { mode: 0o600 },
     );
     console.log(`Wrote ${keys.length} keys to ${outPath} (${bound} DPoP-bound tokens).`);
     if (cfg.keycloak_url && bound === 0) {

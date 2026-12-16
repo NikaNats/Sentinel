@@ -8,10 +8,10 @@
 #
 #   1. Builds + pushes the xk6-DPoP runner image (tests/load/Dockerfile.xk6,
 #      Go-native ES256 signing - tests/load/xk6-dpop).
-#   2. Installs the Grafana k6-operator on the target cluster.
+#   2. Requires the Grafana k6-operator on the target cluster.
 #   3. Provisions the suite ConfigMap + DPoP pool Secret.
 #   4. Executes a distributed spike (N runners x per-runner rate =
-#      aggregate, suite divides by K6_PARALLELISM) via a K6 CR.
+#      aggregate, partitioned by the operator) via a TestRun CR.
 #   5. Enforces SLOs at the Job/pod level, not just the operator's stage
 #      report: k6 exits 99 on a threshold breach, so the runner Job lands in
 #      Failed even when the operator surfaces stage=finished.
@@ -27,7 +27,7 @@
 #         long-lived credential is stored).
 #   * Packages: write on GHCR for the runner image
 #   * The Sentinel stack must be deployed and reachable at SENTINEL_LOAD_URL
-#     (same vars/secrets as sre-load-gate.yml)
+#     (dedicated synthetic staging tenant only)
 name: SRE Distributed Gate
 
 on:
@@ -38,7 +38,7 @@ on:
         required: false
         default: "4"
       spike_max_rps:
-        description: Aggregate spike target RPS (each runner divides by parallelism)
+        description: Aggregate spike target RPS
         required: false
         default: "8000"
       spike_duration:
@@ -56,18 +56,34 @@ jobs:
     name: Distributed Spike (${{ inputs.parallelism }} runners)
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    environment: staging-sre
+    env:
+      NS: sentinel-sre
+      CR: sre-${{ github.run_id }}-${{ github.run_attempt }}
+      TARGET_URL: ${{ vars.SENTINEL_LOAD_URL }}
+      SRE_KEYCLOAK_URL: ${{ vars.SRE_KEYCLOAK_URL }}
+      SRE_KEYCLOAK_REALM: ${{ vars.SRE_KEYCLOAK_REALM }}
+      SRE_CLIENT_ID: ${{ vars.SRE_CLIENT_ID }}
+      RUNNERS: ${{ inputs.parallelism }}
+      RATE: ${{ inputs.spike_max_rps }}
+      HOLD: ${{ inputs.spike_duration }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: Mint DPoP pool
+      - name: Validate staging configuration
         shell: bash
+        env:
+          SRE_CLIENT_SECRET: ${{ secrets.SRE_CLIENT_SECRET }}
         run: |
-          node tests/scripts/mint-dpop-pool.mjs --count 120 --out tests/load/dpop-pool-distributed.json
+          set -euo pipefail
+          [[ $RUNNERS =~ ^[1-9][0-9]?$ && $RATE =~ ^[1-9][0-9]{0,5}$ && $HOLD =~ ^[1-9][0-9]{0,2}[sm]$ ]]
+          [[ $TARGET_URL =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]]
+          [[ $SRE_KEYCLOAK_URL =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?(/[a-zA-Z0-9_-]+)*$ ]]
+          [[ $SRE_KEYCLOAK_REALM =~ ^[a-zA-Z0-9_-]+$ && -n $SRE_CLIENT_ID && -n $SRE_CLIENT_SECRET ]]
 
       - name: Build and push xk6-DPoP runner image
         shell: bash
         run: |
-          IMG="ghcr.io/${{ github.repository }}/k6-dpop:${{ github.sha }}"
+          IMG="ghcr.io/${GITHUB_REPOSITORY,,}/k6-dpop:${{ github.sha }}"
           echo "IMG=$IMG" >> "$GITHUB_ENV"
           echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker build -f tests/load/Dockerfile.xk6 -t "$IMG" .
@@ -81,71 +97,67 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: Configure cluster access
+        env:
+          SRE_CLUSTER_AUTH: ${{ vars.SRE_CLUSTER_AUTH }}
+          CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+          REGION: ${{ vars.AWS_REGION }}
+          CONFIG_B64: ${{ secrets.KUBECONFIG }}
         shell: bash
         run: |
           PROVIDER="${SRE_CLUSTER_AUTH:-kubeconfig}"
           case "$PROVIDER" in
             aws)
-              aws eks update-kubeconfig --name "${{ vars.EKS_CLUSTER_NAME }}" --region "${{ vars.AWS_REGION }}"
+              aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$REGION"
               ;;
             kubeconfig)
               mkdir -p "$HOME/.kube"
-              echo "${{ secrets.KUBECONFIG }}" | base64 -d > "$HOME/.kube/config"
+              umask 077
+              echo "$CONFIG_B64" | base64 -d > "$HOME/.kube/config"
               ;;
             *)
               echo "::error::unsupported SRE_CLUSTER_AUTH=$PROVIDER (kubeconfig|aws)"
               exit 1
               ;;
           esac
-          kubectl cluster-info
-
-      - name: Install k6-operator
-        shell: bash
-        run: |
-          helm repo add grafana https://grafana.github.io/helm-charts
-          helm repo update
-          helm upgrade --install k6-operator grafana/k6-operator -n k6-system --create-namespace
+          kubectl auth can-i create testruns.k6.io -n "$NS"
 
       - name: Provision suite ConfigMap + DPoP pool Secret
+        id: provision
         shell: bash
+        env:
+          SRE_CLIENT_SECRET: ${{ secrets.SRE_CLIENT_SECRET }}
         run: |
-          NS=sentinel-prod
-          kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f -
-          kubectl create configmap sentinel-sre-script -n "$NS" --dry-run=client -o yaml \
+          set -euo pipefail
+          umask 077
+          node tests/scripts/mint-dpop-pool.mjs --count 120 --out "$RUNNER_TEMP/dpop-pool.json" \
+            --keycloak-url "$SRE_KEYCLOAK_URL" --realm "$SRE_KEYCLOAK_REALM" --client "$SRE_CLIENT_ID" --use-sre-secret
+          kubectl create configmap "$CR-script" -n "$NS" \
             --from-file=sentinel-sre-suite-xk6.js=tests/load/sentinel-sre-suite-xk6.js \
-            --from-file=sentinel-sre-core.js=tests/load/sentinel-sre-core.js \
-            | kubectl apply -f -
-          kubectl create secret generic sentinel-dpop-pool -n "$NS" --dry-run=client -o yaml \
-            --from-file=dpop-pool.json=tests/load/dpop-pool-distributed.json \
-            | kubectl apply -f -
+            --from-file=sentinel-sre-core.js=tests/load/sentinel-sre-core.js
+          kubectl create secret generic "$CR-pool" -n "$NS" --from-file=dpop-pool.json="$RUNNER_TEMP/dpop-pool.json"
 
       - name: Execute distributed spike
         shell: bash
         run: |
-          NS=sentinel-prod
           cat <<EOF | kubectl apply -f -
           apiVersion: k6.io/v1alpha1
-          kind: K6
+          kind: TestRun
           metadata:
-            name: sentinel-distributed-spike
+            name: $CR
             namespace: $NS
           spec:
-            parallelism: ${{ inputs.parallelism }}
+            parallelism: $RUNNERS
             script:
               configMap:
-                name: sentinel-sre-script
+                name: $CR-script
                 file: sentinel-sre-suite-xk6.js
-            arguments: "-e TEST_MODE=spike -e SPIKE_MAX_RPS=${{ inputs.spike_max_rps }} -e SPIKE_DURATION=${{ inputs.spike_duration }} -e K6_PARALLELISM=${{ inputs.parallelism }} -e K6_POOL_FILE=/pool/dpop-pool.json"
+            arguments: "-e TEST_MODE=spike -e SPIKE_MAX_RPS=$RATE -e SPIKE_DURATION=$HOLD -e TARGET_URL=$TARGET_URL -e K6_POOL_FILE=/pool/dpop-pool.json"
             runner:
               image: ${{ env.IMG }}
               imagePullPolicy: Always
               env:
                 - name: TARGET_URL
-                  value: ${{ vars.SENTINEL_LOAD_URL }}
-                - name: K6_BEARER
-                  value: ${{ secrets.SENTINEL_GATE_TOKEN }}
-                - name: K6_INSECURE
-                  value: "1"
+                  value: "$TARGET_URL"
               volumeMounts:
                 - name: dpop-pool
                   mountPath: /pool
@@ -153,7 +165,7 @@ jobs:
               volumes:
                 - name: dpop-pool
                   secret:
-                    secretName: sentinel-dpop-pool
+                    secretName: $CR-pool
               resources:
                 limits:
                   cpu: "2"
@@ -166,11 +178,9 @@ jobs:
       - name: Wait for distributed run completion
         shell: bash
         run: |
-          NS=sentinel-prod
-          CR=sentinel-distributed-spike
           STAGE=""
           for i in $(seq 1 90); do
-            STAGE=$(kubectl get "k6/$CR" -n "$NS" -o jsonpath='{.status.stage}' 2>/dev/null || true)
+            STAGE=$(kubectl get "testrun/$CR" -n "$NS" -o jsonpath='{.status.stage}' 2>/dev/null || true)
             echo "poll $i: stage=$STAGE"
             case "$STAGE" in
               finished) break ;;
@@ -188,9 +198,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          NS=sentinel-prod
-          CR=sentinel-distributed-spike
           FAILED=0
+          for i in $(seq 1 "$RUNNERS"); do
+            kubectl get job "$CR-$i" -n "$NS" >/dev/null
+          done
           # A k6 threshold breach exits 99 -> the runner Job is marked Failed;
           # the operator can still surface stage=finished, so validate the
           # underlying Jobs and pods directly (label-agnostic name prefix).
@@ -213,18 +224,8 @@ jobs:
           fi
           echo "Distributed spike PASSED (all runner Jobs complete, SLOs within threshold)"
 
-      - name: Scan runner logs for threshold failures
-        if: always()
+      - name: Clean up this test run
+        if: always() && steps.provision.outcome != 'skipped'
         shell: bash
         run: |
-          NS=sentinel-prod
-          kubectl logs -n "$NS" -l job-name=sentinel-distributed-spike --tail=2000 2>/dev/null \
-            | grep -iE 'threshold|http_req_failed|socket exhaustion' || true
-
-      - name: Clean up test run
-        if: always()
-        shell: bash
-        run: |
-          kubectl delete k6/sentinel-distributed-spike -n sentinel-prod --ignore-not-found=true || true
-          kubectl delete secret sentinel-dpop-pool -n sentinel-prod --ignore-not-found=true || true
-          kubectl delete configmap sentinel-sre-script -n sentinel-prod --ignore-not-found=true || true
+          kubectl delete "testrun/$CR" "secret/$CR-pool" "configmap/$CR-script" -n "$NS" --ignore-not-found=true

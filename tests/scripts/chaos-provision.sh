@@ -189,7 +189,7 @@ provision_keycloak_gate() {
 mint_pool() {
   provision_keycloak_gate
   echo "==> minting DPoP-bound token pool (cnf.jkt, fail-close on unbounded)"
-  NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/scripts/mint-dpop-pool.mjs \
+  NODE_EXTRA_CA_CERTS="$PWD/infra/certs/ca.crt" node tests/scripts/mint-dpop-pool.mjs \
     --count "$MINT_COUNT" \
     --out "$POOL_OUT" \
     --keycloak-url "$KEYCLOAK_URL" \

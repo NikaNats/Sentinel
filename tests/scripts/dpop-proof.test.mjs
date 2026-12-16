@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { generateKey, signProof } from './mint-dpop-pool.mjs';
+import { generateKey, signProof, verifyBinding } from './mint-dpop-pool.mjs';
 
 test('observability CLI signs fresh proofs for the selected pool token', async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'sentinel-proof-'));
@@ -41,4 +41,12 @@ test('resource proofs bind the exact token and token endpoint proofs omit ath', 
         const claims = JSON.parse(Buffer.from(body, 'base64url'));
         assert.equal(claims.ath, accessToken && createHash('sha256').update(accessToken).digest('base64url'));
     }
+});
+
+test('pool provisioning rejects a mismatched key even in unbound development mode', () => {
+    const token = (jkt) => 'header.' + Buffer.from(JSON.stringify({ cnf: { jkt } })).toString('base64url') + '.sig';
+    assert.equal(verifyBinding(token('expected'), 'expected'), true);
+    assert.throws(() => verifyBinding(token('other'), 'expected', true), /cnf.jkt/);
+    assert.throws(() => verifyBinding(token(), 'expected'), /cnf.jkt/);
+    assert.equal(verifyBinding(token(), 'expected', true), false);
 });
