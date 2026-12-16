@@ -24,7 +24,7 @@
 # (Keycloak + Redis + API with the SRE quota overlay), provisions an
 # ephemeral sentinel-sre client, mints a Keycloak-bound pool, and batters
 # http://localhost:5260. No live-cluster vars/secrets required. Prometheus
-# gates in validate-sre-soak.sh WARN-skip without PROM_URL; the k6-side
+# gates require Prometheus outside --smoke mode. In this job the k6-side
 # socket counter is authoritative. The 48h soak CRD
 # (infra/k8s/sre/crd-soak-48h.yaml) remains a scheduled on-cluster workload,
 # not part of this CI job.
@@ -40,6 +40,7 @@ on:
       - "infra/monitoring/sre-alerts.yaml"
       - "tests/load/sentinel-sre-*.js"
       - "tests/scripts/validate-sre-soak.sh"
+      - "tests/scripts/sre-summary-metric.mjs"
       - ".github/workflows/sre-load-gate.yml"
 
 permissions:
@@ -172,18 +173,18 @@ jobs:
             -e SOAK_RPS=${{ matrix.rate }} \
             -e K6_POOL_FILE="$PWD/tests/load/dpop-pool-gate.json" \
             -e SOAK_DURATION=${{ matrix.duration }} \
-            -e SRE_CI_SMOKE=1
+            -e SRE_CI_SMOKE=1 \
             -e K6_TRANSFER_PREFLIGHT=1 \
             -e K6_NONCE=1 \
             -e K6_INSECURE=1 \
             tests/load/sentinel-sre-suite-xk6.js
 
-      - name: Validate SRE invariants (memory / sockets / latency / DPoP)
+      - name: Validate CI smoke counters after k6 thresholds
         shell: bash
         run: |
           chmod +x tests/scripts/validate-sre-soak.sh
           tests/scripts/validate-sre-soak.sh \
-            tests/load/sre-summary-${{ matrix.mode }}.json
+            tests/load/sre-summary-${{ matrix.mode }}.json --smoke
 
       - name: Tear down SRE stack
         if: always()

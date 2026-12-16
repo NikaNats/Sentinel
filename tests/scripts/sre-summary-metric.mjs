@@ -10,7 +10,7 @@
 //
 // Usage:
 //   node tests/scripts/sre-summary-metric.mjs <summary.json> <metric> <field>
-//   # prints the numeric value, or 0 when the metric/field is absent.
+//   # prints the numeric value, exits nonzero when the metric/field is absent.
 
 import { readFileSync } from 'node:fs';
 
@@ -33,4 +33,8 @@ try {
 // ({ count, rate, ... } at the metric level). Read both.
 const metricObj = summary.metrics?.[metric] ?? {};
 const bucket = metricObj.values ?? metricObj;
-console.log(bucket[field] ?? 0);
+if (!Number.isFinite(bucket[field])) {
+  console.error('Missing or invalid metric: ' + metric + '.' + field);
+  process.exit(1);
+}
+console.log(bucket[field]);
