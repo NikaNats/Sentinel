@@ -140,6 +140,23 @@ jobs:
           chmod +x /tmp/k6-v0.52.0-linux-amd64/k6
           /tmp/k6-v0.52.0-linux-amd64/k6 version
 
+      - name: Require a successful transfer before injecting faults
+        shell: bash
+        run: |
+          kubectl -n sentinel-prod port-forward svc/sentinel-api 8080:8080 &
+          forward=$!
+          trap 'kill "$forward" 2>/dev/null || true' EXIT
+          curl --retry 10 --retry-connrefused --cacert infra/certs/ca.crt -fsS https://localhost:8080/healthz
+          /tmp/k6-v0.52.0-linux-amd64/k6 run --quiet -e CHAOS_PREFLIGHT=1 \
+            -e K6_LOAD_URL=https://localhost:8080 -e K6_POOL_FILE="$PWD/tests/load/chaos-dpop-pool.json" \
+            tests/load/chaos-load-test.js
+
+      - name: Collect diagnostic identifiers only
+        if: failure()
+        run: |
+          kubectl -n sentinel-prod logs -l app.kubernetes.io/name=sentinel-api --tail=500 |
+            grep -Eo 'IDX[0-9]+|[A-Za-z]+Exception|[A-Z_]{8,}' | sort | uniq -c | head -40 || true
+
       - name: Inject Chaos — ${{ matrix.scenario }}
         id: inject
         run: kubectl apply -f ${{ matrix.chaos-manifest }}

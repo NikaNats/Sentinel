@@ -26,6 +26,7 @@ spec:
       templateType: Parallel
       children: [kill-redis, partition-postgres]
     - name: kill-redis
+      deadline: "90s"
       templateType: PodChaos
       podChaos:
         action: pod-kill
@@ -35,8 +36,8 @@ spec:
           labelSelectors:
             app.kubernetes.io/name: redis
             redis-role: master
-        duration: "30s"
     - name: partition-postgres
+      deadline: "90s"
       templateType: NetworkChaos
       networkChaos:
         action: loss
@@ -47,7 +48,6 @@ spec:
         loss:
           loss: "100"
           correlation: "0"
-        duration: "30s"
 ---
 # OTel validation surface: both fail-closed exception families must appear in
 # the API logs during the cascade window.

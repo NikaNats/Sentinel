@@ -44,7 +44,9 @@ const authErrors401 = new Counter('sentinel_http_auth_401');
 const successes200 = new Counter('sentinel_http_success_200');
 
 export const options = {
-  scenarios: {
+  scenarios: __ENV.CHAOS_PREFLIGHT === '1' ? {
+    baseline: { executor: 'shared-iterations', vus: 1, iterations: 1 },
+  } : {
     constant_request_rate: {
       executor: 'constant-arrival-rate',
       rate: RATE,
@@ -56,6 +58,7 @@ export const options = {
   },
   insecureSkipTLSVerify: true, // KinD gate: API cert is signed by the repo CA, not a public root
   thresholds: {
+    ...(__ENV.CHAOS_PREFLIGHT === '1' ? { sentinel_http_success_200: ['count == 1'] } : {}),
     // The unbreakable canary: not a single 500 through any chaos window.
     sentinel_http_server_500: [{ threshold: 'count == 0', abortOnFail: true }],
   },
@@ -105,10 +108,15 @@ export default async function () {
     attempts += 1;
   }
 
-  if (res.status === 200) successes200.add(1);
+  if (__ENV.CHAOS_PREFLIGHT === '1' && res.status !== 200) {
+    const code = /error="([a-z_]{1,48})"/.exec(responseHeader(res, 'www-authenticate') || '');
+    const problem = /"type"\s*:\s*"\/errors\/([a-z-]{1,60})"/.exec(res.body || '');
+    console.error(`Baseline HTTP ${res.status}, ${code ? code[1] : '-'}, ${problem ? problem[1] : '-'}`);
+  }
+  successes200.add(res.status === 200 ? 1 : 0);
   if (res.status === 401) authErrors401.add(1);
   if (res.status === 503) failClosed503.add(1);
-  if (res.status === 500) serverErrors.add(1);
+  serverErrors.add(res.status === 500 ? 1 : 0);
 
   check(res, {
     'is 200 or 503 or 401 (Resilient / Fail-Closed)':

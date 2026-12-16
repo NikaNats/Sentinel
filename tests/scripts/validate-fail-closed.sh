@@ -130,22 +130,22 @@ if kubectl config current-context >/dev/null 2>&1; then
 
   case "$CHAOS_SCENARIO" in
     redis-kill)
-      echo "$LOGS" | grep -Eq 'Fail-Closed|fail-closed|NonceStoreUnavailable|ReplayCacheUnavailable' \
+      grep -Eq 'Fail-Closed|fail-closed|NonceStoreUnavailable|ReplayCacheUnavailable' <<< "$LOGS" \
         && ok "OTel/logs contain fail-closed evidence (nonce/replay/session)." \
         || fail "Missing fail-closed log evidence during redis-kill window."
       ;;
     pg-partition)
-      echo "$LOGS" | grep -Eq 'Fail-closed triggered due to session store unavailability|SessionBlacklistUnavailableException' \
+      grep -Eq 'Fail-closed triggered due to session store unavailability|SessionBlacklistUnavailableException' <<< "$LOGS" \
         && ok "OTel/logs contain session fail-closed evidence." \
         || fail "Missing SessionBlacklistUnavailableException evidence during pg-partition."
       ;;
     cascade)
-      echo "$LOGS" | grep -Eq 'NonceStoreUnavailable|ReplayCacheUnavailable|SessionBlacklistUnavailableException' \
+      grep -Eq 'NonceStoreUnavailable|ReplayCacheUnavailable|SessionBlacklistUnavailableException' <<< "$LOGS" \
         && ok "OTel/logs contain fail-closed evidence for both collapsed stores." \
         || fail "Missing fail-closed log evidence during cascade failure."
       ;;
     dns-latency)
-      echo "$LOGS" | grep -Eq 'TaskCanceledException' \
+      grep -Eq 'TaskCanceledException' <<< "$LOGS" \
         && fail "TaskCanceledException escaped to process boundary during DNS chaos." \
         || ok "No TaskCanceledException escaped during DNS chaos."
       ;;
