@@ -178,7 +178,7 @@ function newUuid() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-async function doTransfer(token, nonce) {
+async function doTransfer(token, nonce, timeout) {
   const entry = poolKeys[__VU % poolKeys.length];
   const proof = await signProofFor(entry, 'POST', TRANSFER_URL, nonce, token);
   const payload = JSON.stringify({
@@ -187,7 +187,7 @@ async function doTransfer(token, nonce) {
     currency: 'USD',
     destinationAccount: 'acc-enterprise-999',
   });
-  const res = http.post(TRANSFER_URL, payload, { headers: requestHeaders(token, proof, nonce), timeout: '2s' });
+  const res = http.post(TRANSFER_URL, payload, { headers: requestHeaders(token, proof, nonce), timeout });
   return { res, proof };
 }
 
@@ -197,7 +197,7 @@ async function doTransfer(token, nonce) {
 // threshold - millions of error iterations and a cryptic exit 99. Abort here
 // with a diagnostic instead. Reachability only requires a TCP/TLS-level
 // answer (any HTTP status passes); only status 0 (dial/DNS/TLS failure) aborts.
-export function setup() {
+export async function setup() {
   const hasBearer = poolKeys.some((k) => k.token) || (__ENV.K6_BEARER || '') !== '';
   if (!hasBearer) {
     throw new Error('[SRE-SUITE] no bearer material: pool entries carry no tokens and K6_BEARER is empty. Mint a token pool or set K6_BEARER / SENTINEL_GATE_TOKEN.');
@@ -205,6 +205,16 @@ export function setup() {
   const probe = http.get(`${BASE_URL}/healthz`, { timeout: '10s' });
   if (probe.status === 0) {
     throw new Error(`[SRE-SUITE] target unreachable: ${BASE_URL} (error ${probe.error_code}: ${probe.error}). Set TARGET_URL / SENTINEL_LOAD_URL to a reachable staging endpoint.`);
+  }
+  // Only the isolated fixture opts into a synthetic transfer before load.
+  if (__ENV.K6_TRANSFER_PREFLIGHT === '1') {
+    const token = poolKeys[__VU % poolKeys.length].token || __ENV.K6_BEARER;
+    const res = await transferWithRetry(token, '10s');
+    if (res.status !== 200) {
+      const code = /error="([a-z_]{1,48})"/.exec(responseHeader(res, 'www-authenticate') || '');
+      const problem = /"type"\s*:\s*"\/errors\/([a-z-]{1,60})"/.exec(res.body || '');
+      throw new Error(`Transfer preflight HTTP ${res.status}, ${code ? code[1] : '-'}, ${problem ? problem[1] : '-'}`);
+    }
   }
 }
 
@@ -220,15 +230,8 @@ export function responseHeader(res, name) {
   return null;
 }
 
-export default async function () {
-  const entry = poolKeys[__VU % poolKeys.length];
-  const token = entry.token || __ENV.K6_BEARER || '';
-  if (!token) {
-    socketErrors.add(1);
-    return;
-  }
-
-  let { res } = await doTransfer(token, null);
+async function transferWithRetry(token, timeout) {
+  let { res } = await doTransfer(token, null, timeout);
   let attempts = 1;
   while (USE_NONCE && attempts < MAX_NONCE_RETRIES && (res.status === 401 || res.status === 400)) {
     // k6 v0.52 preserves server header casing (Go canonical form:
@@ -237,11 +240,23 @@ export default async function () {
     const nonceHeader = responseHeader(res, 'dpop-nonce');
     if (!nonceHeader) break;
     nonceChallenges.add(1);
-    const next = await doTransfer(token, nonceHeader);
+    const next = await doTransfer(token, nonceHeader, timeout);
     res = next.res;
     attempts += 1;
   }
 
+  return res;
+}
+
+export default async function () {
+  const entry = poolKeys[__VU % poolKeys.length];
+  const token = entry.token || __ENV.K6_BEARER || '';
+  if (!token) {
+    socketErrors.add(1);
+    return;
+  }
+
+  const res = await transferWithRetry(token, '2s');
   rpsTracker.add(1);
 
   if (res.status === 200 || res.status === 503) {

@@ -10,6 +10,10 @@
 name: sentinel-fapi2-stack
 
 services:
+  keycloak:
+    environment:
+      # Host-side minting and in-network discovery must agree on the issuer.
+      KC_HOSTNAME: https://keycloak:8443
   sentinel-api:
     environment:
       Sentinel__RateLimiting__PrimaryPermitLimit: "100000"
