@@ -90,7 +90,7 @@ jobs:
 
       - name: Build Sentinel API image
         run: |
-          bash infra/certs/generate-certs.sh
+          CHAOS_CRL_PATH="$RUNNER_TEMP/ca.crl" bash infra/certs/generate-certs.sh
           docker build -t sentinel-api:chaos -f samples/Sentinel.Sample.MinimalApi/Dockerfile .
           kind load docker-image sentinel-api:chaos --name sentinel-chaos
 
@@ -100,7 +100,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/chaos"
           source "$RUNNER_TEMP/chaos/bin/activate"
           pip install PyYAML==6.0.3
-          MODE=stack SENTINEL_API_IMAGE=sentinel-api:chaos \
+          CHAOS_CRL_PATH="$RUNNER_TEMP/ca.crl" MODE=stack SENTINEL_API_IMAGE=sentinel-api:chaos \
             bash tests/scripts/chaos-provision.sh
 
       - name: Diagnose fixture startup

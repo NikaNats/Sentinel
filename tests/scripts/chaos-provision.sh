@@ -56,6 +56,34 @@ provision_stack() {
   for ns in "$NS" keycloak; do
     kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f -
   done
+  if [[ -n "${CHAOS_CRL_PATH:-}" ]]; then
+    kubectl create configmap fixture-crl -n keycloak --from-file=ca.crl="$CHAOS_CRL_PATH"
+    kubectl apply -n keycloak -f - <<'EOF'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: fixture-crl
+  labels: {app: fixture-crl}
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: http
+      image: busybox:1.37.0
+      command: [httpd, -f, -p, "8080", -h, /public]
+      securityContext:
+        runAsUser: 65534
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: crl, mountPath: /public, readOnly: true}
+  volumes:
+    - name: crl
+      configMap: {name: fixture-crl}
+EOF
+    kubectl expose pod fixture-crl -n keycloak --port=8080
+    kubectl wait -n keycloak --for=condition=Ready pod/fixture-crl --timeout=90s
+  fi
   kubectl create secret generic keycloak-bootstrap -n keycloak \
     --from-literal=admin-username=admin --from-literal=admin-password=admin \
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null

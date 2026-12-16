@@ -51,6 +51,7 @@ basicConstraints=CA:FALSE
 keyUsage = critical, digitalSignature, keyEncipherment
 extendedKeyUsage = serverAuth
 subjectAltName = @alt_names
+${CHAOS_CRL_PATH:+crlDistributionPoints=URI:http://fixture-crl.keycloak.svc.cluster.local:8080/ca.crl}
 
 [alt_names]
 DNS.1 = keycloak
@@ -59,6 +60,25 @@ DNS.3 = keycloak.keycloak.svc
 DNS.4 = keycloak.keycloak.svc.cluster.local
 IP.1 = 127.0.0.1
 EOF
+
+if [[ -n "${CHAOS_CRL_PATH:-}" ]]; then
+  # The isolated KinD host uses online revocation checks even for its test CA.
+  db="$(mktemp -d .crl.XXXXXXXX)"
+  trap 'rm -f "$db/index" "$db/config" "$db/crl.pem"; rmdir "$db"' EXIT
+  touch "$db/index"
+  cat > "$db/config" <<EOF
+[ca]
+default_ca=fixture
+[fixture]
+database=$db/index
+certificate=ca.crt
+private_key=ca.key
+default_md=sha384
+default_crl_days=1
+EOF
+  openssl ca -gencrl -config "$db/config" -out "$db/crl.pem"
+  openssl crl -in "$db/crl.pem" -outform DER -out "$CHAOS_CRL_PATH"
+fi
 
 openssl x509 -req \
   -in keycloak.csr \
