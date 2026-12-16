@@ -57,8 +57,9 @@ export const options = {
     },
   },
   insecureSkipTLSVerify: true, // KinD gate: API cert is signed by the repo CA, not a public root
-  thresholds: {
-    ...(__ENV.CHAOS_PREFLIGHT === '1' ? { sentinel_http_success_200: ['count == 1'] } : {}),
+  thresholds: __ENV.CHAOS_PREFLIGHT === '1' ? {
+    sentinel_http_success_200: ['count == 1'],
+  } : {
     // The unbreakable canary: not a single 500 through any chaos window.
     sentinel_http_server_500: [{ threshold: 'count == 0', abortOnFail: true }],
   },
