@@ -17,6 +17,9 @@
 name: sentinel-fapi2-stack
 
 services:
+  keycloak:
+    volumes:
+      - ${DAST_REALMS:-./infra/keycloak/realms}:/opt/keycloak/data/import:ro
   sentinel-api:
     profiles: ["dast"]
     build:

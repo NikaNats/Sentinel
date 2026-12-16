@@ -48,6 +48,13 @@ jobs:
           DAST_CLIENT_SECRET: ${{ secrets.DAST_CLIENT_SECRET }}
         run: |
           : "${DAST_CLIENT_SECRET:?Missing DAST client secret}"
+          bash infra/certs/generate-certs.sh
+          # Keep the environment credential outside the checkout and build context.
+          export DAST_REALMS="$(mktemp -d "$RUNNER_TEMP/dast.XXXXXXXX")/realms"
+          mkdir -m 755 "$DAST_REALMS"
+          cp infra/keycloak/realms/sentinel.json "$DAST_REALMS/"
+          jq -e '(.clients[] | select(.clientId == "sentinel-dast-scanner")).secret = env.DAST_CLIENT_SECRET' \
+            infra/keycloak/realms/sentinel-dast.json > "$DAST_REALMS/sentinel-dast.json"
           export DAST_PEPPER="$(openssl rand -base64 32)"
           export DAST_AES="$(openssl rand -base64 32)"
           export DAST_CAPTCHA="$(openssl rand -base64 32)"
