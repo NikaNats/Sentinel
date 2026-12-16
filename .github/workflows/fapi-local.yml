@@ -8,13 +8,18 @@ permissions:
   contents: read
 jobs:
   fapi-local-preflight:
-    name: FAPI 2.0 Conformance (local pre-flight)
+    name: FAPI 2.0 local (${{ matrix.variant }})
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [dpop, mtls]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     if: >-
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.pull_request.labels.*.name, 'run-fapi')
     env:
+      FAPI_LOCAL_MTLS_PROBE: ${{ matrix.variant == 'mtls' && 'true' || 'false' }}
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       TESTCONTAINERS_RYUK_DISABLED: true
 
@@ -84,7 +89,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fapi-local-preflight-evidence-${{ github.sha }}
+          name: fapi-local-preflight-evidence-${{ matrix.variant }}-${{ github.sha }}
           path: artifacts/fapi/local/fapi-result.json
           retention-days: 14
 
