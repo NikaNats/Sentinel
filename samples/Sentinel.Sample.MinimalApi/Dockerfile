@@ -13,7 +13,7 @@ WORKDIR /src
 
 # Install CA certificate tools during the build stage
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN command -v update-ca-certificates || (apt-get -o Acquire::Retries=3 update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*)
 
 # Copy the production Root CA certificate and update the system bundle
 COPY infra/certs/ca.crt /usr/local/share/ca-certificates/sentinel-ca.crt
