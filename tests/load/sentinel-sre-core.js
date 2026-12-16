@@ -125,7 +125,7 @@ async function keyFor(vu) {
 async function signProof(entry, cryptoKey, method, url, nonce, ath) {
   const t0 = Date.now();
   const header = { alg: 'ES256', typ: 'dpop+jwt', jwk: { kty: 'EC', crv: entry.jwk.crv, x: entry.jwk.x, y: entry.jwk.y } };
-  const payload = { jti: `${__VU}-${__ITER}-${Date.now()}`, htm: method, htu: url, iat: Math.floor(Date.now() / 1000) };
+  const payload = { jti: newUuid(), htm: method, htu: url, iat: Math.floor(Date.now() / 1000) };
   if (ath) payload.ath = ath;
   if (nonce) payload.nonce = nonce;
   const signingInput = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(payload))}`;
@@ -143,7 +143,7 @@ export async function signProofFor(entry, method, url, nonce, token = entry.toke
       ath,
       nonce: nonce || '',
       iat: Math.floor(Date.now() / 1000),
-      jti: `${__VU}-${__ITER}-${Date.now()}`,
+      jti: newUuid(),
     });
     dpopGenDuration.add(Date.now() - t0);
     return proof;
@@ -182,7 +182,7 @@ async function doTransfer(token, nonce, timeout) {
   const entry = poolKeys[__VU % poolKeys.length];
   const proof = await signProofFor(entry, 'POST', TRANSFER_URL, nonce, token);
   const payload = JSON.stringify({
-    transactionId: `txn-${__VU}-${__ITER}-${Date.now()}`,
+    transactionId: `txn-${newUuid()}`,
     amount: 250.5,
     currency: 'USD',
     destinationAccount: 'acc-enterprise-999',
