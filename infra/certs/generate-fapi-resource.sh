@@ -16,6 +16,8 @@ issue_leaf() {
   openssl x509 -req -in "$work/request.csr" -CA ca.crt -CAkey ca.key \
     -set_serial "0x$(openssl rand -hex 16)" -days 30 -sha256 \
     -extfile "$work/extensions" -out "$name.crt"
+  # Non-root Keycloak reads the public proxy certificate across a bind mount.
+  chmod 644 "$name.crt"
   openssl verify -CAfile ca.crt -verify_hostname "$subject" "$name.crt"
 }
 issue_leaf resource sentinel-api serverAuth
