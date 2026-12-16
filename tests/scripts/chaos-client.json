@@ -1,0 +1,68 @@
+{
+  "clientId": "sentinel-gate",
+  "enabled": true,
+  "publicClient": false,
+  "secret": "gate-client-secret",
+  "clientAuthenticatorType": "client-secret",
+  "serviceAccountsEnabled": true,
+  "standardFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "attributes": {
+    "access.token.signed.response.alg": "PS256",
+    "access.token.lifespan": "300",
+    "dpop.bound.access.tokens": "true"
+  },
+  "defaultClientScopes": [
+    "roles",
+    "profile",
+    "email"
+  ],
+  "protocolMappers": [
+    {
+      "name": "sentinel-api-audience",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-audience-mapper",
+      "config": {
+        "included.custom.audience": "sentinel-api",
+        "access.token.claim": "true",
+        "id.token.claim": "false"
+      }
+    },
+    {
+      "name": "acr-sre",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-hardcoded-claim-mapper",
+      "config": {
+        "claim.name": "acr",
+        "claim.value": "acr3",
+        "jsonType.label": "String",
+        "access.token.claim": "true",
+        "id.token.claim": "false"
+      }
+    },
+    {
+      "name": "rar-transfer",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-hardcoded-claim-mapper",
+      "config": {
+        "claim.name": "authorization_details",
+        "claim.value": "[{\"type\":\"urn:sentinel:finance:transfer\"}]",
+        "jsonType.label": "JSON",
+        "access.token.claim": "true",
+        "id.token.claim": "false"
+      }
+    },
+    {
+      "name": "auth-time",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-hardcoded-claim-mapper",
+      "config": {
+        "claim.name": "auth_time",
+        "claim.value": "0",
+        "jsonType.label": "long",
+        "access.token.claim": "true",
+        "id.token.claim": "false"
+      }
+    }
+  ]
+}

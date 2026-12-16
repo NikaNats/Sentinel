@@ -119,6 +119,7 @@ EOF
   start_forward "$NS" postgres 5432
   CONN="Host=localhost;Port=5432;Database=sentinel_dev;Username=postgres;Password=postgres"
   [ -f .config/dotnet-tools.json ] && dotnet tool restore >/dev/null
+  dotnet restore Sentinel.slnx --locked-mode
   dotnet ef database update --project src/Sentinel.EntityFrameworkCore \
     --context SentinelSecurityDbContext --connection "$CONN"
   dotnet ef database update --project src/Sentinel.Infrastructure \
@@ -151,7 +152,7 @@ provision_keycloak_gate() {
 
   # sentinel-gate: PS256, confidential client_credentials (service account), DPoP-bound tokens, audience mapper
   # so the JWT's aud contains sentinel-api (Sentinel enforces Keycloak__Audience).
-  CLIENT_JSON='{"clientId":"sentinel-gate","enabled":true,"publicClient":false,"secret":"gate-client-secret","clientAuthenticatorType":"client-secret","serviceAccountsEnabled":true,"standardFlowEnabled":false,"directAccessGrantsEnabled":false,"attributes":{"access.token.signed.response.alg":"PS256","access.token.lifespan":"300","dpop.bound.access.tokens":"true"},"protocolMappers":[{"name":"sentinel-api-audience","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper","config":{"included.custom.audience":"sentinel-api","access.token.claim":"true","id.token.claim":"false"}}]}'
+  CLIENT_JSON=$(jq --arg now "$(date +%s)" '(.protocolMappers[] | select(.name == "auth-time").config["claim.value"]) = $now' tests/scripts/chaos-client.json)
   if [ -z "$GATE_CLIENT_ID" ]; then
     curl -ksf -X POST "$KEYCLOAK_URL/admin/realms/sentinel/clients" \
       -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \

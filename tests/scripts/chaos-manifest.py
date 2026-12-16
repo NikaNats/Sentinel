@@ -28,6 +28,9 @@ elif name == "sentinel-api":
     del pod["initContainers"]
     container.update(image=sys.argv[2], imagePullPolicy="Never",
                      envFrom=[{"secretRef": {"name": "chaos-keys"}}])
+    # Isolate dependency failure from the sample host's per-subject demo quotas.
+    for limit in ("PrimaryPermitLimit", "FloorPermitLimit"):
+        env.append(dict(name="Sentinel__RateLimiting__" + limit, value="100000"))
     env.append(dict(name="Sentinel__Redis__EndPoint", value="redis:6379"))
 else:
     raise ValueError(name)

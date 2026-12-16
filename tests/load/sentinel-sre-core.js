@@ -170,7 +170,7 @@ function requestHeaders(token, proof, nonce) {
 }
 
 // UUID v4 from webcrypto randomness (k6 v0.52 compatible).
-function newUuid() {
+export function newUuid() {
   const b = crypto.getRandomValues(new Uint8Array(16));
   b[6] = (b[6] & 0x0f) | 0x40;
   b[8] = (b[8] & 0x3f) | 0x80;

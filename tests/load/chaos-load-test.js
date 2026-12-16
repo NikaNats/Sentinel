@@ -28,7 +28,7 @@
 import http from 'k6/http';
 import { check } from 'k6';
 import { Counter } from 'k6/metrics';
-import { getPoolEntry, responseHeader, signProofFor } from './sentinel-sre-core.js';
+import { newUuid, getPoolEntry, responseHeader, signProofFor } from './sentinel-sre-core.js';
 
 const BASE_URL = __ENV.K6_LOAD_URL || 'https://sentinel-api.sentinel-prod.svc.cluster.local';
 const RATE = Number(__ENV.K6_RATE || 5000);
@@ -67,7 +67,7 @@ async function doTransfer(entry, token, nonce) {
     headers: {
       'Authorization': `DPoP ${token}`,
       'DPoP': proof,
-      'Idempotency-Key': `idemp-${__VU}-${__ITER}`,
+      'Idempotency-Key': newUuid(),
       'Content-Type': 'application/json',
     },
     tags: { chaos: SCENARIO, vu: __VU, iter: __ITER },
