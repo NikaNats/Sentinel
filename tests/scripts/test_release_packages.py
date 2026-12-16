@@ -5,6 +5,7 @@ from unittest.mock import patch
 from subprocess import CalledProcessError
 from zipfile import ZipFile
 
+from verify_registry import payload
 from release_packages import check_signature, verify
 
 
@@ -52,6 +53,16 @@ class ReleasePackagesTests(unittest.TestCase):
         self.pack(0)
         for ref in ("refs/heads/release/1", "refs/tags/v1.0.0"):
             self.assertEqual(verify(self.feed, ref, self.src), "1.0.0")
+
+    def test_registry_signature_only_is_ignored(self):
+        archive = self.pack(0)
+        original = payload(archive)
+        with ZipFile(archive, "a") as package:
+            package.writestr(".signature.p7s", b"repository")
+        self.assertEqual(original, payload(archive))
+        with ZipFile(archive, "a") as package:
+            package.writestr("buildTransitive/Unexpected.targets", b"changed")
+        self.assertNotEqual(original, payload(archive))
 
     def test_wrong_tag(self):
         self.pack(0)

@@ -44,6 +44,12 @@ public sealed class ResourceServerTests
     [InlineData("Authority", "https://user:password@issuer.example")]
     [InlineData("Audience", " ")]
     [InlineData("Redis:EndPoint", "redis,ssl=false")]
+    [InlineData("Redis:EndPoint", "redis.example:0")]
+    [InlineData("Redis:EndPoint", "redis.example:65536")]
+    [InlineData("Redis:EndPoint", "redis.example:6380,")]
+    [InlineData("Redis:EndPoint", "password@redis.example:6380")]
+    [InlineData("Redis:EndPoint", "rediss://redis.example:6380")]
+    [InlineData("Redis:EndPoint", "redis.example:6380/0")]
     [InlineData("Redis:Password", "")]
     [InlineData("Redis:UseSsl", "false")]
     [InlineData("PrivacyPepper", "placeholder")]
@@ -57,6 +63,17 @@ public sealed class ResourceServerTests
         {
             Assert.DoesNotContain(value, error.Message);
         }
+    }
+
+    [Theory]
+    [InlineData("redis")]
+    [InlineData("[::1]:6380")]
+    [InlineData("redis-a:6380,redis-b:6380")]
+    public void AcceptsRedisHosts(string endpoint)
+    {
+        var builder = Host();
+        builder.Configuration["Sentinel:Redis:EndPoint"] = endpoint;
+        Assert.Same(builder, builder.AddSentinel());
     }
 
     [Fact]

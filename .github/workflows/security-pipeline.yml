@@ -703,6 +703,11 @@ jobs:
             --api-key "$GH_TOKEN" \
             --skip-duplicate
 
+      - name: Check GitHub Packages against the signed build and test the downloaded consumer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tests/scripts/verify_registry.py ./artifacts/nuget github
+
       - name: Publish to NuGet.org (Official Release Tags Only)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -713,6 +718,10 @@ jobs:
             --source "https://api.nuget.org/v3/index.json" \
             --api-key "$NUGET_API_KEY" \
             --skip-duplicate
+
+      - name: Check NuGet.org against the signed build and test the downloaded consumer
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python3 tests/scripts/verify_registry.py ./artifacts/nuget nuget
 
       - name: Archive Released Packages
         uses: actions/upload-artifact@v4

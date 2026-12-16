@@ -17,6 +17,11 @@ Sentinel ships purely as versioned, deterministic, strong-name signed NuGet pack
 
 ## Installation
 
+Start with the [consumer guide](docs/nuget-adoption.md) for feed selection, migration from
+Bearer, a DPoP client and measured test results. Use the version of a verified release.
+The commands below expect a configured package source. A successful main build alone
+does not publish packages.
+
 ```bash
 dotnet add package NikaNats.Sentinel.AspNetCore
 ```

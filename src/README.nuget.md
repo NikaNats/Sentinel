@@ -7,6 +7,11 @@ nonce state. The resource server requires Redis for proof replay checks.
 
 > FAPI 2.0-oriented, not FAPI-certified. External conformance has not been established.
 
+See the [consumer guide](https://github.com/NikaNats/Sentinel/blob/main/docs/nuget-adoption.md)
+for GitHub Packages access, provider compatibility, upgrades and troubleshooting.
+Use the [GET client example](https://github.com/NikaNats/Sentinel/blob/main/samples/DpopClient/DpopGet.cs)
+with the key that was used to obtain the token. Disable automatic redirects.
+
 ## Packages
 
 | Package | Purpose |

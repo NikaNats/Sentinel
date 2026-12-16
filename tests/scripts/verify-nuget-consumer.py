@@ -1,10 +1,13 @@
 """Build and start the packaged quick start in an isolated .NET 10 consumer."""
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -67,25 +70,53 @@ with tempfile.TemporaryDirectory(prefix="sentinel-consumer-") as directory:
     program = snippet("csharp")
     if not program.endswith("app.Run();"):
         raise ValueError("Expected the quick start to end with app.Run()")
-    program = program.removesuffix("app.Run();") + """
-app.Urls.Clear();
-app.Urls.Add("http://127.0.0.1:0");
-await app.StartAsync();
-try
-{
-    using var client = new HttpClient();
-    using var response = await client.GetAsync(app.Urls.Single() + "/private");
-    if (response.StatusCode != System.Net.HttpStatusCode.BadRequest)
-        throw new InvalidOperationException("Plain HTTP was not rejected.");
-}
-finally
-{
-    await app.StopAsync();
-    await app.DisposeAsync();
-}
-"""
+    repo = Path(__file__).resolve().parents[2]
+    shutil.copy(repo / "samples/DpopClient/DpopGet.cs", root)
+    shutil.copy(repo / "tests/scripts/consumer/Probe.cs", root)
+    program = program.replace("var app = builder.Build();",
+                              "using var probe = new Probe(builder);\nawait using var app = builder.Build();")
+    program = program.removesuffix("app.Run();") + "await probe.RunAsync(app);"
     (root / "Program.cs").write_text(program, encoding="utf-8")
     run("restore", "--configfile", "NuGet.Config")
     run("build", "-c", "Release", "--no-restore", "--nologo")
-    run("bin/Release/net10.0/Consumer.dll")
+
+    fixture = root / "redis"
+    fixture.mkdir()
+    openssl = shutil.which("openssl") or r"C:\Program Files\Git\usr\bin\openssl.exe"
+    subprocess.run([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-keyout", "key.pem", "-out", "cert.pem", "-subj", "/CN=localhost",
+                    "-addext", "subjectAltName=IP:127.0.0.1"], cwd=fixture, check=True,
+                   stderr=subprocess.DEVNULL)
+    cert = fixture / "cert.pem"
+    env["SSL_CERT_FILE"] = str(cert)
+    env["FixtureFingerprint"] = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest().upper()
+    env["Logging__LogLevel__Default"] = "Warning"
+    (fixture / "redis.conf").write_text(
+        "port 0\ntls-port 6379\ntls-auth-clients no\ntls-cert-file /fixture/cert.pem\n"
+        "tls-key-file /fixture/key.pem\ntls-ca-cert-file /fixture/cert.pem\n"
+        "requirepass " + env["Sentinel__Redis__Password"] + "\n", encoding="ascii")
+    user = ["--user", str(os.getuid())] if hasattr(os, "getuid") else []
+    container = subprocess.check_output([
+        "docker", "run", "--rm", "-d", *user, "-p", "127.0.0.1::6379",
+        "-v", f"{fixture}:/fixture:ro", "redis:7.4-alpine", "redis-server", "/fixture/redis.conf"
+    ], text=True).strip()
+    try:
+        endpoint = subprocess.check_output(["docker", "port", container, "6379/tcp"], text=True).strip()
+        if not re.fullmatch(r"127\.0\.0\.1:[0-9]+", endpoint):
+            raise ValueError("Expected isolated loopback Redis")
+        env["Sentinel__Redis__EndPoint"] = endpoint
+        if "--linux" in sys.argv[2:]:
+            env["Sentinel__Redis__EndPoint"] = "127.0.0.1:6379"
+            env["SSL_CERT_FILE"] = "/cert.pem"
+            keys = ["Sentinel__Redis__EndPoint", "Sentinel__Redis__Password", "Sentinel__PrivacyPepper",
+                    "SSL_CERT_FILE", "Logging__LogLevel__Default"]
+            subprocess.run(["docker", "run", "--rm", "--network", f"container:{container}",
+                            "-v", f"{root / 'bin/Release/net10.0'}:/app:ro", "-w", "/app",
+                            "-v", f"{cert}:/cert.pem:ro", *[f"--env={k}" for k in keys],
+                            "mcr.microsoft.com/dotnet/aspnet:10.0", "dotnet", "Consumer.dll"],
+                           env=env, check=True, timeout=120)
+        else:
+            run("bin/Release/net10.0/Consumer.dll")
+    finally:
+        subprocess.run(["docker", "rm", "-f", container], check=True)
     print(f"Verified {package} {version} from {feed}")

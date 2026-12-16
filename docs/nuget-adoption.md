@@ -1,0 +1,100 @@
+# Adopt Sentinel in a .NET 10 API
+
+Use this profile for one HTTPS issuer and clients that can sign a proof per request. The API validates access tokens. Keep login, enrollment, account recovery, identity records and token issuance with your identity provider. The application owns permissions, tenant isolation and business transactions. Compliance also needs deployment evidence and organizational controls.
+
+## Five-minute check with built packages
+
+With .NET 10, Python 3, Docker, OpenSSL and an existing directory of all 15 matching packages, run this from the checkout for that version. The test starts a disposable Redis container, creates local keys and uses temporary credentials. It needs access to NuGet.org for third-party dependencies.
+
+```sh
+python tests/scripts/verify-nuget-consumer.py ./artifacts/nuget
+```
+
+Expect a successful Release build, HTTPS timings and a final Verified line. The probe installs a single direct reference in a fresh project. It supplies an ephemeral issuer key locally, exercises TLS Redis, rejects plain HTTP, missing credentials and Bearer, handles a nonce challenge, reads the protected response and rejects a repeated proof. Run a separate staging check with the actual issuer, discovery, JWKS rotation and public proxy URL. Provisioning these services takes additional time.
+
+## Choose a feed and pin the release
+
+Check the [release workflow](../.github/workflows/security-pipeline.yml) for the exact commit and registry. Branch builds on main only test local artifacts. Release branches target GitHub Packages. Version tags also target NuGet.org. Obtain the version from the successful publication job. A version in source or a local build is insufficient.
+
+On NuGet.org use the standard NuGet.org source. For GitHub Packages, merge this into the consumer's NuGet.Config, preserving any other required mappings. Keep package credentials out of source control.
+
+```xml
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="sentinel" value="https://nuget.pkg.github.com/NikaNats/index.json" />
+    <add key="nuget" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+  <packageSourceMapping>
+    <packageSource key="sentinel"><package pattern="NikaNats.Sentinel.*" /></packageSource>
+    <packageSource key="nuget"><package pattern="*" /></packageSource>
+  </packageSourceMapping>
+</configuration>
+```
+
+Inject `NuGetPackageSourceCredentials_sentinel` from a credential store with value
+`Username=YOUR_LOGIN;Password=YOUR_READ_TOKEN;ValidAuthenticationTypes=Basic`.
+Use a [GitHub Packages credential](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-nuget-registry) with package read access. Use an empty package cache for the initial verification.
+
+In a .NET 10 web project set SENTINEL_VERSION to the verified version without a leading v. For a shell supporting POSIX parameter expansion run
+
+```sh
+dotnet add package NikaNats.Sentinel.AspNetCore --version "[${SENTINEL_VERSION:?Set the verified release version}]"
+dotnet restore --use-lock-file
+dotnet restore --locked-mode
+```
+
+Commit packages.lock.json. Copy the [minimal host and settings](../src/README.nuget.md#minimal-host), replace the issuer, audience and Redis endpoint, and inject both secrets. Share the pepper across replicas and use a unique Redis prefix per environment and API. Serve HTTPS. Process trusted forwarded headers before UseSentinel. Confirm that /private returns 401 without a token and 200 with the authorized client.
+
+## Provider compatibility
+
+| Provider or token profile | Evidence and decision |
+| --- | --- |
+| Keycloak 26.6.4 | Reference deployment. Exercise the exact realm and client in staging. Check the access-token signing algorithm, DPoP binding and claim mappers. |
+| Other OIDC issuers, including Entra ID, Auth0 and Okta | No provider-specific qualification here. Check the actual tenant and grant against every requirement below before adoption. |
+| Opaque tokens, Bearer-only clients or RS256-only access tokens | Incompatible with the one-package profile. Plan a separate integration or change the issuer and client profile before cutover. |
+| Multiple issuers or existing custom authentication schemes | Use lower-level registrations and explicit policies. The Quick Start owns the Bearer scheme and default and fallback policies. |
+
+Verify HTTPS discovery and key retrieval, the precise issuer and audience, PS256 or ES256 access tokens, current lifetime, sub, sid, acr and cnf.jkt. Synchronize clocks. Exercise wrong audience, revoked session, stale proof and a key change in staging. The presence of acr alone does not establish an assurance threshold.
+
+## Migrate a Bearer API
+
+1. Inventory public routes, named policies, required scopes, tenant checks and assurance levels. Keep the existing deployment available during staging.
+2. Issue a DPoP-bound token to a test client. Keep the same private key through token use. Import [DpopGet.cs](../samples/DpopClient/DpopGet.cs) into a client with Microsoft.IdentityModel.JsonWebTokens. Pass a trusted fixed endpoint and a P-256 signing key.
+3. Replace the existing default JwtBearer registration and authentication pipeline with the minimal host calls in an isolated deployment. Reapply business authorization explicitly. Compare the old and new route access matrices.
+4. Move a small client cohort to the new deployment. Monitor 401, 403, 503, Redis latency and nonce retries. Stop rollout on unexpected access or elevated failures. Route back only to a previously approved deployment that preserves the required token binding and current revocation state.
+
+```csharp
+using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+var api = new Sentinel.Samples.DpopGet(new Uri("https://api.example/private"), proofKey);
+using var response = await api.SendAsync(http, accessToken, cancellationToken);
+response.EnsureSuccessStatusCode();
+```
+
+Reuse the client and serialize calls per proof key. The example retries one GET after a nonce challenge. It does not acquire tokens or replay writes. Keep tokens, proofs, passwords and private keys out of logs.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| NU1101 or feed 401/403 | Verify publication, exact package ID, source mapping, credential name and read permissions. |
+| Startup names a Sentinel setting | Supply the indicated key. Use bare Redis hosts with optional ports, TLS enabled, a separate password and a Base64 pepper decoding to 32 random bytes. |
+| HTTP 400 | Check HTTPS and trusted proxy forwarding. |
+| Repeated 401 | Inspect the challenge, fresh jti, nonce, token hash, public URL without query or fragment, key binding, clock and issuer claims. |
+| 403 | Check the endpoint policy, scopes, tenant and assurance requirement. |
+| 503 | Check TLS, Redis availability and failover. Preserve replay and revocation state during recovery. |
+
+## Support and operations
+
+Follow the [security policy](../SECURITY.md) for supported versions and private reporting. Upgrade all direct Sentinel references together, inspect the lockfile diff, run the packaged probe and repeat staging checks before promotion. Review [Redis recovery and key rotation](production-rollout.md) before rollback. Follow the [load testing runbook](SRE_LOAD_TESTING_RUNBOOK.md) to qualify throughput and availability on the actual topology.
+
+## Local latency sample
+
+On 2026-12-17 the unsigned local 1.0.0 packages built with SDK 10.0.302 produced the following client-side latencies. Each run used one warm connection, one P-256 key, 100 sequential protected GETs after the initial challenge, an in-process issuer key and Redis 7.4-alpine over TLS on Docker Desktop. Each duration includes proof signing and receipt of the response body.
+
+| Consumer | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| Windows with a test-only pinned Redis certificate | 3.45 ms | 5.51 ms | 7.78 ms |
+| Linux container with the built-in Redis provider | 3.00 ms | 8.73 ms | 20.22 ms |
+
+Add `--linux` to the probe command to run the consumer in the ASP.NET 10 container. These numbers describe one local run. They exclude token issuance, remote discovery and concurrent traffic. Measure sustained load, tail latency and failure recovery on the destination infrastructure before setting an SLO.

@@ -1,5 +1,7 @@
 # Sentinel Documentation Index
 
+[Install the NuGet packages and migrate an existing API](nuget-adoption.md)
+
 > **Document ID**: DOC-0001
 > **Code Baseline**: .NET 10.0 (SDK 10.0.302)
 > **Architecture**: Modular security platform with decoupled Hexagonal (Ports & Adapters) integration surface

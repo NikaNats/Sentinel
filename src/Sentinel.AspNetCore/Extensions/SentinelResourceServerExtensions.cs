@@ -39,9 +39,13 @@ public static class SentinelResourceServerExtensions
 
         var audience = Required(section, "Audience");
         var redis = section.GetSection("Redis");
-        if (Required(redis, "EndPoint").Contains('='))
+        if (Required(redis, "EndPoint").Split(',').Any(endpoint =>
+                endpoint.Any(char.IsWhiteSpace) || endpoint.EndsWith(':') ||
+                endpoint.IndexOfAny(['=', '@', '/', '\\', '?', '#', '%']) >= 0 ||
+                !Uri.TryCreate($"redis://{endpoint}", UriKind.Absolute, out var address) ||
+                address.HostNameType is UriHostNameType.Unknown or UriHostNameType.Basic || address.Port == 0))
         {
-            throw new InvalidOperationException("Sentinel:Redis:EndPoint accepts host:port entries only.");
+            throw new InvalidOperationException("Sentinel:Redis:EndPoint requires comma-separated hosts with optional ports from 1 to 65535. Put credentials in Sentinel:Redis:Password.");
         }
 
         _ = Required(redis, "Password");

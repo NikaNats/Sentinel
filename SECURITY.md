@@ -4,32 +4,26 @@
 
 Sentinel is a high-assurance, FAPI 2.0-oriented security gateway enforcing
 sender-constrained token validation (DPoP per RFC 9449, mTLS binding, replay
-protection, and strict JWT validation). Security is a core design principle:
-the service fails closed on dependency or validation failures, and all
-security-relevant behavior is covered by automated gates, threat modeling,
-and independent testing. We take vulnerability reports seriously and are
-committed to timely triage, remediation, and coordinated disclosure.
+protection, and strict JWT validation). The [release workflow](.github/workflows/security-pipeline.yml)
+requires independent assessment evidence before publication. Check the evidence
+for the exact version you deploy.
 
 ## Supported Versions
 
 | Version | Runtime | Status |
 |---------|---------|--------|
-| `1.0.x` | .NET 10 LTS | Supported |
+| `1.0.x` | .NET 10 LTS | Supported after publication |
 | `< 1.0` / older | — | Unsupported |
 
 Only the latest `1.0.x` release line on .NET 10 LTS receives security fixes.
 Older versions are unsupported and should be upgraded. If you are unsure
-which version you are running, check `version.json` or the release tag.
+which version you are running, run `dotnet package list --include-transitive` in the consuming application.
 
 ## Reporting a Vulnerability
 
 **Do NOT open a public GitHub issue for a security vulnerability.**
 
-Please report privately via one of the following:
-
-- GitHub Security Advisories (preferred): use the **Report a vulnerability**
-  (Security > Advisories) flow on this repository, or
-- Email: `security@sentinel.local`
+Use [GitHub private vulnerability reporting](https://github.com/NikaNats/Sentinel/security/advisories/new).
 
 To help us triage quickly, please include where possible:
 
