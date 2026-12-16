@@ -35,7 +35,7 @@ services:
       - ../certs/mtls-proxy.crt:/tls/proxy.crt:ro
       - ../certs/keycloak.crt:/tls/keycloak.crt:ro
       - ../certs/keycloak.key:/tls/keycloak.key:ro
-      - ../../artifacts/local-check/mapper.jar:/opt/keycloak/providers/mapper.jar:ro
+      - ../../artifacts/local-check/providers:/opt/keycloak/providers:ro
     command: ["start-dev"]
 
   mtls-token:

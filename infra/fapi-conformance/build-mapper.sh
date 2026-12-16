@@ -24,4 +24,5 @@ echo io.sentinel.fapi.MtlsDiscovery > "$tmp/classes/META-INF/services/org.keyclo
 echo io.sentinel.fapi.ProxyCertificate > "$tmp/classes/META-INF/services/org.keycloak.services.x509.X509ClientCertificateLookupFactory"
 echo io.sentinel.fapi.ParPolicy > "$tmp/classes/META-INF/services/org.keycloak.services.clientpolicy.executor.ClientPolicyExecutorProviderFactory"
 echo io.sentinel.fapi.PendingPar > "$tmp/classes/META-INF/services/org.keycloak.protocol.LoginProtocolFactory"
-jar --create --file "$out/mapper.jar" -C "$tmp/classes" .
+mkdir -p "$out/providers"
+jar --create --file "$out/providers/mapper.jar" -C "$tmp/classes" .

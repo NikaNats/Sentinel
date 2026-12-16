@@ -103,6 +103,15 @@ jobs:
           MODE=stack SENTINEL_API_IMAGE=sentinel-api:chaos \
             bash tests/scripts/chaos-provision.sh
 
+      - name: Diagnose fixture startup
+        if: failure()
+        run: |
+          kubectl get pods -A
+          for target in keycloak/keycloak sentinel-prod/sentinel-api; do
+            kubectl -n "${target%/*}" logs "deployment/${target#*/}" --tail=100 2>&1 |
+              grep -Eo '(ERROR|Caused by|Unhandled exception)[^:]*: [a-zA-Z0-9_.]+|[a-zA-Z0-9_.]+Exception|Read-only file system|Permission denied' | sort -u || true
+          done
+
       - name: Install Chaos Mesh (eBPF)
         run: |
           helm repo add chaos-mesh https://charts.chaos-mesh.org

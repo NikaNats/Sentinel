@@ -52,6 +52,14 @@ jobs:
       - name: Start OIDF Conformance Suite
         run: |
           make fapi-up
+          curl --cacert infra/certs/ca.crt --retry 15 --retry-delay 3 --retry-all-errors -fsS \
+            https://localhost:8445/realms/master/.well-known/openid-configuration >/dev/null
+
+      - name: Diagnose Keycloak startup
+        if: failure()
+        run: |
+          docker inspect --format '{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' fapi-keycloak
+          docker logs fapi-keycloak 2>&1 | grep -E 'ERROR|Caused by|Exception' | head -20 || true
 
       - name: Run interactive FAPI plan against Sentinel
         env:

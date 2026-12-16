@@ -15,6 +15,9 @@ if name == "postgres":
     pod["securityContext"].update(runAsUser=70, runAsGroup=70, fsGroup=70)
     env.append(dict(name="PGDATA", value="/var/lib/postgresql/data/pgdata"))
 elif name == "keycloak":
+    # start-dev performs Quarkus augmentation in the ephemeral container.
+    container["securityContext"]["readOnlyRootFilesystem"] = False
+    pod["securityContext"]["runAsUser"] = 1000
     # Keep issuer stable when minting via the loopback port forward.
     env.extend([
         dict(name="KC_HTTP_MANAGEMENT_HEALTH_ENABLED", value="false"),
