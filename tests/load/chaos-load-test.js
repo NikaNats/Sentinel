@@ -78,7 +78,7 @@ async function doTransfer(entry, token, nonce) {
   const res = http.post(
     `${BASE_URL}/api/v1/finance/transfer`,
     JSON.stringify({
-      transactionId: `transfer-${__VU}-${__ITER}`,
+      transactionId: 'chaos-fixture-001',
       amount: 100,
       currency: 'USD',
       destinationAccount: 'acc-123',

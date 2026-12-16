@@ -182,7 +182,7 @@ async function doTransfer(token, nonce, timeout) {
   const entry = poolKeys[__VU % poolKeys.length];
   const proof = await signProofFor(entry, 'POST', TRANSFER_URL, nonce, token);
   const payload = JSON.stringify({
-    transactionId: `txn-${newUuid()}`,
+    transactionId: 'sre-fixture-001',
     amount: 250.5,
     currency: 'USD',
     destinationAccount: 'acc-enterprise-999',

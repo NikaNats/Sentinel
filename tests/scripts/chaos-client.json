@@ -46,7 +46,7 @@
       "protocolMapper": "oidc-hardcoded-claim-mapper",
       "config": {
         "claim.name": "authorization_details",
-        "claim.value": "[{\"type\":\"urn:sentinel:finance:transfer\"}]",
+        "claim.value": "[{\"type\":\"urn:sentinel:finance:transfer\",\"transaction_id\":\"chaos-fixture-001\",\"amount\":100,\"currency\":\"USD\",\"destination_account\":\"acc-123\"}]",
         "jsonType.label": "JSON",
         "access.token.claim": "true",
         "id.token.claim": "false"
