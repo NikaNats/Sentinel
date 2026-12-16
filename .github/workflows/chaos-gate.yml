@@ -90,14 +90,18 @@ jobs:
 
       - name: Build Sentinel API image
         run: |
+          bash infra/certs/generate-certs.sh
           docker build -t sentinel-api:chaos -f samples/Sentinel.Sample.MinimalApi/Dockerfile .
           kind load docker-image sentinel-api:chaos --name sentinel-chaos
 
       - name: Deploy Sentinel stack (Redis, PG, Keycloak 26.6.4 TLS, API, schema)
         shell: bash
         run: |
+          python3 -m venv "$RUNNER_TEMP/chaos"
+          source "$RUNNER_TEMP/chaos/bin/activate"
+          pip install PyYAML==6.0.3
           MODE=stack SENTINEL_API_IMAGE=sentinel-api:chaos \
-            tests/scripts/chaos-provision.sh
+            bash tests/scripts/chaos-provision.sh
 
       - name: Install Chaos Mesh (eBPF)
         run: |
@@ -106,7 +110,10 @@ jobs:
           helm install chaos-mesh chaos-mesh/chaos-mesh \
             --namespace=chaos-mesh --create-namespace \
             --set bpfki.create=true \
-            --set dashboard.securityMode=false
+            --set chaosDaemon.runtime=containerd \
+            --set chaosDaemon.socketPath=/run/containerd/containerd.sock \
+            --set dnsServer.create=true \
+            --set dashboard.create=false
           kubectl -n chaos-mesh rollout status deployment/chaos-controller-manager --timeout=180s
           kubectl -n chaos-mesh rollout status daemonset/chaos-daemon --timeout=180s
 
@@ -114,7 +121,7 @@ jobs:
         shell: bash
         run: |
           MODE=mint KEYCLOAK_GATE_PASSWORD=gate-pass \
-            tests/scripts/chaos-provision.sh
+            bash tests/scripts/chaos-provision.sh
 
       - name: Install k6 CLI
         shell: bash
@@ -125,23 +132,28 @@ jobs:
           /tmp/k6-v0.52.0-linux-amd64/k6 version
 
       - name: Inject Chaos — ${{ matrix.scenario }}
+        id: inject
         run: kubectl apply -f ${{ matrix.chaos-manifest }}
 
       - name: Run k6 Load Test under Chaos
         shell: bash
         run: |
+          kubectl -n sentinel-prod port-forward svc/sentinel-api 8080:8080 &
+          forward=$!
+          trap 'kill "$forward" 2>/dev/null || true' EXIT
+          curl --retry 10 --retry-connrefused --cacert infra/certs/ca.crt -fsS https://localhost:8080/healthz
           /tmp/k6-v0.52.0-linux-amd64/k6 run \
             --quiet \
             --summary-export tests/load/chaos-summary-${{ matrix.scenario }}.json \
-            -e K6_LOAD_URL=https://sentinel-api.sentinel-prod.svc.cluster.local \
+            -e K6_LOAD_URL=https://localhost:8080 \
             -e K6_RATE=${{ matrix.k6-rate }} \
             -e K6_DURATION=${{ matrix.k6-duration }} \
             -e K6_SCENARIO=${{ matrix.scenario }} \
-            -e K6_POOL_FILE=tests/load/chaos-dpop-pool.json \
+            -e K6_POOL_FILE="$PWD/tests/load/chaos-dpop-pool.json" \
             tests/load/chaos-load-test.js
 
       - name: Remove Chaos — ${{ matrix.scenario }}
-        if: always()
+        if: always() && steps.inject.outcome != 'skipped'
         run: kubectl delete -f ${{ matrix.chaos-manifest }} --ignore-not-found=true
 
       - name: Validate Fail-Closed Invariants

@@ -53,6 +53,15 @@ start_forward() { # start_forward <namespace> <svc> <port>
 }
 
 provision_stack() {
+  for ns in "$NS" keycloak; do
+    kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f -
+  done
+  kubectl create secret generic keycloak-bootstrap -n keycloak \
+    --from-literal=admin-username=admin --from-literal=admin-password=admin \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  kubectl create secret generic keycloak-gate -n keycloak \
+    --from-literal=gate-password="$KEYCLOAK_GATE_PASSWORD" \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   echo "==> [1/6] TLS secrets from infra/certs (repo CA)"
   kubectl create secret tls sentinel-keycloak-tls -n keycloak \
     --cert=infra/certs/keycloak.crt --key=infra/certs/keycloak.key \
@@ -100,30 +109,28 @@ EOF
 
   echo "==> [4/6] redis / postgres / keycloak / sentinel-api deployments"
   kubectl apply -f infra/k8s/redis-deployment.yaml
-  kubectl apply -f infra/k8s/postgres-deployment.yaml
-  kubectl apply -f infra/k8s/keycloak-deployment.yaml
+  python3 tests/scripts/chaos-manifest.py postgres | kubectl apply -f -
+  python3 tests/scripts/chaos-manifest.py keycloak | kubectl apply -f -
   kubectl -n "$NS" wait --for=condition=available deployment/redis --timeout=180s
   kubectl -n "$NS" wait --for=condition=available deployment/postgres --timeout=180s
   kubectl -n keycloak wait --for=condition=available deployment/keycloak --timeout=300s
-
-  sed "s|image: ghcr.io/acme/sentinel-api:v1.0.0|image: $SENTINEL_API_IMAGE|" \
-    infra/k8s/sentinel-api-deployment.yaml | kubectl apply -f -
-  # The gate migrates the schema itself (step 5); the external migrations
-  # image (ghcr.io/acme/sentinel-migrations) is not provisionable from this
-  # repository, so the initContainers are removed for the gate.
-  kubectl patch deployment sentinel-api -n "$NS" --type json \
-    -p '[{"op":"remove","path":"/spec/template/spec/initContainers"}]' >/dev/null
 
   echo "==> [5/6] EF migrations (security + domain contexts)"
   start_forward "$NS" postgres 5432
   CONN="Host=localhost;Port=5432;Database=sentinel_dev;Username=postgres;Password=postgres"
   [ -f .config/dotnet-tools.json ] && dotnet tool restore >/dev/null
   dotnet ef database update --project src/Sentinel.EntityFrameworkCore \
-    --startup-project "$EF_STARTUP" --connection "$CONN"
+    --context SentinelSecurityDbContext --connection "$CONN"
   dotnet ef database update --project src/Sentinel.Infrastructure \
-    --startup-project "$EF_STARTUP" --connection "$CONN"
+    --startup-project "$EF_STARTUP" --context SentinelDbContext --connection "$CONN"
 
   echo "==> [6/6] wait for sentinel-api readiness"
+  kubectl create secret generic chaos-keys -n "$NS" \
+    --from-literal=Sentinel__PrivacyPepper="$(openssl rand -base64 32)" \
+    --from-literal=Cryptography__KeyRing__default="$(openssl rand -base64 32)" \
+    --from-literal=Sentinel__Security__Captcha__SecretKey="$(openssl rand -base64 32)" \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  python3 tests/scripts/chaos-manifest.py sentinel-api "$SENTINEL_API_IMAGE" | kubectl apply -f -
   kubectl -n "$NS" wait --for=condition=available deployment/sentinel-api --timeout=180s
   echo "OK: chaos stack provisioned (image=$SENTINEL_API_IMAGE)"
 }

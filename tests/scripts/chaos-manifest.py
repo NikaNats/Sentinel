@@ -1,0 +1,31 @@
+"""Render ephemeral KinD deployments without changing production manifests."""
+import sys
+from pathlib import Path
+
+import yaml
+
+name = sys.argv[1]
+documents = list(yaml.safe_load_all(Path(f"infra/k8s/{name}-deployment.yaml").read_text()))
+deployment, = (doc for doc in documents if doc and doc["kind"] == "Deployment")
+pod = deployment["spec"]["template"]["spec"]
+container, = pod["containers"]
+env = container["env"]
+if name == "postgres":
+    # Alpine postgres must own its data directory inside the emptyDir.
+    pod["securityContext"].update(runAsUser=70, runAsGroup=70, fsGroup=70)
+    env.append(dict(name="PGDATA", value="/var/lib/postgresql/data/pgdata"))
+elif name == "keycloak":
+    # Keep issuer stable when minting via the loopback port forward.
+    env.extend([
+        dict(name="KC_HTTP_MANAGEMENT_HEALTH_ENABLED", value="false"),
+        dict(name="KC_HOSTNAME", value="https://keycloak.keycloak.svc.cluster.local:8443"),
+    ])
+elif name == "sentinel-api":
+    # EF ran on the runner. Use the local image already loaded into KinD.
+    del pod["initContainers"]
+    container.update(image=sys.argv[2], imagePullPolicy="Never",
+                     envFrom=[{"secretRef": {"name": "chaos-keys"}}])
+    env.append(dict(name="Sentinel__Redis__EndPoint", value="redis:6379"))
+else:
+    raise ValueError(name)
+yaml.safe_dump_all(documents, sys.stdout)

@@ -25,10 +25,8 @@
 // ENV: K6_POOL_FILE, TARGET_URL, TEST_MODE, SOAK_RPS, SOAK_DURATION,
 //      K6_BEARER (dev fallback), K6_NONCE=0 disable challenge loop,
 //      USE_RAR=1 attach Authorization-Details.
-// NOTE: k6 v0.52 (the pinned runner in CI, Makefile and the SRE CRDs) does
-// NOT expose a global `crypto` - webcrypto graduated to a global only in
-// k6 v1.x. Import it explicitly for 0.52 compatibility.
-import { crypto } from 'k6/experimental/webcrypto';
+// Stock k6 0.52 still needs the experimental module. xk6 1.x removed it.
+const crypto = globalThis.crypto || require('k6/experimental/webcrypto').crypto;
 import encoding from 'k6/encoding';
 import http from 'k6/http';
 import { check } from 'k6';

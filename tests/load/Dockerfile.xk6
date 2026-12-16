@@ -24,7 +24,7 @@ RUN go mod download
 
 # Local path form of --with keeps the signer in this repository; the module
 # itself is never published.
-RUN xk6 build --with github.com/sentinel/xk6-dpop=/src/xk6-dpop --output /k6
+RUN xk6 build v1.8.2 --with github.com/sentinel/xk6-dpop=/src/xk6-dpop --output /k6
 
 FROM gcr.io/distroless/static-debian12:nonroot
 # k6 verifies TLS chains with the system CA bundle; distroless-static ships
