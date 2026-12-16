@@ -21,7 +21,12 @@
 - Every artifact committed here is immutable (Git history) and its SHA-256 is
   recorded in the per-engagement manifest (`fapi-evidence-manifest.txt` for
   FAPI runs; the pen test manifest lives beside the findings JSON as
-  `pentest-manifest-<YYYY-MM-DD>.sha256`).
+  `pentest-manifest-<YYYY-MM-DD>.sha256`). Use the report date for the manifest
+  and `engagement.date`. Findings and retest dates must fall between the report
+  date and today (UTC). From this directory, run `sha256sum` on the three
+  approved files using bare filenames and redirect to the manifest. Include
+  exactly three lines. Checksums detect mismatched files. Reviewers must
+  separately verify assessor identity and approve the public redactions.
 - Pen test report + retest PDFs committed here are **anonymized** copies
   approved by the client; the encrypted originals (with PoCs and tester
   certifications) are retained in encrypted storage for 7 years

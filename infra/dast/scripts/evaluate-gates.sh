@@ -26,6 +26,9 @@ for f in "$ARTIFACTS"/nuclei-*.txt; do
   NUCLEI_CRIT=$((NUCLEI_CRIT + n))
 done
 
+jq -n --argjson high "$ZAP_HIGH" --argjson medium "$ZAP_MED" --argjson criticalHigh "$NUCLEI_CRIT" \
+  '{zap_high: $high, zap_medium: $medium, nuclei_critical_high: $criticalHigh}' > "$ARTIFACTS/dast-summary.json"
+
 echo "Gate 5 report: ZAP high=${ZAP_HIGH} medium=${ZAP_MED} | Nuclei critical+high=${NUCLEI_CRIT}"
 
 if [ "${ZAP_HIGH}" -gt 0 ] || [ "${NUCLEI_CRIT}" -gt 0 ]; then

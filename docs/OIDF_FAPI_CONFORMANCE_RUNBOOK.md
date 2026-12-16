@@ -316,7 +316,7 @@ These checks do not authenticate the certificate issuer.
 3. **Commit Evidence on PASSED** — archives `fapi2-certificate-<YYYY-MM-DD>.pdf` + `fapi-evidence-manifest.txt` into `docs/compliance/` and pushes to the release branch (skipped if today's certificate is already committed — a repeat run terminates after one extra execution and cannot loop).
 4. **FAPI 2.0 Evidence Gate (release proof)** — defense-in-depth: re-checks out the release branch and verifies the certificate + manifest are committed before the run is green.
 
-It uploads `artifacts/fapi/` (report pack, result JSON, certificate, manifest) with 365-day retention and the commit SHA in the artifact name. Configure these secrets:
+CI archives the result JSON, certificate and manifest for up to 90 days under the commit SHA. Retrieve full traces from the access-controlled suite and store them in the restricted evidence archive. Configure these secrets:
 
 | Secret | Purpose |
 |---|---|
@@ -347,7 +347,7 @@ The suite will fail on the first run — that is expected and is the point. Tria
 
 The gate now automates step 2 below (certificate + manifest committed to `docs/compliance/` on PASSED). Remaining manual steps:
 
-1. Download the artifact pack `fapi2-conformance-evidence-<sha>`; verify the manifest hashes locally (`sha256sum -c`).
+1. Download the artifact pack `fapi2-conformance-evidence-<sha>`; verify the certificate against the manifest and tested SHA with `verify_fapi_evidence` from `infra/dast/scripts/fapi-policy.sh`. The manifest also covers restricted files excluded from the download.
 2. *(automated)* Certificate committed to `docs/compliance/fapi2-certificate-<YYYY-MM-DD>.pdf` plus the manifest (`fapi-evidence-manifest.txt`) as the attestation of provenance — confirm the "Commit Evidence on PASSED" step ran and the "FAPI 2.0 Evidence Gate" job is green.
 3. Link the certificate and manifest from `docs/09-COMPLIANCE-AND-TRACEABILITY.md` (evidence index) — the OIDF suite plan page `plan-detail.html?plan=<id>` (recorded in the manifest) is the third-party verifiable source.
 4. Once OIDF formally lists Sentinel on https://openid.net/developers/certification/ add the conformance badge to the root `README.md`.

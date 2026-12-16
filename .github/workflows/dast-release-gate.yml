@@ -114,12 +114,12 @@ jobs:
           sarif_file: artifacts
           category: dast
 
-      - name: Archive DAST evidence pack
+      - name: Archive aggregate counts without raw requests or findings
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: dast-evidence-${{ github.sha }}
-          path: artifacts/
+          path: artifacts/dast-summary.json
 
       - name: Tear down
         if: always()

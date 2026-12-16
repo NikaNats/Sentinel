@@ -130,8 +130,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: fapi2-conformance-evidence-${{ github.sha }}
-          path: artifacts/fapi/
-          retention-days: 365
+          # Full suite exports can include protocol traces. Keep those in the protected suite.
+          path: |
+            artifacts/fapi/fapi-result.json
+            artifacts/fapi/fapi-certificate.pdf
+            artifacts/fapi/fapi-evidence-manifest.txt
+          retention-days: 90
 
   fapi-evidence-gate:
     name: FAPI 2.0 Evidence Gate (release proof)

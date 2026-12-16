@@ -1,3 +1,4 @@
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -5,8 +6,33 @@ from unittest.mock import patch
 from subprocess import CalledProcessError
 from zipfile import ZipFile
 
+from check_pentest_evidence import verify as verify_evidence
 from verify_registry import payload
 from release_packages import check_signature, verify
+
+
+class EngagementTests(unittest.TestCase):
+    def test_checksums_cover_only_the_selected_files(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            report = root / "pentest-report-2025-01-01.pdf"
+            findings = root / "pentest-findings-2025-01-01.json"
+            retest = root / "pentest-retest-2025-01-02.pdf"
+            manifest = root / "pentest-manifest-2025-01-01.sha256"
+            report.write_bytes(b"%PDF-1.7")
+            retest.write_bytes(b"%PDF-1.7")
+            findings.write_bytes(b'{"engagement":{"date":"2025-01-01","assessor":"fixture"}}')
+            files = (report, findings, retest)
+            lines = [f"{sha256(p.read_bytes()).hexdigest()}  {p.name}" for p in files]
+            manifest.write_text("\n".join(lines), encoding="utf-8")
+            verify_evidence(*files)
+            manifest.write_text("\n".join(lines[:-1]), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                verify_evidence(*files)
+            manifest.write_text("\n".join(lines), encoding="utf-8")
+            retest.write_bytes(b"%PDF-changed")
+            with self.assertRaises(ValueError):
+                verify_evidence(*files)
 
 
 class ReleasePackagesTests(unittest.TestCase):
