@@ -339,11 +339,11 @@ function getScenarios() {
 export const options = {
   scenarios: getScenarios(),
   insecureSkipTLSVerify: __ENV.K6_INSECURE === '1', // KinD/dev self-signed certs (never in prod)
-  thresholds: {
-    ...(__ENV.SRE_CI_SMOKE === '1' ? {
+  // Also imported by the KinD gate on k6 0.52 (no object spread).
+  thresholds: Object.assign({}, __ENV.SRE_CI_SMOKE === '1' ? {
       dropped_iterations: ['count==0'],
       sentinel_completed_requests: ['count>=60000'],
-    } : {}),
+    } : {}, {
     // NOTE: no http_req_failed threshold by design. Expected 401
     // use_dpop_nonce challenges (one per nonce rotation) count as failed
     // requests in k6 and would breach any sub-1% bar by construction (~50%
@@ -352,5 +352,5 @@ export const options = {
     'sentinel_socket_exhaustion_errors': ['count==0'],
     'http_req_duration{scenario:soak_scenario}': ['p(99)<35'],
     'http_req_duration{scenario:spike_scenario}': ['p(99)<100'],
-  },
+  }),
 };
