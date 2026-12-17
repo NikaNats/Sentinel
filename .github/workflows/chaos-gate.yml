@@ -148,7 +148,7 @@ jobs:
       - name: Mint DPoP-bound gate token pool (FAPI 2.0, cnf.jkt)
         shell: bash
         run: |
-          MODE=mint MINT_COUNT=600 KEYCLOAK_GATE_PASSWORD=gate-pass \
+          MODE=mint MINT_COUNT=1200 KEYCLOAK_GATE_PASSWORD=gate-pass \
             bash tests/scripts/chaos-provision.sh
 
       - name: Require a successful transfer before injecting faults
@@ -225,7 +225,7 @@ jobs:
           }
           run_k6() {
             sudo nsenter -t "$NODE_PID" -n --setgid "$(id -g)" --setuid "$(id -u)" \
-              env GOGC=300 /tmp/k6-dpop/k6 run --quiet -e CHAOS_POD_IP="${ip:?}" \
+              env GOMAXPROCS=3 GOGC=200 /tmp/k6-dpop/k6 run --quiet -e CHAOS_POD_IP="${ip:?}" \
               -e K6_LOAD_URL=https://localhost:8080 -e K6_SCENARIO=${{ matrix.scenario }} \
               -e K6_POOL_FILE="$PWD/tests/load/chaos-dpop-pool.json" "$@" tests/load/chaos-xk6.js
           }
@@ -238,7 +238,7 @@ jobs:
           trap cpu_stats EXIT
           time run_k6 --log-output=file=/tmp/chaos-k6.log \
             --summary-export tests/load/chaos-summary-${{ matrix.scenario }}.json \
-            -e CHAOS_VUS=600 -e CHAOS_RATE=${{ matrix.k6-rate }} \
+            -e CHAOS_VUS=1200 -e CHAOS_RATE=${{ matrix.k6-rate }} \
             -e CHAOS_DURATION=${{ matrix.k6-duration }}
 
       - name: Remove Chaos — ${{ matrix.scenario }}

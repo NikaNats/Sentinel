@@ -91,7 +91,8 @@ internal static class SampleAuthentication
                 options.Authority = authority;
                 options.Audience = audience;
                 options.RequireHttpsMetadata = true;
-                options.BackchannelHttpHandler = sharedTlsHandler;
+                var discovery = new DiscoveryHandler(sharedTlsHandler);
+                options.BackchannelHttpHandler = discovery;
                 options.BackchannelTimeout = TimeSpan.FromSeconds(15);
 
                 var allowedIssuers = new List<string>();
@@ -138,7 +139,8 @@ internal static class SampleAuthentication
                 var challenge = options.Events.OnChallenge;
                 options.Events.OnChallenge = context =>
                 {
-                    TransferDependencyCircuit.RecordFailure(context.HttpContext, context.AuthenticateFailure);
+                    TransferDependencyCircuit.RecordFailure(context.HttpContext, context.AuthenticateFailure,
+                        discovery.ColdStartUnavailable);
                     return challenge(context);
                 };
             });

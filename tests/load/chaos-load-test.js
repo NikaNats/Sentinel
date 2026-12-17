@@ -46,6 +46,7 @@ const successes200 = new Counter('sentinel_http_success_200');
 
 export const options = {
   // Preserve the TLS authority and proof URI while connecting directly inside KinD.
+  systemTags: ['method', 'name', 'status', 'scenario', 'check', 'expected_response', 'error_code'],
   hosts: __ENV.CHAOS_POD_IP ? { localhost: __ENV.CHAOS_POD_IP } : {},
   scenarios: (__ENV.CHAOS_PREFLIGHT === '1' || __ENV.CHAOS_PROBE === '1') ? {
     baseline: { executor: 'shared-iterations', vus: 1, iterations: 1 },

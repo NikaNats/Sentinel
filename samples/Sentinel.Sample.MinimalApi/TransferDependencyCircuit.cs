@@ -11,19 +11,16 @@ internal sealed class TransferDependencyCircuit(TimeProvider clock)
     private Outage? _outage;
     private int _probing;
 
-    internal static void RecordFailure(HttpContext context, Exception? error)
+    internal static void RecordFailure(HttpContext context, Exception? error, bool coldStartUnavailable = false)
     {
+        if (coldStartUnavailable)
+            context.Features.Set(new DiscoveryFailure());
+
         for (; error != null; error = error.InnerException)
         {
             if (error is SecurityInfrastructureException failure)
             {
                 context.Features.Set(failure);
-                return;
-            }
-
-            if (error is HttpRequestException)
-            {
-                context.Features.Set(new DiscoveryFailure());
                 return;
             }
         }

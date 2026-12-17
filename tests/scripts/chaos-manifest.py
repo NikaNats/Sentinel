@@ -37,7 +37,9 @@ elif name == "sentinel-api":
     for category in ("Default", "Microsoft.AspNetCore", "Microsoft.AspNetCore.Hosting",
                      "Microsoft.AspNetCore.Routing"):
         env.append(dict(name="Logging__LogLevel__" + category, value="Warning"))
-    env.append(dict(name="DOTNET_TieredCompilation", value="0"))
+    # Sample traces on the shared runner. Metrics and security logs stay unsampled.
+    env.append(dict(name="OTEL_TRACES_SAMPLER", value="parentbased_traceidratio"))
+    env.append(dict(name="OTEL_TRACES_SAMPLER_ARG", value="0.01"))
     env.append(dict(name="Sentinel__SessionDatabaseReadTimeout", value="00:00:00.750"))
     env.append(dict(name="Sentinel__UseHybridSessionBlacklist", value="true"))
     container.update(image=sys.argv[2], imagePullPolicy="Never",

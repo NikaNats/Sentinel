@@ -27,7 +27,7 @@ public sealed class TransferDependencyCircuitTests
         await circuit.InvokeAsync(Transfer(), context =>
         {
             if (status == 401)
-                TransferDependencyCircuit.RecordFailure(context, new IOException("metadata", new HttpRequestException()));
+                TransferDependencyCircuit.RecordFailure(context, new SecurityTokenSignatureKeyNotFoundException(), true);
             else
                 context.Features.Set<SecurityInfrastructureException>(new SessionBlacklistUnavailableException("down"));
             context.Response.StatusCode = status;
