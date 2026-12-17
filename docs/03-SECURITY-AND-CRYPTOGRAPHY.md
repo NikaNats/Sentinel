@@ -13,7 +13,7 @@ Two independent, mutually consistent allow-lists exist and both are enforced at 
 // src/Sentinel.AspNetCore/Extensions/SentinelAspNetCoreExtensions.cs
 private static readonly HashSet<string> GloballyAllowedAlgorithms = new(StringComparer.OrdinalIgnoreCase)
 {
-    "PS256", "ES256", "EdDSA", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"
+    "PS256", "ES256", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"
 };
 ```
 
@@ -21,7 +21,7 @@ Enforcement layers:
 
 1. **Options validation** (`AddDPoPValidation()`): configured `DPoP:AllowedAlgorithms` must be non-empty and a subset of the global set; `ValidateOnStart()` fails the host otherwise (message quoted in [02 §4](./02-ARCHITECTURE.md)).
 2. **Constructor invariant** (`DpopProofValidator` ctor): throws `CryptographicException` — "FAPI 2.0 violation: AllowedAlgorithms list cannot be empty." / "FAPI 2.0 violation: Prohibited algorithm '{alg}' found in configuration."
-3. **Per-proof check**: `unsupported_algorithm` unless `token.Alg` ∈ configured subset; the JWK's own `alg` member (if present) must equal the header `alg` (algorithm-confusion defense); `kty`↔`alg` family binding is enforced (`EC`→`ES*`, `RSA`→`PS*`, `OKP`→`EdDSA`, `ML-DSA`→`ML-DSA*`).
+3. **Per-proof check**: `unsupported_algorithm` unless `token.Alg` ∈ configured subset; the JWK's own `alg` member (if present) must equal the header `alg` (algorithm-confusion defense); `kty`↔`alg` family binding is enforced (`EC`→`ES*`, `RSA`→`PS*`, `ML-DSA`→`ML-DSA*`).
 4. **Single-algorithm signature validation**: `TokenValidationParameters.ValidAlgorithms = [algorithm]` — the token's own declared algorithm is pinned as the *only* acceptable algorithm for that verification, eliminating alg-substitution inside the handler.
 5. **Access tokens**: host JwtBearer pinned to `ValidAlgorithms = ["PS256", "ES256"]` (sample host).
 6. **Symmetric-key confusion**: `kty == "oct"` in a DPoP JWK is rejected with a critical log — "Symmetric oct-key confusion attempt detected." (event 2002 `DpopAttackBlocked`); private-key material in the public JWK (`d`, and additionally `k`, `p`, `q` in the validator) is rejected (`private_jwk_rejected` / attack-blocked log).
@@ -37,7 +37,7 @@ Weak algorithms (`RS256`, `HS256`, `none`) are structurally impossible to config
 | `AllowedClockSkewSeconds` | **10** | `[Range(0, 300)]` | Doc-comment: "Strictly set to 10 seconds default per FAPI 2.0." |
 | `ProofLifetimeSeconds` | **60** | `[Range(1, 300)]` | Proofs older than this are rejected |
 | `RequireNonce` | **false** | — | When true, every proof must carry the server nonce |
-| `AllowedAlgorithms` | **["PS256", "ES256"]** | subset of global allow-list | Sample host extends to `["PS256","ES256","EdDSA","ML-DSA-65"]`; Helm prod values pin `PS256`, `ES256` via env `DPoP__AllowedAlgorithms__0/1` |
+| `AllowedAlgorithms` | **["PS256", "ES256"]** | subset of global allow-list | Sample host extends to `["PS256","ES256","ML-DSA-65"]`; Helm prod values pin `PS256`, `ES256` via env `DPoP__AllowedAlgorithms__0/1` |
 
 ## 2. DPoP Proof Validation — Complete State Machine
 
@@ -53,7 +53,7 @@ Weak algorithms (`RS256`, `HS256`, `none`) are structurally impossible to config
 | 6 | `jwk` header present | `missing_jwk` | — |
 | 7 | `jwk.alg` (if present) == header `alg` | `unsupported_algorithm` | confusion defense |
 | 8 | `jwk` contains no `d`/`k`/`p`/`q` | `private_jwk_rejected` | private material in public JWK |
-| 9 | `jwk.kty` present and family-matched to `alg` | `invalid_jwk` / `unsupported_algorithm` | EC→ES*, RSA→PS*, OKP→EdDSA, ML-DSA→ML-DSA* |
+| 9 | `jwk.kty` present and family-matched to `alg` | `invalid_jwk` / `unsupported_algorithm` | EC→ES*, RSA→PS*, ML-DSA→ML-DSA* |
 | 10 | ML-DSA: `x` present, base64url-decodable, length ∈ {1312, 1952, 2592} for {44, 65, 87} | `invalid_jwk` | exact FIPS 204 public-key sizes |
 | 11 | JWS signature verifies against the embedded public JWK, single pinned algorithm, `RequireSignedTokens=true`, `ValidateIssuerSigningKey=true` | `invalid_signature` | `ValidateLifetime=false` — see note below |
 | 12 | `jti` present, non-blank | `missing_jti` | — |
@@ -190,7 +190,7 @@ With the present `TryStoreNonceAsync` interface, a successful call returns `true
 | `ML-DSA` | `x` | `{"kty":"ML-DSA","x":…}` |
 | `OKP` | — | **not supported** → empty string → `unsupported_key_type` |
 
-Thumbprint = `base64url(SHA-256(UTF-8(canonical JSON)))`. Note: `EdDSA` is algorithm-allow-listed and the validator's `kty` switch maps `OKP`→`EdDSA`, but the thumbprint computer has no `OKP` branch — EdDSA DPoP keys therefore fail with `unsupported_key_type` at step 18 (see finding F-02 in [09 §4](./09-COMPLIANCE-AND-TRACEABILITY.md)).
+Thumbprint = `base64url(SHA-256(UTF-8(canonical JSON)))`. EdDSA is rejected at configuration time.
 
 ## 5. Post-Quantum Cryptography — ML-DSA (FIPS 204)
 
@@ -281,13 +281,13 @@ offset  size      field
 
 Rotation mechanics:
 
-- **Implementation path:** `IOptionsMonitor<CryptographyOptions>.OnChange` rebuilds an immutable `CryptoState` and swaps it through a `volatile` field. This options-change path is present; production `IEnvelopeEncryptionService` registration and caller-owned persistence are unresolved in the inspected integration. TLS certificates reload through the directory file watcher (see [02 §8](./02-ARCHITECTURE.md)).
+- **Implementation path:** `IOptionsMonitor<CryptographyOptions>.OnChange` rebuilds an immutable `CryptoState` and swaps it through a `volatile` field. The core registration shares one implementation across both encryption interfaces. Callers must persist rewrapped data. TLS certificates reload through the directory file watcher (see [02 §8](./02-ARCHITECTURE.md)).
 - **Lazy re-wrap contract:** decrypting under a non-active keyring key returns a rewrapped payload and increments `crypto.lazy_rewraps_total{key_id}`; decryptions whose key differs from the active key also increment `crypto.keyring.active_key_mismatch`. The inspected production caller set did not establish persistence of the rewrapped bytes, so these counters do not prove storage convergence.
 - Reference configs: `publish-output/appsettings.Cryptography.example.jsonc`; rotation tests: `tests/Sentinel.Tests.Integration/Integration/Cryptography/JwksRotationIntegrationTests.cs` (+ `RotatingJwksServer`), CI "Gate 10 — Cryptographic Lifecycle & Rotation Tests".
 
 ### 8.3 Privacy keys
 
-`PrivacyKeyManager` (`src/Sentinel.Infrastructure/Cryptography/PrivacyKeyManager.cs`) + `VaultPrivacyHardeningExtensions` supply key material for the diagnostics hasher; the *sample* host ships a `DefaultPrivacyKeyManager` with a hardcoded 32-byte pepper — acceptable for a sample, flagged as finding **F-01** in [09 §4](./09-COMPLIANCE-AND-TRACEABILITY.md) for production hosts.
+`PrivacyKeyManager` (`src/Sentinel.Infrastructure/Cryptography/PrivacyKeyManager.cs`) + `VaultPrivacyHardeningExtensions` supply key material for the diagnostics hasher. The sample requires `Sentinel:PrivacyPepper` outside Development.
 
 ## 9. Privacy-Preserving Telemetry Cryptography
 
@@ -308,7 +308,7 @@ Rotation mechanics:
 
 - Sets `AppContext` switch `Switch.System.Security.Cryptography.UseLegacyFipsThrow = false` (modern .NET FIPS behavior — no legacy throw-on-non-FIPS-assembly).
 - Detects OS-level FIPS via `/proc/sys/crypto/fips_enabled == "1"` on Linux and logs `security:fips_mode_enabled`.
-- All primitives used in security paths are FIPS-approved families: AES-GCM, SHA-256, HMAC-SHA256, RSA-PSS (PS256), ECDSA (ES256), Ed25519 (EdDSA, allow-listed), ML-DSA (FIPS 204).
+- All primitives used in security paths are FIPS-approved families: AES-GCM, SHA-256, HMAC-SHA256, RSA-PSS (PS256), ECDSA (ES256), ML-DSA (FIPS 204).
 
 ## 11. Transport Security
 
@@ -368,6 +368,6 @@ _options.CommandMap = CommandMap.Create(new Dictionary<string, string?>
 | Nonce races (TOCTOU) | **Mitigated** | Lua CAS-delete; lost race ⇒ explicit 401 retry path |
 | Timing side channels | **Mitigated** | 120 ms floor + 0–15 ms CSPRNG jitter; FixedTimeEquals; SHA-256-normalized constant-time header-token compare; statistical tests in CI |
 | PQC readiness | **Verify-only, fail-closed** | Native FIPS 204 ML-DSA; platform-support gate; fail-closed default verifier; signing deliberately unsupported |
-| Data at rest | **Implementation present; production wiring/persistence unresolved** | Versioned envelopes and drift telemetry exist; the inspected `IEnvelopeEncryptionService` factory registration and caller-owned persistence path require source-level remediation or verified host integration |
+| Data at rest | **Host verification required** | Verify persistence of rewrapped envelopes and monitor key drift |
 | DoS at parser boundaries | **Bounded** | 8 KiB proof cap, 10 KiB body cap, L1 flood cache (50 k cap, FIFO), typed exception shielding |
-| Findings | 3 logged | F-01 sample pepper, F-02 `EdDSA` allow-listed but OKP thumbprint unsupported, F-03 MFA endpoints 501 stubs — see [09 §4](./09-COMPLIANCE-AND-TRACEABILITY.md) |
+| Findings | F-01 and F-02 resolved | See [the findings register](./09-COMPLIANCE-AND-TRACEABILITY.md) for scope and remaining limitations |

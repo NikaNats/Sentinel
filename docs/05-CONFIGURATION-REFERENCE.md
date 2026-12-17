@@ -39,9 +39,9 @@
 | `AllowedClockSkewSeconds` | int | `10` | `[Range(0,300)]` | Symmetric skew for `iat` window (doc: "Strictly set to 10 seconds default per FAPI 2.0") |
 | `ProofLifetimeSeconds` | int | `60` | `[Range(1,300)]` | Max proof age; also drives replay-cache TTL (`iat + lifetime + skew`) |
 | `RequireNonce` | bool | `false` | — | `true` ⇒ every proof must carry the current server nonce (401 `use_dpop_nonce` otherwise) |
-| `AllowedAlgorithms` | string[] | `["PS256","ES256"]` | non-empty; ⊆ `{PS256, ES256, EdDSA, ML-DSA-44, ML-DSA-65, ML-DSA-87}`; deduplicated (Ordinal) in `PostConfigure`; `ValidateOnStart` | JWS algorithms accepted for proofs |
+| `AllowedAlgorithms` | string[] | `["PS256","ES256"]` | non-empty; ⊆ `{PS256, ES256, ML-DSA-44, ML-DSA-65, ML-DSA-87}`; deduplicated (Ordinal) in `PostConfigure`; `ValidateOnStart` | JWS algorithms accepted for proofs |
 
-Shipped examples: sample host sets `["PS256","ES256","EdDSA","ML-DSA-65"]`; Helm prod pins `PS256`+`ES256` via env.
+Shipped examples: sample host sets `["PS256","ES256","ML-DSA-65"]`; Helm prod pins `PS256`+`ES256` via env.
 
 ### 2.2 `AcrRanking` (`AcrRankingOptions`)
 

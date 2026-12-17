@@ -221,7 +221,7 @@ curl -sk -D - -o /dev/null https://localhost:5260/v1/profile \
   -H "Authorization: DPoP $ACCESS_TOKEN" \
   -H "DPoP: $PROOF1"
 #   HTTP/1.1 401 Unauthorized
-#   WWW-Authenticate: DPoP error="use_dpop_nonce", algs="PS256 ES256 EdDSA ML-DSA-65"
+#   WWW-Authenticate: DPoP error="use_dpop_nonce", algs="PS256 ES256 ML-DSA-65"
 #   DPoP-Nonce: <server-nonce>
 
 # 2) Re-sign the proof including  "nonce": "<server-nonce>"  and retry

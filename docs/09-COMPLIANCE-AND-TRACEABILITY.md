@@ -70,7 +70,7 @@ Native `System.Security.Cryptography.MLDsa` verification; `MLDsa.IsSupported` pl
 
 ### 1.11 NIST SP 800-57 — key management
 
-Versioned key ring, active-key designation, lazy re-wrap with telemetry (`crypto.lazy_rewraps_total`, `crypto.keyring.active_key_mismatch`), legacy-key migration path, and `IOptionsMonitor`-based configuration reload are present. The inspected `IEnvelopeEncryptionService` concrete-service registration and caller-owned persistence remain unresolved, and TLS file-watch hot reload is not established because `EnableRaisingEvents = false`. Evidence: `AesGcmEncryptionServiceTests`; Gate 10 VSTest filter `AesGcmEncryptionService`; this is source/test evidence, not live rotation proof.
+Versioned key ring, active-key designation, lazy re-wrap with telemetry (`crypto.lazy_rewraps_total`, `crypto.keyring.active_key_mismatch`), legacy-key migration path, and `IOptionsMonitor`-based configuration reload are present. `SecurityCompositionTests` verifies both encryption interfaces resolve to one instance. `KestrelCertificateReloader` enables the watcher during operation. Verify rewrap persistence and live certificate rotation in the deployed host.
 
 ### 1.12 RFC 7807 / RFC 6750 — error & challenge formats
 
@@ -119,8 +119,8 @@ Severity scale: **Info** (documented trade-off), **Low** (hardening opportunity)
 
 | ID | Sev | Finding | Evidence | Recommendation |
 |---|---|---|---|---|
-| F-01 | Low | The *sample* host registers `DefaultPrivacyKeyManager` with a hardcoded 32-byte master pepper | `samples/Sentinel.Sample.MinimalApi/Program.cs` (bottom of file) | Production hosts must register a real `IPrivacyKeyManager` (e.g., Vault-backed via `VaultPrivacyHardeningExtensions` / `PrivacyKeyManager`). Acceptable for a sample; call out in integration docs |
-| F-02 | Medium | `EdDSA` is in the global algorithm allow-list and the validator maps `kty: OKP → EdDSA`, but `DpopThumbprintComputer` implements only EC/RSA/ML-DSA — an EdDSA proof passes signature checks and then fails at thumbprint computation (`unsupported_key_type`), so EdDSA DPoP is effectively unusable end-to-end | `src/Sentinel.DPoP/DpopProofValidator.cs` (kty switch) vs `src/Sentinel.DPoP/DpopThumbprintComputer.cs` (no OKP branch) | Either add the RFC 7638 OKP member set (`crv/kty/x`) or remove `EdDSA` from the allow-list until implemented; add a validator test for OKP |
+| F-01 | Resolved | The sample requires an external pepper outside Development | `SampleSecrets.Create` | Supply 32 random bytes as Base64 in `Sentinel:PrivacyPepper` through a secret provider |
+| F-02 | Resolved | EdDSA is excluded from the DPoP algorithm list | `DpopProofValidator.GloballyAllowedAlgorithms` | Remove EdDSA from existing configurations before upgrading |
 | F-03 | Info | MFA/TOTP + recovery-code endpoints are mapped but return 501 | `AuthEndpoints.cs` (`Produces(StatusCodes.Status501NotImplemented)` ×5) | Documented as stubs; gate client expectations (OpenAPI marks them 501) |
 | F-04 | Info | `docs/02-ARCHITECTURE.md` §4.1 states the failure floor as "e.g. 100ms"; the code constant is `TargetFailureFloorMs = 120` | `DpopValidationMiddleware.cs` vs `docs/02-ARCHITECTURE.md` | Update the repo doc to 120 ms (this suite documents the code value) |
 | F-05 | Info | Code-coverage thresholds (>80%/>90%) are targets, **not** CI-enforced gates — explicitly disclosed by the repository | `docs/CODE_COVERAGE_GUIDE.md` §"Coverage is not currently enforced as a CI gate" | Roadmap item per the guide; add `CollectCoverage`/`Threshold` step when ready |

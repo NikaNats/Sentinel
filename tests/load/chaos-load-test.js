@@ -77,7 +77,8 @@ async function doTransfer(entry, token, nonce) {
       'Content-Type': 'application/json',
     },
     tags: { chaos: SCENARIO },
-    timeout: '2s',
+    // Cold EF model initialization runs once before measured traffic.
+    timeout: __ENV.CHAOS_PREFLIGHT === '1' ? '20s' : '2s',
   };
   if (nonce) params.headers['DPoP-Nonce'] = nonce;
 
