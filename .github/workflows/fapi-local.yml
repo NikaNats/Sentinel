@@ -41,7 +41,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/fapi-venv"
           source "$RUNNER_TEMP/fapi-venv/bin/activate"
           pip install playwright==1.61.0 cryptography==46.0.5
-          python tests/scripts/test_fapi_local_browser.py
+          python -m unittest discover -s tests/scripts -p 'test_fapi*.py'
           echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
 
       - name: Create .env for local suite
@@ -81,9 +81,21 @@ jobs:
             sleep 1
           done
           test -f "$RUNNER_TEMP/browser-ready"
-          make fapi-conformance-local
+          # Preserve the original verdict while allowing the browser to finish recording evidence.
+          status=0
+          make fapi-conformance-local || status=$?
+          test -s "$ARTIFACTS_DIR/fapi-result.json" || exit 1
           wait "$driver"
           trap - EXIT
+          exit "$status"
+
+      - name: Verify local DPoP review and skip evidence without changing the verdict
+        if: always() && matrix.variant == 'dpop'
+        run: |
+          python tests/scripts/verify_fapi_reviews.py artifacts/fapi/local |
+            tee "$RUNNER_TEMP/fapi-observations.txt"
+          cat "$RUNNER_TEMP/fapi-observations.txt" >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
 
       - name: Upload FAPI conformance evidence
         if: always()

@@ -249,6 +249,15 @@ form grants after client authentication. It uses the internal OIDC extension
 SPI. Retest it on every Keycloak upgrade. These results apply only to the
 customized fixture and do not establish hosted conformance.
 
+The local workflow preserves the runner exit code and verifies the exported
+archive against the current plan for both variants. The DPoP evidence step
+runs even when the plan fails. Its job summary lists the error categories
+and screenshot hashes, plus the certificate-specific skip reason. A successful
+evidence check does not grant conformance. The six modules must be present.
+Any additional review, unexplained skip, missing evidence or mismatched
+request fails verification. Use the local instructions above to inspect raw
+screenshots and request logs before teardown. Keep those files private.
+
 The suite requires review of the five browser captures. Check the captures
 in the exported plan alongside the corresponding request logs.
 

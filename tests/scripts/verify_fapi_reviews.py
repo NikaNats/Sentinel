@@ -44,37 +44,98 @@ def check_request(scenario, events):
     return False
 
 
+PREFIX = "fapi2-security-profile-final-"
+HOLDER = PREFIX + "ensure-holder-of-key-required-at-non-alias-token-endpoint"
+SKIP_REASON = (
+    "The test was skipped: The client does not present a TLS certificate at the token endpoint "
+    "in this configuration: DPoP is used for sender constraining, the client authentication "
+    "method is not MTLS, and the profile does not require MTLS on every endpoint."
+)
+CLIENT = "sentinel-fapi-conformance"
+
+
+def check_par(scenario, events):
+    """Tie the browser redirect to the original client and actual PAR response."""
+    redirects = [(i, urlsplit(e["redirect_to_authorization_endpoint"]))
+                 for i, e in enumerate(events) if "redirect_to_authorization_endpoint" in e]
+    if not redirects:
+        return False
+    for i, url in redirects:
+        if (url.scheme, url.netloc, url.path) != (
+                "https", "keycloak:8445", "/realms/sentinel-fapi/protocol/openid-connect/auth"):
+            return False
+        query = parse_qs(url.query, keep_blank_values=True)
+        client = CLIENT + "-mixup" if scenario.endswith("-different-client") else CLIENT
+        if query.get("client_id") != [client]:
+            return False
+    par = [e for e in events[:redirects[0][0]] if e.get("src") == "CallPAREndpoint"]
+    if EXPECTED[scenario] == "missing-request-uri":
+        return not par and query.get("response_type") == ["code"]
+    requests = [parse_qs(e["request_body"], keep_blank_values=True)
+                for e in par if e.get("request_body")]
+    issued = [e for e in par if e.get("result") == "SUCCESS"]
+    if (len(requests) != 1 or requests[0].get("client_id") != [CLIENT]
+            or len(issued) != 1 or not issued[0].get("request_uri")
+            or query.get("request_uri") != [issued[0]["request_uri"]]):
+        return False
+    if EXPECTED[scenario] == "state-outside-par":
+        return "state" not in requests[0]
+    if scenario == "par-attempt-to-use-expired-request_uri":
+        ttl = int(issued[0]["expires_in"])
+        return ttl > 0 and events[i]["time"] - issued[0]["time"] >= ttl * 1000
+    return True
+
+
 def verify(root):
     results = json.loads((root / "fapi-result.json").read_bytes())
     seen = set()
+    plan = None
     for runner in results:
-        if runner["result"] != "REVIEW":
-            continue
         identifier, module = runner["id"], runner["module"]
         if (not re.fullmatch(r"[a-zA-Z0-9_-]+", identifier)
                 or not re.fullmatch(r"fapi2-[a-zA-Z0-9_-]+", module)
-                or identifier in seen):
-            raise ValueError("Invalid review runner")
-        seen.add(identifier)
-        capture = json.loads((root / f"review-{identifier}.json").read_bytes())
+                or module in seen or runner["status"] != "FINISHED"):
+            raise ValueError("Invalid or duplicate runner")
+        seen.add(module)
+        if runner["result"] == "PASSED":
+            continue
         log = root / "report" / f"test-log-{module}-{identifier}.json"
-        events = json.loads(log.read_bytes())["results"]
-        if capture["module"] != module or not any(
-            hashlib.sha256(base64.b64decode(image.split(",", 1)[1], validate=True))
-            .hexdigest() == capture["screenshot_sha256"]
-            for event in events
-            if (image := event.get("img", "")).startswith("data:image/png;base64,")
-        ):
-            raise ValueError(f"Unmatched screenshot for {module}")
-        scenario = module.removeprefix("fapi2-security-profile-final-")
-        if scenario not in EXPECTED or capture["observation"] != EXPECTED[scenario]:
+        report = json.loads(log.read_bytes())
+        info, events = report["testInfo"], report["results"]
+        plan = plan or info["planId"]
+        if (not plan or info["planId"] != plan or info["_id"] != identifier
+                or info["testName"] != module or info["result"] != runner["result"]
+                or info["status"] != runner["status"]
+                or info["variant"]["sender_constrain"] != "dpop"
+                or info["variant"]["client_auth_type"] != "private_key_jwt"):
+            raise ValueError("Wrong plan, variant or result")
+        if module == HOLDER and runner["result"] == "SKIPPED":
+            if not any(e.get("testId") == identifier and e.get("src") == HOLDER
+                       and e.get("result") == "SKIPPED" and e.get("msg") == SKIP_REASON
+                       for e in events):
+                raise ValueError("Missing certificate-specific skip reason")
+            print("SKIPPED", HOLDER, "DPoP with private_key_jwt, see separate mTLS probe")
+            continue
+        scenario = module.removeprefix(PREFIX)
+        if runner["result"] != "REVIEW" or scenario not in EXPECTED:
+            raise ValueError("Unexpected non-passing result")
+        capture = json.loads((root / f"review-{identifier}.json").read_bytes())
+        if capture["module"] != module or capture["observation"] != EXPECTED[scenario]:
             raise ValueError(f"Unexpected error page for {module}")
-        if not check_request(scenario, events):
+        images = [(i, e["img"]) for i, e in enumerate(events)
+                  if e.get("testId") == identifier and e.get("result") == "REVIEW"
+                  and e.get("img", "").startswith("data:image/png;base64,")]
+        if len(images) != 1:
+            raise ValueError(f"Expected one screenshot for {module}")
+        index, image = images[0]
+        png = base64.b64decode(image.split(",", 1)[1], validate=True)
+        if hashlib.sha256(png).hexdigest() != capture["screenshot_sha256"]:
+            raise ValueError(f"Unmatched screenshot for {module}")
+        if not check_request(scenario, events[:index]) or not check_par(scenario, events[:index]):
             raise ValueError(f"Missing request evidence for {module}")
-        print(module, capture["observation"])
-    if not seen:
-        raise ValueError("No reviews to verify")
-    print(f"Matched {len(seen)} screenshots. Manual review still required.")
+        print("REVIEW", module, capture["observation"], capture["screenshot_sha256"])
+    if not {HOLDER, *(PREFIX + key for key in EXPECTED)} <= seen:
+        raise ValueError("Missing mandatory FAPI runners")
 
 
 if __name__ == "__main__":

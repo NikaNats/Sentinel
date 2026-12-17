@@ -428,8 +428,9 @@ if [[ "$STATUS" == PASSED && "$probe" != true ]]; then
   fi
 fi
 
-if [[ "$FAPI_MODE" == remote && "$STATUS" == PASSED ]] &&
-   ! verify_fapi_report "$EXPORT_ZIP" "$ARTIFACTS_DIR/fapi-result.json" "$PLAN_ID"; then
+# Verify the archive even for local REVIEW and SKIPPED outcomes.
+if ! verify_fapi_report "$EXPORT_ZIP" "$ARTIFACTS_DIR/fapi-result.json" "$PLAN_ID"; then
+  echo "::error::FAPI evidence failed plan verification." >&2
   STATUS=ERROR
 fi
 
