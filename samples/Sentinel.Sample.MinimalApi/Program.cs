@@ -173,7 +173,10 @@ if (builder.Configuration.GetValue<bool>("Sentinel:UseHybridSessionBlacklist"))
     builder.Services.TryAddSingleton(TimeProvider.System);
     builder.Services.AddDbContextFactory<SentinelSecurityDbContext>(options => options.UseNpgsql(connection));
     builder.Services.AddHybridSessionBlacklistCache(options =>
-        options.PubSubChannelPrefix = builder.Configuration["Sentinel:Redis:KeyPrefix"] ?? "sentinel:");
+    {
+        options.PubSubChannelPrefix = builder.Configuration["Sentinel:Redis:KeyPrefix"] ?? "sentinel:";
+        options.DatabaseReadTimeout = builder.Configuration.GetValue<TimeSpan?>("Sentinel:SessionDatabaseReadTimeout");
+    });
 }
 
 var trustedCa = builder.AddSampleAuthentication();
@@ -292,6 +295,13 @@ builder.Services.AddSentinelAspNetCore().AddAll().ConfigureAcrRanking();
 builder.Services.AddSingleton<DocumentRepository>();
 
 var app = builder.Build();
+if (app.Configuration.GetValue<bool>("Sentinel:UseHybridSessionBlacklist"))
+{
+    // Verify the schema and initialize the EF model before accepting traffic.
+    var factory = app.Services.GetRequiredService<IDbContextFactory<SentinelSecurityDbContext>>();
+    await using var context = await factory.CreateDbContextAsync();
+    _ = await context.SessionBlacklist.AsNoTracking().AnyAsync();
+}
 if (!string.IsNullOrWhiteSpace(app.Configuration["Keycloak:DpopPrivateKeyPath"]))
     _ = app.Services.GetRequiredService<Sentinel.Keycloak.Dpop.KeycloakDpopProofFactory>();
 
@@ -457,7 +467,7 @@ app.MapDocumentEndpoints(documentsPrefix);
 app.MapFinanceEndpoints(financePrefix);
 app.MapShowcaseEndpoints(showcasePrefix);
 
-app.Run();
+await app.RunAsync();
 
 internal sealed record SampleInfoResponse(string Service, string? Docs, EndpointMap Endpoints);
 internal sealed record EndpointMap(string Health, string Security, string Documents, string Finance, string Showcase);

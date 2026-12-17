@@ -29,6 +29,7 @@ elif name == "keycloak":
 elif name == "sentinel-api":
     # EF ran on the runner. Use the local image already loaded into KinD.
     del pod["initContainers"]
+    env.append(dict(name="Sentinel__SessionDatabaseReadTimeout", value="00:00:00.750"))
     env.append(dict(name="Sentinel__UseHybridSessionBlacklist", value="true"))
     container.update(image=sys.argv[2], imagePullPolicy="Never",
                      envFrom=[{"secretRef": {"name": "chaos-keys"}}])

@@ -34,6 +34,8 @@ namespace Sentinel.EntityFrameworkCore.Stores;
 /// </remarks>
 public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDisposable
 {
+    internal TimeSpan? DatabaseReadTimeout { get; init; }
+    private long _retryAfterUtcTicks;
     private readonly Lock _subscriptionLock = new();
     private ChannelMessageQueue? _subscription;
     private bool _disposed;
@@ -247,17 +249,32 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
         }
 
         // --- LEVEL 3: PostgreSQL Database ---
+        cancellationToken.ThrowIfCancellationRequested();
+        if (DatabaseReadTimeout.HasValue &&
+            _timeProvider.GetUtcNow().UtcTicks < Volatile.Read(ref _retryAfterUtcTicks))
+        {
+            throw new SessionBlacklistUnavailableException("Session database recovery pending.");
+        }
+
+        using var deadline = DatabaseReadTimeout is { } budget
+            ? new CancellationTokenSource(budget, _timeProvider)
+            : null;
+        using var linked = deadline is null
+            ? null
+            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        var readToken = linked?.Token ?? cancellationToken;
         try
         {
             await using var dbContext =
-                await _dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+                await _dbContextFactory.CreateDbContextAsync(readToken).ConfigureAwait(false);
             var now = _timeProvider.GetUtcNow();
 
             var dbEntry = await dbContext.SessionBlacklist
                 .AsNoTracking() // Prevent allocation tracking overhead on the hot-path lookup
                 .Where(e => e.SessionId == hashedId && e.ExpiresAt > now)
-                .FirstOrDefaultAsync(cancellationToken)
+                .FirstOrDefaultAsync(readToken)
                 .ConfigureAwait(false);
+            readToken.ThrowIfCancellationRequested();
 
             if (dbEntry != null)
             {
@@ -284,13 +301,14 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
 
             return false;
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is DbException or SocketException or TimeoutException or InvalidOperationException
+                                   || (ex is OperationCanceledException && deadline?.IsCancellationRequested == true))
         {
-            throw;
-        }
-        catch (Exception ex) when
-            (ex is DbException or SocketException or TimeoutException or InvalidOperationException)
-        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (DatabaseReadTimeout is { } interval)
+            {
+                Volatile.Write(ref _retryAfterUtcTicks, _timeProvider.GetUtcNow().Add(interval).UtcTicks);
+            }
             _logDbError(_logger, hashedId, ex);
             throw new SessionBlacklistUnavailableException("The system was unable to verify the session status.", ex);
         }

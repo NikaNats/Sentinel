@@ -3,10 +3,12 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Sentinel.EntityFrameworkCore;
 using Sentinel.EntityFrameworkCore.Extensions;
 using Sentinel.EntityFrameworkCore.Stores;
+using Sentinel.Security.Abstractions.Exceptions;
 using Sentinel.Security.Abstractions.Session;
 
 namespace Sentinel.Tests.Unit.Unit;
@@ -91,6 +93,41 @@ public sealed class HybridSessionBlacklistWiringTests
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*TimeProvider*");
+    }
+
+    [Fact]
+    public async Task DatabaseDeadline_DeniesDuringOutageAndRetriesAfterCooldown()
+    {
+        var clock = new FakeTimeProvider();
+        var budget = TimeSpan.FromSeconds(1);
+        var factory = CreateDbContextFactoryMock();
+        factory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>()))
+            .Returns(async (CancellationToken ct) =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                return null!;
+            });
+        var services = new ServiceCollection();
+        services.AddSingleton<ISessionBlacklistCache>(Mock.Of<ISessionBlacklistCache>());
+        services.AddSingleton<TimeProvider>(clock);
+        services.AddSingleton(factory.Object);
+        services.AddLogging();
+        services.AddHybridSessionBlacklistCache(o => o.DatabaseReadTimeout = budget);
+        using var provider = services.BuildServiceProvider();
+        var cache = provider.GetRequiredService<ISessionBlacklistCache>();
+
+        var lookup = cache.IsBlacklistedAsync("first");
+        clock.Advance(budget);
+        await Assert.ThrowsAsync<SessionBlacklistUnavailableException>(() => lookup);
+        await Assert.ThrowsAsync<SessionBlacklistUnavailableException>(() => cache.IsBlacklistedAsync("second"));
+        factory.Verify(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>()), Times.Once);
+
+        clock.Advance(budget);
+        using var caller = new CancellationTokenSource();
+        var retry = cache.IsBlacklistedAsync("retry", caller.Token);
+        await caller.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => retry);
+        factory.Verify(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     private static Mock<IDbContextFactory<SentinelSecurityDbContext>> CreateDbContextFactoryMock()

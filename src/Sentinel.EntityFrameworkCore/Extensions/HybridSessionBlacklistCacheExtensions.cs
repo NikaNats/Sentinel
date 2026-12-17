@@ -20,6 +20,12 @@ public sealed class HybridSessionBlacklistCacheOptions
     ///     cluster never cross-pollute each other's local revocation caches.
     /// </summary>
     public string PubSubChannelPrefix { get; set; } = "sentinel:";
+
+    /// <summary>
+    /// Optional database read deadline. After a database timeout or failure, deny reads for
+    /// the same interval to prevent connection pool exhaustion. Configure provider timeouts too.
+    /// </summary>
+    public TimeSpan? DatabaseReadTimeout { get; set; }
 }
 
 /// <summary>
@@ -72,7 +78,11 @@ public static class HybridSessionBlacklistCacheExtensions
             "register it via services.AddSingleton(TimeProvider.System)");
 
         services.AddOptions<HybridSessionBlacklistCacheOptions>()
-            .Configure(o => configureOptions?.Invoke(o));
+            .Configure(o => configureOptions?.Invoke(o))
+            .Validate(o => o.DatabaseReadTimeout is null ||
+                           o.DatabaseReadTimeout.Value.TotalMilliseconds is >= 1 and <= int.MaxValue,
+                "DatabaseReadTimeout must be a positive interval within the timer range.")
+            .ValidateOnStart();
 
         // Local L1 cache: shared per process; hosts may pre-register their own bounded IMemoryCache.
         services.TryAddSingleton<IMemoryCache, MemoryCache>();
@@ -94,7 +104,10 @@ public static class HybridSessionBlacklistCacheExtensions
                 options.PubSubChannelPrefix,
                 memoryCache: sp.GetService<IMemoryCache>() as MemoryCache,
                 memoryCacheOptions: sp.GetService<IOptions<MemoryCacheOptions>>(),
-                redisMultiplexer: sp.GetService<IConnectionMultiplexer>());
+                redisMultiplexer: sp.GetService<IConnectionMultiplexer>())
+            {
+                DatabaseReadTimeout = options.DatabaseReadTimeout
+            };
         });
 
         services.Replace(ServiceDescriptor.Singleton<ISessionBlacklistCache>(
