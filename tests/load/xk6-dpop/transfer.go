@@ -23,7 +23,14 @@ func (a *API) Transfer(url, key, token, nonce, body, scenario string, timeout in
 	}
 	hash := sha256.Sum256([]byte(token))
 	start := time.Now()
-	proof, err := signES256(http.MethodPost, url, key, map[string]any{
+	// A VU reuses its parsed key, never a proof or a nonce.
+	if a.transferKey == nil || a.transferKey.raw != key {
+		a.transferKey, err = parseProofKey(key)
+		if err != nil {
+			return nil, err
+		}
+	}
+	proof, err := a.transferKey.sign(http.MethodPost, url, map[string]any{
 		"ath": b64url(hash[:]), "jti": uuid.NewString(), "nonce": nonce,
 	})
 	if err != nil {

@@ -94,13 +94,16 @@ const BODY = JSON.stringify({
 let transfer;
 export function setTransfer(fn) { transfer = fn; }
 
+let serializedKey;
+function nativeTransfer(token, nonce) {
+  if (!serializedKey) serializedKey = JSON.stringify(entry.jwk);
+  const res = transfer(`${BASE_URL}/api/v1/finance/transfer`, serializedKey,
+    token, nonce || '', BODY, SCENARIO, __ENV.CHAOS_PREFLIGHT === '1' ? 20000 : 2000);
+  dpopGenDuration.add(res.signMs);
+  return res;
+}
+
 async function doTransfer(entry, token, nonce) {
-  if (transfer) {
-    const res = transfer(`${BASE_URL}/api/v1/finance/transfer`, JSON.stringify(entry.jwk),
-      token, nonce || '', BODY, SCENARIO, __ENV.CHAOS_PREFLIGHT === '1' ? 20000 : 2000);
-    dpopGenDuration.add(res.signMs);
-    return { res };
-  }
   const proof = await signProofFor(entry, 'POST', `${BASE_URL}/api/v1/finance/transfer`, nonce, token);
   const params = {
     headers: {
@@ -120,7 +123,7 @@ async function doTransfer(entry, token, nonce) {
     BODY,
     params,
   );
-  return { res, proof };
+  return res;
 }
 
 // Spread TLS handshakes across a dedicated phase before the full-rate window.
@@ -138,14 +141,13 @@ export default async function () {
   // proof whose key thumbprint does not match the token's cnf.jkt).
   if (!entry) entry = getPoolEntry(__VU);
   const token = entry.token || '';
-  let { res } = await doTransfer(entry, token, null);
+  let res = transfer ? nativeTransfer(token, null) : await doTransfer(entry, token, null);
 
   let attempts = 1;
   while (USE_NONCE && attempts < MAX_NONCE_RETRIES && (res.status === 401 || res.status === 400)) {
     const nonceHeader = responseHeader(res, 'dpop-nonce');
     if (!nonceHeader) break;
-    const next = await doTransfer(entry, token, nonceHeader);
-    res = next.res;
+    res = transfer ? nativeTransfer(token, nonceHeader) : await doTransfer(entry, token, nonceHeader);
     attempts += 1;
   }
 

@@ -17,6 +17,33 @@ public sealed class TransferDependencyCircuitTests
         return context;
     }
 
+    private sealed class MetadataTransport : HttpMessageHandler
+    {
+        public bool Online { get; set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Online ? Task.FromResult(new HttpResponseMessage()) : throw new HttpRequestException();
+    }
+
+    [Fact]
+    public async Task Discovery_OnlyColdTransportFailureCanOpenCircuit()
+    {
+        var transport = new MetadataTransport();
+        var handler = new DiscoveryHandler(transport);
+        using var client = new HttpClient(handler);
+        const string url = "https://issuer.invalid/.well-known/openid-configuration";
+        Assert.False(handler.ColdStartUnavailable);
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(url, TestContext.Current.CancellationToken));
+        Assert.True(handler.ColdStartUnavailable);
+        transport.Online = true;
+        using var response = await client.GetAsync(url, TestContext.Current.CancellationToken);
+        Assert.False(handler.ColdStartUnavailable);
+        transport.Online = false;
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(url, TestContext.Current.CancellationToken));
+        Assert.False(handler.ColdStartUnavailable);
+    }
+
     [Theory]
     [InlineData(401)]
     [InlineData(503)]
@@ -52,6 +79,34 @@ public sealed class TransferDependencyCircuitTests
         var recovered = Transfer();
         await circuit.InvokeAsync(recovered, _ => Task.CompletedTask);
         Assert.Equal(200, recovered.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task NonceChallenge_DoesNotProveRecovery()
+    {
+        var time = new FakeTimeProvider();
+        var circuit = new TransferDependencyCircuit(time);
+        await circuit.InvokeAsync(Transfer(), context =>
+        {
+            TransferDependencyCircuit.RecordFailure(context,
+                new InvalidOperationException("authentication failed", new SessionBlacklistUnavailableException("down")));
+            context.Response.StatusCode = 503;
+            return Task.CompletedTask;
+        });
+        time.Advance(TimeSpan.FromSeconds(12));
+        await circuit.InvokeAsync(Transfer(), context =>
+        {
+            context.Response.Headers["DPoP-Nonce"] = "challenge";
+            context.Response.StatusCode = 401;
+            return Task.CompletedTask;
+        });
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retry = circuit.InvokeAsync(Transfer(), _ => gate.Task);
+        var concurrent = Transfer();
+        await circuit.InvokeAsync(concurrent, _ => Task.CompletedTask);
+        gate.SetResult();
+        await retry;
+        Assert.Equal(503, concurrent.Response.StatusCode);
     }
 
     [Fact]

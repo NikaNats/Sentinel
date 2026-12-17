@@ -74,7 +74,14 @@ func (mi *ModuleInstance) Exports() modules.Exports {
 }
 
 // API is the JS-facing object.
-type API struct{ vu modules.VU }
+type API struct {
+	vu          modules.VU
+	transferKey *proofKey
+}
+type proofKey struct {
+	raw, header string
+	private     *ecdsa.PrivateKey
+}
 
 // Sign produces an ES256 DPoP proof (compact JWS) from a P-256 private JWK.
 //
@@ -102,18 +109,26 @@ func signES256(method, url, jwkJSON string, opts map[string]interface{}) (string
 	if method == "" || url == "" {
 		return "", errors.New("method and url are required")
 	}
+	key, err := parseProofKey(jwkJSON)
+	if err != nil {
+		return "", err
+	}
+	return key.sign(method, url, opts)
+}
+
+func parseProofKey(jwkJSON string) (*proofKey, error) {
 	var jwk ecJWK
 	if err := json.Unmarshal([]byte(jwkJSON), &jwk); err != nil {
-		return "", fmt.Errorf("invalid JWK JSON: %w", err)
+		return nil, fmt.Errorf("invalid JWK JSON: %w", err)
 	}
 	if jwk.Kty != "EC" || jwk.Crv != "P-256" || jwk.X == "" || jwk.Y == "" || jwk.D == "" {
-		return "", errors.New("JWK must be an EC P-256 private key (kty=EC, crv=P-256, x, y, d)")
+		return nil, errors.New("JWK must be an EC P-256 private key (kty=EC, crv=P-256, x, y, d)")
 	}
 	x := b64urlDecode(jwk.X)
 	y := b64urlDecode(jwk.Y)
 	d := b64urlDecode(jwk.D)
 	if len(x) != 32 || len(y) != 32 || len(d) != 32 {
-		return "", errors.New("JWK x/y/d must be 32-byte base64url values")
+		return nil, errors.New("JWK x/y/d must be 32-byte base64url values")
 	}
 	priv := &ecdsa.PrivateKey{
 		PublicKey: ecdsa.PublicKey{
@@ -124,6 +139,13 @@ func signES256(method, url, jwkJSON string, opts map[string]interface{}) (string
 		D: new(big.Int).SetBytes(d),
 	}
 
+	header := fmt.Sprintf(
+		`{"alg":"ES256","typ":"dpop+jwt","jwk":{"kty":"EC","crv":"P-256","x":%q,"y":%q}}`,
+		jwk.X, jwk.Y)
+	return &proofKey{jwkJSON, b64url([]byte(header)), priv}, nil
+}
+
+func (key *proofKey) sign(method, url string, opts map[string]interface{}) (string, error) {
 	iat := int64(time.Now().Unix())
 	jti := method + "." + url + "." + strconv.FormatInt(time.Now().UnixNano(), 10)
 	if v, ok := opts["iat"]; ok {
@@ -146,9 +168,6 @@ func signES256(method, url, jwkJSON string, opts map[string]interface{}) (string
 		}
 	}
 
-	header := fmt.Sprintf(
-		`{"alg":"ES256","typ":"dpop+jwt","jwk":{"kty":"EC","crv":"P-256","x":%q,"y":%q}}`,
-		jwk.X, jwk.Y)
 	payload := fmt.Sprintf(`{"jti":%q,"htm":%q,"htu":%q,"iat":%d`, jti, method, url, iat)
 	if ath, ok := opts["ath"].(string); ok && ath != "" {
 		payload += `,"ath":` + strconv.Quote(ath)
@@ -158,9 +177,9 @@ func signES256(method, url, jwkJSON string, opts map[string]interface{}) (string
 	}
 	payload += `}`
 
-	signingInput := b64url([]byte(header)) + "." + b64url([]byte(payload))
+	signingInput := key.header + "." + b64url([]byte(payload))
 	digest := sha256.Sum256([]byte(signingInput))
-	r, s, err := ecdsa.Sign(rand.Reader, priv, digest[:])
+	r, s, err := ecdsa.Sign(rand.Reader, key.private, digest[:])
 	if err != nil {
 		return "", fmt.Errorf("ECDSA sign failed: %w", err)
 	}
