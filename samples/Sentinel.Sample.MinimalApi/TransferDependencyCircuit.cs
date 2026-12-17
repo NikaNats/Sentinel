@@ -59,7 +59,8 @@ internal sealed class TransferDependencyCircuit(TimeProvider clock)
                 Volatile.Write(ref _outage, new Outage(clock.GetTimestamp(), status));
             }
             else if (outage != null && (status is >= 200 and < 300 ||
-                                        clock.GetElapsedTime(outage.Started) >= TimeSpan.FromSeconds(10)))
+                                        (!context.Response.Headers.ContainsKey("DPoP-Nonce") &&
+                                         clock.GetElapsedTime(outage.Started) >= TimeSpan.FromSeconds(10))))
             {
                 // A nonce challenge alone cannot establish recovery. Limit probes until a transfer
                 // succeeds, with a bounded fallback for idle clients and unsuccessful handshakes.

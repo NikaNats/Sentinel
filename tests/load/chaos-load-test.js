@@ -28,7 +28,7 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 import { Counter } from 'k6/metrics';
-import { newUuid, getPoolEntry, responseHeader, signProofFor } from './sentinel-sre-core.js';
+import { dpopGenDuration, newUuid, getPoolEntry, responseHeader, signProofFor } from './sentinel-sre-core.js';
 
 const BASE_URL = __ENV.K6_LOAD_URL || 'https://sentinel-api.sentinel-prod.svc.cluster.local';
 const RATE = Number(__ENV.CHAOS_RATE || 5000);
@@ -38,6 +38,7 @@ const USE_NONCE = __ENV.K6_NONCE !== '0';
 const MAX_NONCE_RETRIES = 3;
 const WITH_HEALTH = (__ENV.K6_HEALTH || 'true') === 'true';
 
+const completed = new Counter('sentinel_completed_transfers');
 const serverErrors = new Counter('sentinel_http_server_500');
 const failClosed503 = new Counter('sentinel_http_fail_closed_503');
 const authErrors401 = new Counter('sentinel_http_auth_401');
@@ -54,7 +55,8 @@ export const options = {
       vus: Number(__ENV.CHAOS_VUS || 120),
       iterations: 1,
       exec: 'connect',
-      maxDuration: '10s',
+      maxDuration: '9s',
+      gracefulStop: '0s',
     },
     constant_request_rate: {
       startTime: '10s',
@@ -73,13 +75,31 @@ export const options = {
     sentinel_http_success_200: ['count == 1'],
   } : {
     checks: ['rate == 1'],
+    ...(/^\d+s$/.test(DURATION) ? {
+      sentinel_completed_transfers: [`count >= ${RATE * parseInt(DURATION, 10)}`],
+    } : {}),
     dropped_iterations: [{ threshold: 'count == 0', abortOnFail: true, delayAbortEval: '30s' }],
     // The unbreakable canary: not a single 500 through any chaos window.
     sentinel_http_server_500: [{ threshold: 'count == 0', abortOnFail: true }],
   },
 };
 
+const BODY = JSON.stringify({
+  transactionId: 'chaos-fixture-001',
+  amount: 100,
+  currency: 'USD',
+  destinationAccount: 'acc-123',
+});
+let transfer;
+export function setTransfer(fn) { transfer = fn; }
+
 async function doTransfer(entry, token, nonce) {
+  if (transfer) {
+    const res = transfer(`${BASE_URL}/api/v1/finance/transfer`, JSON.stringify(entry.jwk),
+      token, nonce || '', BODY, SCENARIO, __ENV.CHAOS_PREFLIGHT === '1' ? 20000 : 2000);
+    dpopGenDuration.add(res.signMs);
+    return { res };
+  }
   const proof = await signProofFor(entry, 'POST', `${BASE_URL}/api/v1/finance/transfer`, nonce, token);
   const params = {
     headers: {
@@ -96,12 +116,7 @@ async function doTransfer(entry, token, nonce) {
 
   const res = http.post(
     `${BASE_URL}/api/v1/finance/transfer`,
-    JSON.stringify({
-      transactionId: 'chaos-fixture-001',
-      amount: 100,
-      currency: 'USD',
-      destinationAccount: 'acc-123',
-    }),
+    BODY,
     params,
   );
   return { res, proof };
@@ -109,6 +124,7 @@ async function doTransfer(entry, token, nonce) {
 
 // Spread TLS handshakes across a dedicated phase before the full-rate window.
 export function connect() {
+  entry = getPoolEntry(__VU);
   sleep(5 * (__VU - 1) / Number(__ENV.CHAOS_VUS || 120));
   const health = http.get(`${BASE_URL}/healthz`, { timeout: '2s' });
   check(health, { 'TLS warmup healthz is 200': (r) => r.status === 200 });
@@ -144,6 +160,7 @@ export default async function () {
         r.status === 401 || (SCENARIO !== 'dns-latency' && r.status === 503),
     });
   }
+  completed.add(1);
   successes200.add(res.status === 200 ? 1 : 0);
   if (res.status === 401) authErrors401.add(1);
   if (res.status === 503) failClosed503.add(1);

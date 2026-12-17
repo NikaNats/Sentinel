@@ -29,7 +29,14 @@ elif name == "keycloak":
 elif name == "sentinel-api":
     # EF ran on the runner. Use the local image already loaded into KinD.
     del pod["initContainers"]
-    env.append(dict(name="Logging__LogLevel__Default", value="Warning"))
+    # One target handles the full arrival rate. Leave CPU for k6 and KinD.
+    container["resources"]["limits"]["cpu"] = "1500m"
+    quota, = (doc for doc in documents if doc and doc["kind"] == "ResourceQuota")
+    quota["spec"]["hard"]["limits.cpu"] = "4500m"
+    # Keep outage evidence in the bounded log tail under high request rates.
+    for category in ("Default", "Microsoft.AspNetCore", "Microsoft.AspNetCore.Hosting",
+                     "Microsoft.AspNetCore.Routing"):
+        env.append(dict(name="Logging__LogLevel__" + category, value="Warning"))
     env.append(dict(name="DOTNET_TieredCompilation", value="0"))
     env.append(dict(name="Sentinel__SessionDatabaseReadTimeout", value="00:00:00.750"))
     env.append(dict(name="Sentinel__UseHybridSessionBlacklist", value="true"))

@@ -86,6 +86,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: tests/load/xk6-dpop/go.mod
+          cache-dependency-path: tests/load/xk6-dpop/go.sum
 
       - name: Build xk6 runner (Go-native DPoP signer)
         # Stock k6 signs ~2-3k proofs/sec in JS webcrypto and saturates long
@@ -228,7 +229,11 @@ jobs:
               -e K6_LOAD_URL=https://localhost:8080 -e K6_SCENARIO=${{ matrix.scenario }} \
               -e K6_POOL_FILE="$PWD/tests/load/chaos-dpop-pool.json" "$@" tests/load/chaos-xk6.js
           }
+          nproc
           run_k6 -e CHAOS_PROBE=1
+          # Emit only diagnostic types, never headers, claims, or exception details.
+          kubectl -n sentinel-prod logs "$TARGET_POD" --tail=200 |
+            grep -Eo '[a-zA-Z0-9_.]+Exception|IDX[0-9]+|[a-zA-Z0-9_.]+Failure' | sort -u || true
           cpu_stats
           trap cpu_stats EXIT
           time run_k6 --log-output=file=/tmp/chaos-k6.log \

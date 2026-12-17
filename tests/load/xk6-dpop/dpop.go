@@ -70,11 +70,11 @@ var _ modules.Instance = (*ModuleInstance)(nil)
 
 // Exports exposes the signer as the module default.
 func (mi *ModuleInstance) Exports() modules.Exports {
-	return modules.Exports{Default: &API{}}
+	return modules.Exports{Default: &API{vu: mi.vu}}
 }
 
 // API is the JS-facing object.
-type API struct{}
+type API struct{ vu modules.VU }
 
 // Sign produces an ES256 DPoP proof (compact JWS) from a P-256 private JWK.
 //

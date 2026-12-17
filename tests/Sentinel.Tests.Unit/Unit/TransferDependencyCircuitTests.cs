@@ -1,0 +1,71 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Time.Testing;
+using Microsoft.IdentityModel.Tokens;
+using Sentinel.Sample.MinimalApi;
+using Sentinel.Security.Abstractions.Exceptions;
+
+namespace Sentinel.Tests.Unit.Unit;
+
+public sealed class TransferDependencyCircuitTests
+{
+    private static DefaultHttpContext Transfer()
+    {
+        var context = new DefaultHttpContext();
+        context.SetEndpoint(new Endpoint(null,
+            new EndpointMetadataCollection(new EndpointNameMetadata("ExecuteTransfer")), "Transfer"));
+        return context;
+    }
+
+    [Theory]
+    [InlineData(401)]
+    [InlineData(503)]
+    public async Task Outage_RejectsOnlyTransfers_AndAdmitsOneRecoveryProbe(int status)
+    {
+        var time = new FakeTimeProvider();
+        var circuit = new TransferDependencyCircuit(time);
+        await circuit.InvokeAsync(Transfer(), context =>
+        {
+            if (status == 401)
+                TransferDependencyCircuit.RecordFailure(context, new IOException("metadata", new HttpRequestException()));
+            else
+                context.Features.Set<SecurityInfrastructureException>(new SessionBlacklistUnavailableException("down"));
+            context.Response.StatusCode = status;
+            return Task.CompletedTask;
+        });
+
+        var rejected = Transfer();
+        await circuit.InvokeAsync(rejected, _ => throw new InvalidOperationException());
+        Assert.Equal(status, rejected.Response.StatusCode);
+        var health = new DefaultHttpContext();
+        await circuit.InvokeAsync(health, _ => Task.CompletedTask);
+        Assert.Equal(200, health.Response.StatusCode);
+
+        time.Advance(TimeSpan.FromSeconds(3));
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var probe = circuit.InvokeAsync(Transfer(), _ => gate.Task);
+        var concurrent = Transfer();
+        await circuit.InvokeAsync(concurrent, _ => throw new InvalidOperationException());
+        Assert.Equal(status, concurrent.Response.StatusCode);
+        gate.SetResult();
+        await probe;
+        var recovered = Transfer();
+        await circuit.InvokeAsync(recovered, _ => Task.CompletedTask);
+        Assert.Equal(200, recovered.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task InvalidToken_DoesNotBlockOtherUsers()
+    {
+        var circuit = new TransferDependencyCircuit(new FakeTimeProvider());
+        await circuit.InvokeAsync(Transfer(), context =>
+        {
+            TransferDependencyCircuit.RecordFailure(context, new SecurityTokenSignatureKeyNotFoundException());
+            context.Response.StatusCode = 401;
+            return Task.CompletedTask;
+        });
+        var next = Transfer();
+        await circuit.InvokeAsync(next, _ => Task.CompletedTask);
+        Assert.Equal(200, next.Response.StatusCode);
+    }
+}

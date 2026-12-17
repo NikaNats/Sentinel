@@ -54,7 +54,7 @@ const div = (n) => Math.max(1, Math.floor(n / PARALLELISM));
 const TRANSFER_URL = `${BASE_URL}/api/v1/finance/transfer`;
 
 // SRE telemetry
-const dpopGenDuration = new Trend('sentinel_dpop_gen_duration_ms');
+export const dpopGenDuration = new Trend('sentinel_dpop_gen_duration_ms');
 const socketErrors = new Counter('sentinel_socket_exhaustion_errors');
 const rpsTracker = new Counter('sentinel_completed_requests');
 const nonceChallenges = new Counter('sentinel_dpop_nonce_challenges');
