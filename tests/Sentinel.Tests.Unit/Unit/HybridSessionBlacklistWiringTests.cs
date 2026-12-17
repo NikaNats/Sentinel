@@ -101,9 +101,15 @@ public sealed class HybridSessionBlacklistWiringTests
         var clock = new FakeTimeProvider();
         var budget = TimeSpan.FromSeconds(1);
         var factory = CreateDbContextFactoryMock();
+        var late = new TaskCompletionSource<SentinelSecurityDbContext>(TaskCreationOptions.RunContinuationsAsynchronously);
         factory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>()))
             .Returns(async (CancellationToken ct) =>
             {
+                if (!late.Task.IsCompleted)
+                {
+                    return await late.Task;
+                }
+
                 await Task.Delay(Timeout.InfiniteTimeSpan, ct);
                 return null!;
             });
@@ -118,7 +124,8 @@ public sealed class HybridSessionBlacklistWiringTests
 
         var lookup = cache.IsBlacklistedAsync("first");
         clock.Advance(budget);
-        await Assert.ThrowsAsync<SessionBlacklistUnavailableException>(() => lookup);
+        await Assert.ThrowsAsync<SessionBlacklistUnavailableException>(() => lookup.WaitAsync(TimeSpan.FromSeconds(5)));
+        late.SetException(new TimeoutException());
         await Assert.ThrowsAsync<SessionBlacklistUnavailableException>(() => cache.IsBlacklistedAsync("second"));
         factory.Verify(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>()), Times.Once);
 

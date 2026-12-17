@@ -256,25 +256,11 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
             throw new SessionBlacklistUnavailableException("Session database recovery pending.");
         }
 
-        using var deadline = DatabaseReadTimeout is { } budget
-            ? new CancellationTokenSource(budget, _timeProvider)
-            : null;
-        using var linked = deadline is null
-            ? null
-            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
-        var readToken = linked?.Token ?? cancellationToken;
         try
         {
-            await using var dbContext =
-                await _dbContextFactory.CreateDbContextAsync(readToken).ConfigureAwait(false);
             var now = _timeProvider.GetUtcNow();
-
-            var dbEntry = await dbContext.SessionBlacklist
-                .AsNoTracking() // Prevent allocation tracking overhead on the hot-path lookup
-                .Where(e => e.SessionId == hashedId && e.ExpiresAt > now)
-                .FirstOrDefaultAsync(readToken)
-                .ConfigureAwait(false);
-            readToken.ThrowIfCancellationRequested();
+            var dbEntry = await ReadWithDeadlineAsync(hashedId, now, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
 
             if (dbEntry != null)
             {
@@ -301,8 +287,7 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
 
             return false;
         }
-        catch (Exception ex) when (ex is DbException or SocketException or TimeoutException or InvalidOperationException
-                                   || (ex is OperationCanceledException && deadline?.IsCancellationRequested == true))
+        catch (Exception ex) when (ex is DbException or SocketException or TimeoutException or InvalidOperationException)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (DatabaseReadTimeout is { } interval)
@@ -312,6 +297,50 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
             _logDbError(_logger, hashedId, ex);
             throw new SessionBlacklistUnavailableException("The system was unable to verify the session status.", ex);
         }
+    }
+
+    private async Task<SessionBlacklistEntry?> ReadWithDeadlineAsync(
+        string hashedId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (DatabaseReadTimeout is not { } budget)
+        {
+            return await ReadRevocationAsync(hashedId, now, cancellationToken).ConfigureAwait(false);
+        }
+
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var pending = ReadRevocationAsync(hashedId, now, linked.Token);
+        try
+        {
+            return await pending.WaitAsync(budget, _timeProvider, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // A provider may take longer than the request budget to cancel and dispose.
+            _ = FinishReadAsync(pending, linked);
+        }
+    }
+
+    private static async Task FinishReadAsync(Task pending, CancellationTokenSource linked)
+    {
+        using (linked)
+        {
+            if (!pending.IsCompleted)
+            {
+                await linked.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+
+            await pending.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    private async Task<SessionBlacklistEntry?> ReadRevocationAsync(
+        string hashedId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var dbContext =
+            await _dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await dbContext.SessionBlacklist.AsNoTracking()
+            .FirstOrDefaultAsync(e => e.SessionId == hashedId && e.ExpiresAt > now, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     public async Task CleanupExpiredAsync(CancellationToken cancellationToken = default)

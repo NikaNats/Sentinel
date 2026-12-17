@@ -177,12 +177,16 @@ jobs:
             kubectl --context kind-sentinel-chaos -n keycloak get service keycloak -o json |
               jq '{apiVersion,kind,metadata:{name:.metadata.name,namespace:.metadata.namespace,labels:.metadata.labels},spec}' > "$RUNNER_TEMP/keycloak-service.json"
             kubectl --context kind-sentinel-chaos -n keycloak delete service keycloak
-            for i in {1..40}; do
-              if ! "${probe[@]}" "$kc" >/dev/null 2>&1; then break; fi
+            # Allow cached answers to expire across CoreDNS replicas.
+            misses=0
+            for i in {1..45}; do
+              answer=$("${probe[@]}" "$kc." 2>&1 || true)
+              if grep -qi NXDOMAIN <<< "$answer"; then misses=$((misses+1)); else misses=0; fi
+              if (( misses >= 4 )); then break; fi
               sleep 1
             done
-            "${probe[@]}" kubernetes.default.svc.cluster.local >/dev/null
-            if "${probe[@]}" "$kc" >/dev/null 2>&1; then exit 1; fi
+            (( misses >= 4 ))
+            "${probe[@]}" kubernetes.default.svc.cluster.local. >/dev/null
             exit 0
           fi
           kubectl apply -f ${{ matrix.chaos-manifest }}
