@@ -44,7 +44,7 @@ const authErrors401 = new Counter('sentinel_http_auth_401');
 const successes200 = new Counter('sentinel_http_success_200');
 
 export const options = {
-  scenarios: __ENV.CHAOS_PREFLIGHT === '1' ? {
+  scenarios: (__ENV.CHAOS_PREFLIGHT === '1' || __ENV.CHAOS_PROBE === '1') ? {
     baseline: { executor: 'shared-iterations', vus: 1, iterations: 1 },
   } : {
     constant_request_rate: {
@@ -57,7 +57,9 @@ export const options = {
     },
   },
   insecureSkipTLSVerify: true, // KinD gate: API cert is signed by the repo CA, not a public root
-  thresholds: __ENV.CHAOS_PREFLIGHT === '1' ? {
+  thresholds: __ENV.CHAOS_PROBE === '1' ? {
+    checks: ['rate == 1'],
+  } : __ENV.CHAOS_PREFLIGHT === '1' ? {
     sentinel_http_success_200: ['count == 1'],
   } : {
     checks: ['rate == 1'],
@@ -116,6 +118,13 @@ export default async function () {
     const code = /error="([a-z_]{1,48})"/.exec(responseHeader(res, 'www-authenticate') || '');
     const problem = /"type"\s*:\s*"\/errors\/([a-z-]{1,60})"/.exec(res.body || '');
     console.error(`Baseline HTTP ${res.status}, ${code ? code[1] : '-'}, ${problem ? problem[1] : '-'}`);
+  }
+  if (__ENV.CHAOS_PROBE === '1') {
+    console.log(`Post-fault probe HTTP ${res.status}`);
+    check(res, {
+      'denied during dependency failure': (r) =>
+        r.status === 401 || (SCENARIO !== 'dns-latency' && r.status === 503),
+    });
   }
   successes200.add(res.status === 200 ? 1 : 0);
   if (res.status === 401) authErrors401.add(1);

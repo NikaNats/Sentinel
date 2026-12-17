@@ -64,6 +64,7 @@ public sealed class RedisConnectionProviderTests
         // Assert
         parsedOptions.ClientName.Should().Be("Sentinel_Security_Gateway_Node");
         parsedOptions.KeepAlive.Should().Be(30);
+        parsedOptions.BacklogPolicy.QueueWhileDisconnected.Should().BeFalse();
         parsedOptions.ChannelPrefix.Should().Be("sentinel");
     }
 

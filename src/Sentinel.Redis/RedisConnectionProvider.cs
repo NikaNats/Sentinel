@@ -27,6 +27,8 @@ internal sealed class RedisConnectionProvider : IRedisConnectionProvider
         }
 
         _options.AbortOnConnectFail = false;
+        // Security decisions cannot wait for reconnection or replay expired commands.
+        _options.BacklogPolicy = BacklogPolicy.FailFast;
         _options.ConnectRetry = 5;
         _options.KeepAlive = 30;
 

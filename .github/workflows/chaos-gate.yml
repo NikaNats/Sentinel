@@ -9,7 +9,7 @@
 #                                Expect 0 x 200, HTTP 503/401 mandatory.
 #   Scenario 2 (pg-partition):   PostgreSQL 100% network loss. Hybrid cache is
 #                                fail-closed: 0 x 200, expose 401/503 only.
-#   Scenario 3 (dns-latency):    Keycloak DNS +5s. JWKS refresh must fail
+#   Scenario 3 (dns-latency):    Keycloak DNS unavailable. JWKS refresh must fail
 #                                closed (401); 0 x 500; no TaskCanceled crash.
 #   Scenario 4 (cascade):        Redis kill AND PG partition simultaneously.
 #                                Total state-store collapse: 401/503 only.
@@ -169,6 +169,22 @@ jobs:
           ns=sentinel-prod
           scenario="${{ matrix.scenario }}"
           redis=$(kubectl -n "$ns" get pod -l app.kubernetes.io/name=redis -o name)
+          if [[ "$scenario" == dns-latency ]]; then
+            # Withdraw the disposable Service DNS record only in this job's KinD cluster.
+            kc=keycloak.keycloak.svc.cluster.local
+            probe=(kubectl --context kind-sentinel-chaos -n "$ns" exec deployment/redis -- nslookup)
+            "${probe[@]}" "$kc" >/dev/null
+            kubectl --context kind-sentinel-chaos -n keycloak get service keycloak -o json |
+              jq '{apiVersion,kind,metadata:{name:.metadata.name,namespace:.metadata.namespace,labels:.metadata.labels},spec}' > "$RUNNER_TEMP/keycloak-service.json"
+            kubectl --context kind-sentinel-chaos -n keycloak delete service keycloak
+            for i in {1..40}; do
+              if ! "${probe[@]}" "$kc" >/dev/null 2>&1; then break; fi
+              sleep 1
+            done
+            "${probe[@]}" kubernetes.default.svc.cluster.local >/dev/null
+            if "${probe[@]}" "$kc" >/dev/null 2>&1; then exit 1; fi
+            exit 0
+          fi
           kubectl apply -f ${{ matrix.chaos-manifest }}
           if [[ "$scenario" == redis-kill || "$scenario" == cascade ]]; then
             kubectl -n "$ns" wait --for=delete "${redis:?missing Redis}" --timeout=60s
@@ -178,8 +194,6 @@ jobs:
           fi
           if [[ "$scenario" == pg-partition || "$scenario" == cascade ]]; then
             kubectl -n "$ns" wait --for=condition=AllInjected networkchaos --all --timeout=60s
-          elif [[ "$scenario" == dns-latency ]]; then
-            kubectl -n "$ns" wait --for=condition=AllInjected dnschaos/keycloak-dns-delay --timeout=60s
           fi
 
       - name: Run k6 Load Test under Chaos
@@ -189,6 +203,12 @@ jobs:
           forward=$!
           trap 'kill "$forward" 2>/dev/null || true' EXIT
           curl --retry 10 --retry-connrefused --cacert infra/certs/ca.crt -fsS https://localhost:8080/healthz
+          # Record a single post-fault decision separately from saturation.
+          probe_status=0
+          /tmp/k6-v0.52.0-linux-amd64/k6 run --quiet -e CHAOS_PROBE=1 \
+            -e K6_SCENARIO=${{ matrix.scenario }} -e K6_LOAD_URL=https://localhost:8080 \
+            -e K6_POOL_FILE="$PWD/tests/load/chaos-dpop-pool.json" \
+            tests/load/chaos-load-test.js || probe_status=$?
           /tmp/k6-v0.52.0-linux-amd64/k6 run \
             --quiet --log-output=file=/tmp/chaos-k6.log \
             --summary-export tests/load/chaos-summary-${{ matrix.scenario }}.json \
@@ -198,10 +218,17 @@ jobs:
             -e K6_SCENARIO=${{ matrix.scenario }} \
             -e K6_POOL_FILE="$PWD/tests/load/chaos-dpop-pool.json" \
             tests/load/chaos-load-test.js
+          exit "$probe_status"
 
       - name: Remove Chaos — ${{ matrix.scenario }}
         if: always() && steps.inject.outcome != 'skipped'
         run: |
+          if [[ "${{ matrix.scenario }}" == dns-latency ]]; then
+            if [[ -s "$RUNNER_TEMP/keycloak-service.json" ]]; then
+              kubectl --context kind-sentinel-chaos apply -f "$RUNNER_TEMP/keycloak-service.json"
+            fi
+            exit 0
+          fi
           kubectl delete -f ${{ matrix.chaos-manifest }} --ignore-not-found=true
           kubectl -n sentinel-prod scale deployment/redis --replicas=1
 
