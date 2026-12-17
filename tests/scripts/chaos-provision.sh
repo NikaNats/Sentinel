@@ -125,7 +125,7 @@ EOF
 
   echo "==> [2/6] sentinel-runtime-secrets (match infra/k8s deployment env)"
   kubectl create secret generic sentinel-runtime-secrets -n "$NS" \
-    --from-literal=postgres-connection-string="Host=postgres;Port=5432;Database=sentinel_dev;Username=postgres;Password=postgres" \
+    --from-literal=postgres-connection-string="Host=postgres;Port=5432;Database=sentinel_dev;Username=postgres;Password=postgres;Timeout=1;Command Timeout=1;Cancellation Timeout=-1" \
     --from-literal=redis-connection-string="redis:6379" \
     --from-literal=keycloak-client-secret="gate-client-secret" \
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
@@ -136,7 +136,7 @@ EOF
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
   echo "==> [4/6] redis / postgres / keycloak / sentinel-api deployments"
-  kubectl apply -f infra/k8s/redis-deployment.yaml
+  python3 tests/scripts/chaos-manifest.py redis | kubectl apply -f -
   python3 tests/scripts/chaos-manifest.py postgres | kubectl apply -f -
   python3 tests/scripts/chaos-manifest.py keycloak | kubectl apply -f -
   kubectl -n "$NS" wait --for=condition=available deployment/redis --timeout=180s

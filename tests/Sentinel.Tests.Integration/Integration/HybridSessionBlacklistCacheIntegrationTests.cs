@@ -222,17 +222,6 @@ public sealed class HybridSessionBlacklistCacheIntegrationTests : IAsyncLifetime
             .UseNpgsql(_postgresContainer.GetConnectionString())
             .Options;
 
-        await using (var dbContext = new SentinelSecurityDbContext(dbOptions))
-        {
-            dbContext.SessionBlacklist.Add(new SessionBlacklistEntry
-            {
-                SessionId = hashedId,
-                ExpiresAt = expiresAt,
-                CreatedAt = DateTimeOffset.UtcNow
-            });
-            await dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
         var brokenConnectionProviderMock = new Mock<IRedisConnectionProvider>(MockBehavior.Strict);
         brokenConnectionProviderMock
             .Setup(p => p.GetConnectionAsync(It.IsAny<CancellationToken>()))
@@ -253,6 +242,21 @@ public sealed class HybridSessionBlacklistCacheIntegrationTests : IAsyncLifetime
             _redisOptions.KeyPrefix,
             _memoryCache,
             _memoryCacheOptions);
+
+        // A second host can revoke immediately after a clean lookup during the outage.
+        (await sutWithFallback.IsBlacklistedAsync(sessionId, TestContext.Current.CancellationToken))
+            .Should().BeFalse();
+
+        await using (var dbContext = new SentinelSecurityDbContext(dbOptions))
+        {
+            dbContext.SessionBlacklist.Add(new SessionBlacklistEntry
+            {
+                SessionId = hashedId,
+                ExpiresAt = expiresAt,
+                CreatedAt = DateTimeOffset.UtcNow
+            });
+            await dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
 
         // Act
         var result = await sutWithFallback.IsBlacklistedAsync(sessionId, TestContext.Current.CancellationToken);

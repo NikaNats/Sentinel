@@ -161,7 +161,7 @@ chaos-load:
 	k6 run --quiet \
 		--summary-export tests/load/chaos-summary-$(CHAOS_SCENARIO).json \
 		-e K6_LOAD_URL=https://sentinel-api.sentinel-prod.svc.cluster.local \
-		-e K6_RATE=$(K6_RATE) -e K6_DURATION=$(K6_DURATION) \
+		-e CHAOS_RATE=$(K6_RATE) -e CHAOS_DURATION=$(K6_DURATION) \
 		-e K6_SCENARIO=$(CHAOS_SCENARIO) \
 		-e K6_POOL_FILE=$(CHAOS_POOL) \
 		tests/load/chaos-load-test.js

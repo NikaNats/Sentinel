@@ -297,6 +297,15 @@
           "NikaNats.Sentinel.Security.Abstractions": "[1.0.0, )"
         }
       },
+      "NikaNats.Sentinel.EntityFrameworkCore": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore": "[10.0.12, )",
+          "NikaNats.Sentinel.Security.Abstractions": "[1.0.0, )",
+          "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )",
+          "StackExchange.Redis": "[3.3.0, )"
+        }
+      },
       "NikaNats.Sentinel.Infrastructure": {
         "type": "Project",
         "dependencies": {

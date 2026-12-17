@@ -2,7 +2,7 @@
 #
 # Chaos Scenario 2: PostgreSQL Network Partition (Hybrid Cache Resilience)
 # ------------------------------------------------------------------------
-# Threat model: the durable database (PostgreSQL) is fully isolated for 30s while
+# Threat model: the durable database (PostgreSQL) is fully isolated for 240s while
 # the Redis fast-path remains alive.
 #
 # DESIGN REALITY CHECK (read before tuning expectations):
@@ -40,7 +40,7 @@ spec:
   loss:
     loss: "100" # 100% packet loss (total isolation)
     correlation: "0"
-  duration: "30s"
+  duration: "240s"
 ---
 # Expected OTel fail-closed surfacing during the partition window:
 #   TokenValidationService: "Fail-closed triggered due to session store unavailability."

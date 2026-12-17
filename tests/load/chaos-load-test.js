@@ -12,8 +12,8 @@
 // Usage (all values overridable via environment):
 //   K6_POOL_FILE  DPoP pool JSON (required; keys[].token carries cnf.jkt)
 //   K6_LOAD_URL   base URL,  default https://sentinel-api.sentinel-prod.svc.cluster.local
-//   K6_RATE       requests/sec,  default 5000
-//   K6_DURATION   scenario duration, default 60s
+//   CHAOS_RATE       requests/sec,  default 5000
+//   CHAOS_DURATION   scenario duration, default 60s
 //   K6_SCENARIO   chaos scenario tag: redis-kill | pg-partition | dns-latency | cascade
 //   K6_NONCE=0    disable the DPoP-Nonce challenge loop (default enabled)
 //   K6_HEALTH     probe /healthz additionally, validates 200 survives (default true)
@@ -31,8 +31,8 @@ import { Counter } from 'k6/metrics';
 import { newUuid, getPoolEntry, responseHeader, signProofFor } from './sentinel-sre-core.js';
 
 const BASE_URL = __ENV.K6_LOAD_URL || 'https://sentinel-api.sentinel-prod.svc.cluster.local';
-const RATE = Number(__ENV.K6_RATE || 5000);
-const DURATION = __ENV.K6_DURATION || '60s';
+const RATE = Number(__ENV.CHAOS_RATE || 5000);
+const DURATION = __ENV.CHAOS_DURATION || '60s';
 const SCENARIO = __ENV.K6_SCENARIO || 'unknown';
 const USE_NONCE = __ENV.K6_NONCE !== '0';
 const MAX_NONCE_RETRIES = 3;
@@ -52,14 +52,16 @@ export const options = {
       rate: RATE,
       timeUnit: '1s',
       duration: DURATION,
-      preAllocatedVUs: Math.min(RATE, 1000),
-      maxVUs: 5000,
+      preAllocatedVUs: Number(__ENV.CHAOS_VUS || 120),
+      maxVUs: Number(__ENV.CHAOS_VUS || 120),
     },
   },
   insecureSkipTLSVerify: true, // KinD gate: API cert is signed by the repo CA, not a public root
   thresholds: __ENV.CHAOS_PREFLIGHT === '1' ? {
     sentinel_http_success_200: ['count == 1'],
   } : {
+    checks: ['rate == 1'],
+    dropped_iterations: [{ threshold: 'count == 0', abortOnFail: true, delayAbortEval: '20s' }],
     // The unbreakable canary: not a single 500 through any chaos window.
     sentinel_http_server_500: [{ threshold: 'count == 0', abortOnFail: true }],
   },
@@ -74,7 +76,7 @@ async function doTransfer(entry, token, nonce) {
       'Idempotency-Key': newUuid(),
       'Content-Type': 'application/json',
     },
-    tags: { chaos: SCENARIO, vu: __VU, iter: __ITER },
+    tags: { chaos: SCENARIO },
     timeout: '2s',
   };
   if (nonce) params.headers['DPoP-Nonce'] = nonce;

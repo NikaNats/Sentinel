@@ -129,7 +129,7 @@ jobs:
       - name: Mint DPoP-bound gate token pool (FAPI 2.0, cnf.jkt)
         shell: bash
         run: |
-          MODE=mint KEYCLOAK_GATE_PASSWORD=gate-pass \
+          MODE=mint MINT_COUNT=300 KEYCLOAK_GATE_PASSWORD=gate-pass \
             bash tests/scripts/chaos-provision.sh
 
       - name: Install k6 CLI
@@ -143,7 +143,13 @@ jobs:
       - name: Require a successful transfer before injecting faults
         shell: bash
         run: |
-          kubectl -n sentinel-prod port-forward svc/sentinel-api 8080:8080 &
+          kubectl -n sentinel-prod rollout status deployment/sentinel-api --timeout=120s
+          mapfile -t pods < <(kubectl -n sentinel-prod get pod -l app.kubernetes.io/name=sentinel-api -o name | sort)
+          target="${pods[0]}"
+          # Exercise a cold signing-key cache for the DNS failure.
+          if [[ "${{ matrix.scenario }}" == dns-latency ]]; then target="${pods[1]}"; fi
+          echo "TARGET_POD=${target:?missing API pod}" >> "$GITHUB_ENV"
+          kubectl -n sentinel-prod port-forward "${pods[0]}" 8080:8080 &
           forward=$!
           trap 'kill "$forward" 2>/dev/null || true' EXIT
           curl --retry 10 --retry-connrefused --cacert infra/certs/ca.crt -fsS https://localhost:8080/healthz
@@ -159,30 +165,48 @@ jobs:
 
       - name: Inject Chaos — ${{ matrix.scenario }}
         id: inject
-        run: kubectl apply -f ${{ matrix.chaos-manifest }}
+        run: |
+          ns=sentinel-prod
+          scenario="${{ matrix.scenario }}"
+          redis=$(kubectl -n "$ns" get pod -l app.kubernetes.io/name=redis -o name)
+          kubectl apply -f ${{ matrix.chaos-manifest }}
+          if [[ "$scenario" == redis-kill || "$scenario" == cascade ]]; then
+            kubectl -n "$ns" wait --for=delete "${redis:?missing Redis}" --timeout=60s
+            # Keep the replacement offline throughout the measurement.
+            kubectl -n "$ns" scale deployment/redis --replicas=0
+            kubectl -n "$ns" wait --for=delete pod -l app.kubernetes.io/name=redis --timeout=60s
+          fi
+          if [[ "$scenario" == pg-partition || "$scenario" == cascade ]]; then
+            kubectl -n "$ns" wait --for=condition=AllInjected networkchaos --all --timeout=60s
+          elif [[ "$scenario" == dns-latency ]]; then
+            kubectl -n "$ns" wait --for=condition=AllInjected dnschaos/keycloak-dns-delay --timeout=60s
+          fi
 
       - name: Run k6 Load Test under Chaos
         shell: bash
         run: |
-          kubectl -n sentinel-prod port-forward svc/sentinel-api 8080:8080 &
+          kubectl -n sentinel-prod port-forward "$TARGET_POD" 8080:8080 &
           forward=$!
           trap 'kill "$forward" 2>/dev/null || true' EXIT
           curl --retry 10 --retry-connrefused --cacert infra/certs/ca.crt -fsS https://localhost:8080/healthz
           /tmp/k6-v0.52.0-linux-amd64/k6 run \
-            --quiet \
+            --quiet --log-output=file=/tmp/chaos-k6.log \
             --summary-export tests/load/chaos-summary-${{ matrix.scenario }}.json \
             -e K6_LOAD_URL=https://localhost:8080 \
-            -e K6_RATE=${{ matrix.k6-rate }} \
-            -e K6_DURATION=${{ matrix.k6-duration }} \
+            -e CHAOS_VUS=300 -e CHAOS_RATE=${{ matrix.k6-rate }} \
+            -e CHAOS_DURATION=${{ matrix.k6-duration }} \
             -e K6_SCENARIO=${{ matrix.scenario }} \
             -e K6_POOL_FILE="$PWD/tests/load/chaos-dpop-pool.json" \
             tests/load/chaos-load-test.js
 
       - name: Remove Chaos — ${{ matrix.scenario }}
         if: always() && steps.inject.outcome != 'skipped'
-        run: kubectl delete -f ${{ matrix.chaos-manifest }} --ignore-not-found=true
+        run: |
+          kubectl delete -f ${{ matrix.chaos-manifest }} --ignore-not-found=true
+          kubectl -n sentinel-prod scale deployment/redis --replicas=1
 
       - name: Validate Fail-Closed Invariants
+        if: always() && steps.inject.outcome == 'success'
         shell: bash
         run: |
           chmod +x tests/scripts/validate-fail-closed.sh

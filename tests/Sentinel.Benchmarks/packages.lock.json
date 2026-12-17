@@ -670,6 +670,7 @@
           "Microsoft.AspNetCore.OpenApi": "[10.0.12, )",
           "NikaNats.Sentinel.Application": "[1.0.0, )",
           "NikaNats.Sentinel.AspNetCore": "[1.0.0, )",
+          "NikaNats.Sentinel.EntityFrameworkCore": "[1.0.0, )",
           "NikaNats.Sentinel.Infrastructure": "[1.0.0, )",
           "NikaNats.Sentinel.Redis": "[1.0.0, )",
           "NikaNats.Sentinel.SSF": "[1.0.0, )",

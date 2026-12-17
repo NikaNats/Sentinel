@@ -1,9 +1,9 @@
 # Copyright (c) 2026 Sentinel contributors. Licensed under the Apache License, Version 2.0.
 #
-# Chaos Scenario 3: DNS Latency Injection (Keycloak OIDC Discovery / JWKS)
+# Chaos Scenario 3: DNS Failure Injection (Keycloak OIDC Discovery / JWKS)
 # -----------------------------------------------------------------------
 # Threat model: DNS resolution for the Keycloak OIDC metadata + JWKS endpoint
-# takes 5 seconds, so JWKS fetch operations hang.
+# fails on an API pod with no cached signing keys.
 #
 # Expected behavior per implementation:
 #   - The JwtBearer backchannel (Program.cs tls13HandlerFactory ->
@@ -26,7 +26,7 @@ metadata:
   name: keycloak-dns-delay
   namespace: sentinel-prod
 spec:
-  action: random
+  action: error
   mode: all
   patterns:
     - keycloak.keycloak.svc.cluster.local
@@ -34,7 +34,7 @@ spec:
   selector:
     labelSelectors:
       app.kubernetes.io/name: sentinel-api # Inject DNS delay INTO the API pods
-  duration: "45s"
+  duration: "240s"
 ---
 # OTel validation surface: an unhandled System.Net.Http TaskCanceledException
 # (or InvalidOperationException from the ConfigurationManager) in sentinel-api

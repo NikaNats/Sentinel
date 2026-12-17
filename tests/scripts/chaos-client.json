@@ -29,6 +29,18 @@
       }
     },
     {
+      "name": "session-chaos",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-hardcoded-claim-mapper",
+      "config": {
+        "claim.name": "sid",
+        "claim.value": "chaos-session",
+        "jsonType.label": "String",
+        "access.token.claim": "true",
+        "id.token.claim": "false"
+      }
+    },
+    {
       "name": "acr-sre",
       "protocol": "openid-connect",
       "protocolMapper": "oidc-hardcoded-claim-mapper",

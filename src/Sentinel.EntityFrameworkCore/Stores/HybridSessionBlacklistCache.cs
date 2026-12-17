@@ -22,8 +22,7 @@ namespace Sentinel.EntityFrameworkCore.Stores;
 /// <remarks>
 ///     SECURITY INVARIANT (P0): L1 NEVER caches a positive "session is active" decision. L1 stores only
 ///     confirmed revocations. Absence of an L1 entry is never treated as "session valid" – the common path
-///     still consults the L2 cache and, on failure, PostgreSQL (L3). A strict 1-second degraded-mode marker is
-///     only stamped when L2 is unavailable, bounding any infrastructure-outage fail-open window to 1s.
+///     consults PostgreSQL whenever Redis does not confirm revocation.
 ///
 ///     ISOLATION (P1): The proactive Pub/Sub channel is namespaced by the composition-root-supplied
 ///     <c>pubSubChannelPrefix</c> (pass the configured <c>RedisOptions.KeyPrefix</c> here) so that distinct environments
@@ -35,9 +34,6 @@ namespace Sentinel.EntityFrameworkCore.Stores;
 /// </remarks>
 public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDisposable
 {
-    // Strict 1-second cache used ONLY to prevent PostgreSQL stampedes when Redis is offline.
-    private static readonly TimeSpan DegradedActiveTtl = TimeSpan.FromSeconds(1);
-
     private readonly Lock _subscriptionLock = new();
     private ChannelMessageQueue? _subscription;
     private bool _disposed;
@@ -251,16 +247,6 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
         }
 
         // --- LEVEL 3: PostgreSQL Database ---
-        // When Redis is confirmed down, a strict 1-second degraded marker may serve a cached
-        // "active-not-found" decision to overcome request storms. This bounds the maximum
-        // fail-open window during a Redis outage to exactly 1 second; L2/L3 are still
-        // consulted once Redis recovers.
-        var degradedKey = $"{_pubSubChannel}:degraded_active:{hashedId}";
-        if (redisFailed && _memoryCache is not null && _memoryCache.TryGetValue(degradedKey, out _))
-        {
-            return false;
-        }
-
         try
         {
             await using var dbContext =
@@ -294,14 +280,6 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
                 }
 
                 return true;
-            }
-
-            // No revocation found. If Redis is down, stamp the strict 1-second degraded marker so a
-            // request storm does not collapse PostgreSQL. In no case is this marker treated as L1
-            // "active proof" - it expires within 1 seconds.
-            if (redisFailed && _memoryCache is not null)
-            {
-                SetL1Cache(degradedKey, true, DegradedActiveTtl);
             }
 
             return false;

@@ -9,8 +9,11 @@ documents = list(yaml.safe_load_all(Path(f"infra/k8s/{name}-deployment.yaml").re
 deployment, = (doc for doc in documents if doc and doc["kind"] == "Deployment")
 pod = deployment["spec"]["template"]["spec"]
 container, = pod["containers"]
-env = container["env"]
-if name == "postgres":
+env = container.setdefault("env", [])
+if name == "redis":
+    # The disposable cluster has no replication between Redis pods.
+    deployment["spec"]["replicas"] = 1
+elif name == "postgres":
     # Alpine postgres must own its data directory inside the emptyDir.
     pod["securityContext"].update(runAsUser=70, runAsGroup=70, fsGroup=70)
     env.append(dict(name="PGDATA", value="/var/lib/postgresql/data/pgdata"))
@@ -26,6 +29,7 @@ elif name == "keycloak":
 elif name == "sentinel-api":
     # EF ran on the runner. Use the local image already loaded into KinD.
     del pod["initContainers"]
+    env.append(dict(name="Sentinel__UseHybridSessionBlacklist", value="true"))
     container.update(image=sys.argv[2], imagePullPolicy="Never",
                      envFrom=[{"secretRef": {"name": "chaos-keys"}}])
     # Isolate dependency failure from the sample host's per-subject demo quotas.

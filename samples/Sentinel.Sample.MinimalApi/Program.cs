@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols;
@@ -29,6 +30,8 @@ using Sentinel.Infrastructure.DependencyInjection;
 using Sentinel.Keycloak.Extensions;
 using Sentinel.Security.Diagnostics;
 using Sentinel.RAR.Extensions;
+using Sentinel.EntityFrameworkCore;
+using Sentinel.EntityFrameworkCore.Extensions;
 using Sentinel.Redis.Extensions;
 using Sentinel.Sample.MinimalApi;
 using Sentinel.Sample.MinimalApi.Endpoints;
@@ -162,6 +165,16 @@ builder.Services
     .AddRarValidation(builder.Configuration)
     .AddKeycloakIntegration(builder.Configuration)
     .AddInfrastructureLayer(builder.Configuration);
+
+if (builder.Configuration.GetValue<bool>("Sentinel:UseHybridSessionBlacklist"))
+{
+    var connection = builder.Configuration.GetConnectionString("Postgres")
+        ?? throw new InvalidOperationException("Hybrid session validation requires ConnectionStrings:Postgres.");
+    builder.Services.TryAddSingleton(TimeProvider.System);
+    builder.Services.AddDbContextFactory<SentinelSecurityDbContext>(options => options.UseNpgsql(connection));
+    builder.Services.AddHybridSessionBlacklistCache(options =>
+        options.PubSubChannelPrefix = builder.Configuration["Sentinel:Redis:KeyPrefix"] ?? "sentinel:");
+}
 
 var trustedCa = builder.AddSampleAuthentication();
 builder.Services.AddSingleton<IPrivacyPreservingHasher, PrivacyPreservingHasher>();
