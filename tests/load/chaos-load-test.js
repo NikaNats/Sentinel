@@ -44,6 +44,8 @@ const authErrors401 = new Counter('sentinel_http_auth_401');
 const successes200 = new Counter('sentinel_http_success_200');
 
 export const options = {
+  // Preserve the TLS authority and proof URI while connecting directly inside KinD.
+  hosts: __ENV.CHAOS_POD_IP ? { localhost: __ENV.CHAOS_POD_IP } : {},
   scenarios: (__ENV.CHAOS_PREFLIGHT === '1' || __ENV.CHAOS_PROBE === '1') ? {
     baseline: { executor: 'shared-iterations', vus: 1, iterations: 1 },
   } : {
@@ -97,11 +99,12 @@ async function doTransfer(entry, token, nonce) {
   return { res, proof };
 }
 
+let entry;
 export default async function () {
   // Per-VU pool entry: P-256 key + Keycloak-issued cnf.jkt-bound token
   // (minted by mint-dpop-pool.mjs --keycloak-url; Sentinel rejects any
   // proof whose key thumbprint does not match the token's cnf.jkt).
-  const entry = getPoolEntry(__VU);
+  if (!entry) entry = getPoolEntry(__VU);
   const token = entry.token || '';
   let { res } = await doTransfer(entry, token, null);
 

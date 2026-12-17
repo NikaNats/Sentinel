@@ -138,8 +138,18 @@ async function signProof(entry, cryptoKey, method, url, nonce, ath) {
   return proof;
 }
 
+// The token hash is invariant until token rotation. Never reuse proof material.
+let lastToken;
+let lastHash;
 export async function signProofFor(entry, method, url, nonce, token = entry.token) {
-  const ath = token ? b64url(await crypto.subtle.digest('SHA-256', encoder.encode(token))) : '';
+  let ath = '';
+  if (token) {
+    if (token !== lastToken) {
+      lastHash = b64url(await crypto.subtle.digest('SHA-256', encoder.encode(token)));
+      lastToken = token;
+    }
+    ath = lastHash;
+  }
   if (signerOverride) {
     const t0 = Date.now();
     const proof = signerOverride(method, url, JSON.stringify(entry.jwk), {
