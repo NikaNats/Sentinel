@@ -92,6 +92,7 @@ internal sealed class DpopValidationMiddleware
         }
         catch (SecurityInfrastructureException ex)
         {
+            context.Features.Set(ex);
             LogInfrastructureUnavailable(_logger, ex);
             await EnforceServiceUnavailableAsync(context, ex).ConfigureAwait(false);
         }

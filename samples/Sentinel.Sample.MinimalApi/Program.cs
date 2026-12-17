@@ -378,6 +378,8 @@ app.Use(async (context, next) =>
 
     await next(context);
 });
+var transferCircuit = new TransferDependencyCircuit(app.Services.GetRequiredService<TimeProvider>());
+app.Use(transferCircuit.InvokeAsync);
 app.UseSentinelPreAuthenticationSecurity();
 app.UseAuthentication();
 app.UseRateLimiter();

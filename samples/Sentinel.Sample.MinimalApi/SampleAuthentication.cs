@@ -135,6 +135,12 @@ internal static class SampleAuthentication
                 // Library-provided handlers: DPoP-scheme extraction, TokenValidationService (session blacklist +
                 // jti single use), sanitized RFC 9457 401 challenge and JWKS kid-miss telemetry.
                 options.Events = SentinelJwtBearerEvents.Create();
+                var challenge = options.Events.OnChallenge;
+                options.Events.OnChallenge = context =>
+                {
+                    TransferDependencyCircuit.RecordFailure(context.HttpContext, context.AuthenticateFailure);
+                    return challenge(context);
+                };
             });
 
         string[] clients =

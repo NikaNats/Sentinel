@@ -26,7 +26,7 @@
 //
 // Run:  k6 run --summary-export tests/load/chaos-summary.json tests/load/chaos-load-test.js
 import http from 'k6/http';
-import { check } from 'k6';
+import { check, sleep } from 'k6';
 import { Counter } from 'k6/metrics';
 import { newUuid, getPoolEntry, responseHeader, signProofFor } from './sentinel-sre-core.js';
 
@@ -49,7 +49,15 @@ export const options = {
   scenarios: (__ENV.CHAOS_PREFLIGHT === '1' || __ENV.CHAOS_PROBE === '1') ? {
     baseline: { executor: 'shared-iterations', vus: 1, iterations: 1 },
   } : {
+    connect: {
+      executor: 'per-vu-iterations',
+      vus: Number(__ENV.CHAOS_VUS || 120),
+      iterations: 1,
+      exec: 'connect',
+      maxDuration: '10s',
+    },
     constant_request_rate: {
+      startTime: '10s',
       executor: 'constant-arrival-rate',
       rate: RATE,
       timeUnit: '1s',
@@ -65,7 +73,7 @@ export const options = {
     sentinel_http_success_200: ['count == 1'],
   } : {
     checks: ['rate == 1'],
-    dropped_iterations: [{ threshold: 'count == 0', abortOnFail: true, delayAbortEval: '20s' }],
+    dropped_iterations: [{ threshold: 'count == 0', abortOnFail: true, delayAbortEval: '30s' }],
     // The unbreakable canary: not a single 500 through any chaos window.
     sentinel_http_server_500: [{ threshold: 'count == 0', abortOnFail: true }],
   },
@@ -97,6 +105,13 @@ async function doTransfer(entry, token, nonce) {
     params,
   );
   return { res, proof };
+}
+
+// Spread TLS handshakes across a dedicated phase before the full-rate window.
+export function connect() {
+  sleep(5 * (__VU - 1) / Number(__ENV.CHAOS_VUS || 120));
+  const health = http.get(`${BASE_URL}/healthz`, { timeout: '2s' });
+  check(health, { 'TLS warmup healthz is 200': (r) => r.status === 200 });
 }
 
 let entry;
