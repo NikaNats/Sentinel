@@ -147,13 +147,13 @@ jobs:
           dotnet build tests/Sentinel.Tests.Integration/Sentinel.Tests.Integration.csproj \
             --configuration Release --no-restore --nologo \
             -p:SkipGetBuildVersion=true -p:NBGV_Disable=true
-          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll \
+          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
             --TestCaseFilter:"FullyQualifiedName~JwksRotation" \
             --logger:"console;verbosity=detailed"
           dotnet build tests/Sentinel.Tests.Unit/Sentinel.Tests.Unit.csproj \
             --configuration Release --no-restore --nologo \
             -p:SkipGetBuildVersion=true -p:NBGV_Disable=true
-          dotnet vstest tests/Sentinel.Tests.Unit/bin/Release/net10.0/Sentinel.Tests.Unit.dll \
+          dotnet vstest tests/Sentinel.Tests.Unit/bin/Release/net10.0/Sentinel.Tests.Unit.dll --Settings:tests/ci.runsettings \
             --TestCaseFilter:"FullyQualifiedName~MtlsCertificateCache|FullyQualifiedName~AesGcmEncryptionService" \
             --logger:"console;verbosity=detailed"
 
@@ -200,7 +200,7 @@ jobs:
         # NOTE: plain `dotnet test` executes ZERO tests for this assembly under
         # the default MTP runner (exit 5); VSTest executes uniformly.
         run: >
-          dotnet vstest tests/Sentinel.Contracts/bin/Release/net10.0/Sentinel.Contracts.dll
+          dotnet vstest tests/Sentinel.Contracts/bin/Release/net10.0/Sentinel.Contracts.dll --Settings:tests/ci.runsettings
           --logger:"console;verbosity=detailed"
 
   test-suites:
@@ -277,7 +277,7 @@ jobs:
         if: matrix.test-project != 'tests/Sentinel.Tests.Concurrency/Sentinel.Tests.Concurrency.csproj'
         run: |
           DLL="$(dirname ${{ matrix.test-project }})/bin/Release/net10.0/$(basename ${{ matrix.test-project }} .csproj).dll"
-          dotnet vstest "$DLL" \
+          dotnet vstest "$DLL" --Settings:tests/ci.runsettings \
             --logger:"console;verbosity=detailed" \
             --collect:"XPlat Code Coverage"
 
@@ -290,7 +290,7 @@ jobs:
           dotnet tool restore
           dotnet build tests/Sentinel.Tests.Concurrency/Sentinel.Tests.Concurrency.csproj \
             --configuration Release -p:RunCoyoteRewrite=true --no-restore --nologo
-          dotnet vstest tests/Sentinel.Tests.Concurrency/bin/Release/net10.0/Sentinel.Tests.Concurrency.dll \
+          dotnet vstest tests/Sentinel.Tests.Concurrency/bin/Release/net10.0/Sentinel.Tests.Concurrency.dll --Settings:tests/ci.runsettings \
             --logger:"console;verbosity=detailed"
 
   schemathesis-fuzzing:
@@ -462,7 +462,7 @@ jobs:
         # assemblies under the default MTP runner (exit 5); VSTest executes
         # uniformly (verified locally).
         run: >
-          dotnet vstest tests/Sentinel.Tests.Acceptance/bin/Release/net10.0/Sentinel.Tests.Acceptance.dll
+          dotnet vstest tests/Sentinel.Tests.Acceptance/bin/Release/net10.0/Sentinel.Tests.Acceptance.dll --Settings:tests/ci.runsettings
           --logger:"console;verbosity=detailed"
 
   observability-gate:

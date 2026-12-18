@@ -1,0 +1,6 @@
+<RunSettings>
+  <RunConfiguration>
+    <!-- A stale filter or missing adapter must fail the gate. -->
+    <TreatNoTestsAsError>true</TreatNoTestsAsError>
+  </RunConfiguration>
+</RunSettings>

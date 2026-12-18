@@ -32,9 +32,64 @@ def snippet(language):
     return block
 
 
+def verify_consumers(work, env):
+    """Exercise every direct dependency in isolation and the full set together."""
+    src = Path(__file__).resolve().parents[2] / "src"
+    names = sorted(p.stem for p in src.glob("*/*.csproj"))
+    if len(names) != 15 or len(list(feed.glob("*.nupkg"))) != len(names):
+        raise ValueError("Expected a complete feed of 15 packages")
+    projects = []
+    for name in [*names, "Combined"]:
+        folder = work / name
+        folder.mkdir()
+        projects.append(f'<Project Path="{name}/{name}.csproj" />')
+        dependencies = names if name == "Combined" else [name]
+        references = "".join(
+            f'<PackageReference Include="NikaNats.{dep}" Version="[{version}]" />'
+            for dep in dependencies)
+        (folder / f"{name}.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Consumer.{name}</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAuditMode>all</NuGetAuditMode>
+  </PropertyGroup>
+  <ItemGroup>{references}</ItemGroup>
+</Project>""", encoding="utf-8")
+        (folder / "Program.cs").write_text("""
+using System;
+using System.Reflection;
+foreach (string name in args)
+{
+    var assembly = Assembly.Load(name);
+    foreach (var dependency in assembly.GetReferencedAssemblies())
+        Assembly.Load(dependency);
+    Console.WriteLine($"{name}: {assembly.GetTypes().Length} types loaded");
+}
+""", encoding="utf-8")
+    (work / "Consumers.slnx").write_text(
+        "<Solution>" + "".join(projects) + "</Solution>", encoding="utf-8")
+    subprocess.run(["dotnet", "build", "Consumers.slnx", "-c", "Release", "--nologo",
+                    f"-p:RestoreConfigFile={work / 'NuGet.Config'}"], cwd=work, env=env,
+                   check=True, timeout=360)
+    for name in names:
+        filename = f"NikaNats.{name}.{version}.nupkg"
+        cached = work / "packages" / f"nikanats.{name.lower()}" / version.lower() / filename.lower()
+        if cached.read_bytes() != (feed / filename).read_bytes():
+            raise ValueError(f"Unexpected package contents for {name}")
+    for name in [*names, "Combined"]:
+        dll = work / name / "bin/Release/net10.0" / f"Consumer.{name}.dll"
+        dependencies = names if name == "Combined" else [name]
+        subprocess.run(["dotnet", str(dll), *dependencies], cwd=dll.parent, env=env,
+                       check=True, timeout=30)
+
+
 with tempfile.TemporaryDirectory(prefix="sentinel-consumer-") as directory:
-    root = Path(directory)
-    env = dict(os.environ, NUGET_PACKAGES=str(root / "packages"),
+    work = Path(directory)
+    root = work / "quickstart"
+    root.mkdir()
+    env = dict(os.environ, NUGET_PACKAGES=str(work / "packages"),
                ASPNETCORE_ENVIRONMENT="Production", DOTNET_ENVIRONMENT="Production",
                Sentinel__PrivacyPepper=base64.b64encode(secrets.token_bytes(32)).decode(),
                Sentinel__Redis__Password=secrets.token_hex(32))
@@ -42,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix="sentinel-consumer-") as directory:
     def run(*args):
         subprocess.run(["dotnet", *args], cwd=root, env=env, check=True, timeout=240)
 
-    (root / "NuGet.Config").write_text(f"""<configuration>
+    (work / "NuGet.Config").write_text(f"""<configuration>
   <packageSources>
     <clear />
     <add key="local" value="{escape(str(feed))}" />
@@ -53,6 +108,7 @@ with tempfile.TemporaryDirectory(prefix="sentinel-consumer-") as directory:
     <packageSource key="nuget"><package pattern="*" /></packageSource>
   </packageSourceMapping>
 </configuration>""", encoding="utf-8")
+    verify_consumers(work, env)
     (root / "Consumer.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -77,7 +133,7 @@ with tempfile.TemporaryDirectory(prefix="sentinel-consumer-") as directory:
                               "using var probe = new Probe(builder);\nawait using var app = builder.Build();")
     program = program.removesuffix("app.Run();") + "await probe.RunAsync(app);"
     (root / "Program.cs").write_text(program, encoding="utf-8")
-    run("restore", "--configfile", "NuGet.Config")
+    run("restore", "--configfile", str(work / "NuGet.Config"))
     run("build", "-c", "Release", "--no-restore", "--nologo")
 
     fixture = root / "redis"
