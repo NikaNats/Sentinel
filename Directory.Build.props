@@ -114,7 +114,9 @@
 
     <!-- Package README/icon: a NuGet-specific README (absolute links render on nuget.org) and a 128px icon. -->
     <ItemGroup Condition="'$(IsPackable)' == 'true'">
-        <None Include="$(MSBuildThisFileDirectory)src/README.nuget.md"
+        <None Include="$(MSBuildThisFileDirectory)src/README.nuget.md" Condition="'$(MSBuildProjectName)' == 'Sentinel.AspNetCore'"
+              Pack="true" PackagePath="README.md" Visible="false" />
+        <None Include="$(MSBuildThisFileDirectory)src/nuget/$(MSBuildProjectName).md" Condition="'$(MSBuildProjectName)' != 'Sentinel.AspNetCore'"
               Pack="true"
               PackagePath="README.md"
               Visible="false" />

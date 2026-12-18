@@ -1,0 +1,25 @@
+# NikaNats.Sentinel.Keycloak
+
+## Resolve realm endpoints
+
+Configure a trusted HTTPS authority and pin the expected issuer. Reject malformed authorities before acquiring credentials.
+
+Create a .NET 10 console project, install the package and replace `Program.cs` with the example below.
+
+```sh
+dotnet add package NikaNats.Sentinel.Keycloak
+```
+
+```csharp
+using System;
+using Sentinel.Keycloak;
+
+if (!KeycloakAuthorityEndpoints.TryBuild("https://id.example/realms/demo", out var token, out _) ||
+    !token.AbsolutePath.EndsWith("/protocol/openid-connect/token") ||
+    KeycloakAuthorityEndpoints.TryBuild("invalid", out _, out _))
+    throw new InvalidOperationException();
+```
+
+Run `dotnet run` to check the example. Use the same release version for all Sentinel packages.
+
+[Integration and troubleshooting](https://github.com/NikaNats/Sentinel/blob/main/docs/nuget-adoption.md) | [Production rollout](https://github.com/NikaNats/Sentinel/blob/main/docs/production-rollout.md)

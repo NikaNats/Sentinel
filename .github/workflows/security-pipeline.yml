@@ -133,6 +133,7 @@ jobs:
           ls -lh ./artifacts/packages/*.nupkg
           python3 tests/scripts/test_release_packages.py
           bash tests/scripts/test-fapi-policy.sh
+          python3 tests/scripts/verify_symbols.py ./artifacts/packages
           python3 tests/scripts/verify-nuget-consumer.py ./artifacts/packages
 
       - name: Gate 10 - Cryptographic Lifecycle & Rotation Tests
@@ -199,9 +200,13 @@ jobs:
       - name: Run All Contract Tests
         # NOTE: plain `dotnet test` executes ZERO tests for this assembly under
         # the default MTP runner (exit 5); VSTest executes uniformly.
-        run: >
-          dotnet vstest tests/Sentinel.Contracts/bin/Release/net10.0/Sentinel.Contracts.dll --Settings:tests/ci.runsettings
-          --logger:"console;verbosity=detailed"
+        run: python3 tests/scripts/collect_coverage.py tests/Sentinel.Contracts/bin/Release/net10.0/Sentinel.Contracts.dll coverage/Contracts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-Contracts
+          path: coverage/
+          if-no-files-found: error
 
   test-suites:
     name: Test (${{ matrix.test-project }})
@@ -270,16 +275,20 @@ jobs:
         # NOTE: plain `dotnet test` executes ZERO tests for some xunit.v3
         # assemblies under the default MTP runner (exit 5 with no tests run).
         # The VSTest console executes uniformly (verified locally), so build
-        # above and run the produced dll here. Coverage DATA is still collected
-        # via the XPlat collector, but the MSBuild-enforced 80% threshold
-        # (/p:Threshold) does not apply under raw vstest - re-enable it via
-        # coverlet.msbuild as a follow-up if the gate is required.
+        # above and require the actual Cobertura artifact from each suite.
         if: matrix.test-project != 'tests/Sentinel.Tests.Concurrency/Sentinel.Tests.Concurrency.csproj'
         run: |
           DLL="$(dirname ${{ matrix.test-project }})/bin/Release/net10.0/$(basename ${{ matrix.test-project }} .csproj).dll"
-          dotnet vstest "$DLL" --Settings:tests/ci.runsettings \
-            --logger:"console;verbosity=detailed" \
-            --collect:"XPlat Code Coverage"
+          suite="$(basename "${{ matrix.test-project }}" .csproj)"
+          echo "SUITE=${suite##*.}" >> "$GITHUB_ENV"
+          python3 tests/scripts/collect_coverage.py "$DLL" "coverage/${suite##*.}"
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.test-project != 'tests/Sentinel.Tests.Concurrency/Sentinel.Tests.Concurrency.csproj'
+        with:
+          name: coverage-${{ env.SUITE }}
+          path: coverage/
+          if-no-files-found: error
 
       - name: Coyote Systematic Concurrency Proof (1000 iterations, IL-rewritten)
         # NOTE: dotnet test --no-build takes the MTP direct-launch path, which
@@ -526,10 +535,28 @@ jobs:
             done
           done
 
+  coverage:
+    needs: test-suites
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+          path: reports
+      - name: Measure PR coverage and enforce release thresholds
+        run: |
+          set -eo pipefail
+          flags=()
+          case "$GITHUB_REF" in refs/heads/release/*|refs/tags/v*) flags+=(--enforce);; esac
+          python3 tests/scripts/coverage_gate.py reports "${flags[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
   publish-nuget:
     name: Package, Attest & Publish NuGet
+    environment: nuget-release
     runs-on: ubuntu-latest
-    needs: [build-scan, test-suites, native-aot-gate, schemathesis-fuzzing, observability-gate, acceptance-e2e, release-evidence]
+    needs: [build-scan, test-suites, native-aot-gate, schemathesis-fuzzing, observability-gate, acceptance-e2e, release-evidence, coverage]
     if: startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: read
@@ -588,6 +615,27 @@ jobs:
         if: always()
         run: rm -f -- Sentinel.snk
 
+      - name: Author-sign all packages and verify the pinned certificate
+        env:
+          CERTIFICATE: ${{ secrets.NUGET_SIGNING_PFX_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.NUGET_SIGNING_PASSWORD }}
+          SIGNER_SHA256: ${{ vars.NUGET_SIGNER_SHA256 }}
+          TIMESTAMP_URL: ${{ vars.NUGET_TIMESTAMP_URL }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$SIGNER_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
+          [[ "$TIMESTAMP_URL" == https://* ]]
+          cert="$(mktemp "$RUNNER_TEMP/sentinel-XXXXXXXX.pfx")"
+          trap 'rm -f -- "$cert"' EXIT
+          printf '%s' "${CERTIFICATE:?Missing signing certificate}" | base64 --decode > "$cert"
+          unset CERTIFICATE
+          dotnet nuget sign "./artifacts/nuget/*.nupkg" --certificate-path "$cert" \
+            --certificate-password "${CERT_PASSWORD:?Missing certificate password}" \
+            --timestamper "$TIMESTAMP_URL" --hash-algorithm SHA256 --timestamp-hash-algorithm SHA256
+          unset CERT_PASSWORD
+          dotnet nuget verify "./artifacts/nuget/*.nupkg" --all --certificate-fingerprint "$SIGNER_SHA256"
+
       - name: Verify release set and run packaged Quick Start
         run: |
           if ! command -v sn >/dev/null; then
@@ -595,25 +643,30 @@ jobs:
             sudo apt-get install -y --no-install-recommends mono-devel
           fi
           python3 tests/scripts/release_packages.py ./artifacts/nuget "$GITHUB_REF"
+          python3 tests/scripts/verify_symbols.py ./artifacts/nuget
           python3 tests/scripts/verify-nuget-consumer.py ./artifacts/nuget
 
-      - name: Generate CycloneDX / SPDX SBOM for Packages
+      - name: Generate SPDX SBOM for Packages
         uses: anchore/sbom-action@v0.17.9
         with:
           path: ./src
           format: 'spdx-json'
           output-file: './artifacts/nuget/sentinel-libraries.spdx.json'
 
-      - name: Generate Build Provenance Attestation (SLSA Level 3)
-        uses: actions/attest-build-provenance@v1
+      - name: Attest packages, symbols and SPDX manifest
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
-          subject-path: './artifacts/nuget/*.nupkg'
+          subject-path: |
+            ./artifacts/nuget/*.nupkg
+            ./artifacts/nuget/*.snupkg
+            ./artifacts/nuget/sentinel-libraries.spdx.json
 
-      - name: Require NuGet credentials before publishing a tag to either registry
+      - name: Authenticate NuGet.org release using Trusted Publishing
         if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-        run: test -n "$NUGET_API_KEY"
+        id: nuget_login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+        with:
+          user: ${{ vars.NUGET_USER }}
 
       - name: Publish to GitHub Packages
         env:
@@ -626,13 +679,14 @@ jobs:
 
       - name: Check GitHub Packages against the signed build and test the downloaded consumer
         env:
+          SIGNER_SHA256: ${{ vars.NUGET_SIGNER_SHA256 }}
           GH_TOKEN: ${{ github.token }}
         run: python3 tests/scripts/verify_registry.py ./artifacts/nuget github
 
       - name: Publish to NuGet.org (Official Release Tags Only)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget_login.outputs.NUGET_API_KEY }}
         run: |
           : "${NUGET_API_KEY:?Missing NuGet release key}"
           dotnet nuget push "./artifacts/nuget/*.nupkg" \
@@ -642,6 +696,8 @@ jobs:
 
       - name: Check NuGet.org against the signed build and test the downloaded consumer
         if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          SIGNER_SHA256: ${{ vars.NUGET_SIGNER_SHA256 }}
         run: python3 tests/scripts/verify_registry.py ./artifacts/nuget nuget
 
       - name: Archive Released Packages

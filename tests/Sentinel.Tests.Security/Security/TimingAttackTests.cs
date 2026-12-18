@@ -183,29 +183,32 @@ public sealed class TimingAttackTests
     ///     Security Implication: Consistency means no state-dependent side-channels
     ///     (e.g., cache warming up or adaptive behavior).
     /// </summary>
-    [Fact(Skip = "Flaky timing test: sub-millisecond simulated path (avg 0.1ms) with integer ElapsedMilliseconds quantization yields spurious CV spikes (CV=3.0 vs 0.3 threshold) on loaded runners. Measures simulated paths, not real validator behavior. Tracking issue: #XXX")]
+    [Fact]
     public void RepeatedRequests_ShouldHaveConsistentTiming()
     {
-        // Arrange
-        var times = new List<long>();
-        const int repeats = 10;
+        using var key = System.Security.Cryptography.ECDsa.Create(
+            System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        var digest = System.Security.Cryptography.SHA256.HashData("same_proof_repeated"u8);
+        var signature = key.SignHash(digest);
 
-        // Act: Measure same prooftest case repeated
-        for (var i = 0; i < repeats; i++)
+        double MeasureBatch()
         {
-            times.Add(MeasureValidationPath("same_proof_repeated", 10));
+            const int operations = 4096;
+            var start = Stopwatch.GetTimestamp();
+            for (var i = 0; i < operations; i++)
+            {
+                if (!key.VerifyHash(digest, signature))
+                    throw new InvalidOperationException("Valid signature rejected.");
+            }
+
+            return Stopwatch.GetElapsedTime(start).TotalMilliseconds / operations;
         }
 
-        // Assert: Standard deviation should be low
+        _ = MeasureBatch();
+        var times = Enumerable.Range(0, 10).Select(_ => MeasureBatch()).ToArray();
         var average = times.Average();
+        average.Should().BePositive();
         var stdDev = Math.Sqrt(times.Average(t => Math.Pow(t - average, 2)));
-
-        if (average <= 0)
-        {
-            stdDev.Should().Be(0,
-                "When timer quantization reports 0ms average, variance must also be zero.");
-            return;
-        }
 
         stdDev.Should().BeLessThan(average * 0.3,
             $"Timing should be consistent across repeated requests. " +

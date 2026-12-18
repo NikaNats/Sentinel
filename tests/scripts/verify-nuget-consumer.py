@@ -38,6 +38,15 @@ def verify_consumers(work, env):
     names = sorted(p.stem for p in src.glob("*/*.csproj"))
     if len(names) != 15 or len(list(feed.glob("*.nupkg"))) != len(names):
         raise ValueError("Expected a complete feed of 15 packages")
+    examples = {}
+    for name in names:
+        if name == "Sentinel.AspNetCore":
+            continue  # The HTTPS host below exercises this package separately.
+        with ZipFile(feed / f"NikaNats.{name}.{version}.nupkg") as bundle:
+            readme = bundle.read("README.md").decode("utf-8-sig").replace("\r\n", "\n")
+        if not readme.startswith(f"# NikaNats.{name}\n"):
+            raise ValueError(f"Incorrect README for {name}")
+        examples[name], = re.findall(r"```csharp\n(.*?)\n```", readme, re.S)
     projects = []
     for name in [*names, "Combined"]:
         folder = work / name
@@ -58,8 +67,9 @@ def verify_consumers(work, env):
   <ItemGroup>{references}</ItemGroup>
 </Project>""", encoding="utf-8")
         (folder / "Program.cs").write_text("""
-using System;
 using System.Reflection;
+""" + examples.get(name, "using System;") + """
+
 foreach (string name in args)
 {
     var assembly = Assembly.Load(name);
