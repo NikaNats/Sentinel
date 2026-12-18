@@ -30,6 +30,21 @@ namespace Sentinel.Tests.Unit.Unit;
 public sealed class SecurityCompositionTests
 {
     [Fact]
+    public void Core_BindsExplicitConfigurationWithoutRequiringAHost()
+    {
+        var config = new ConfigurationManager
+        {
+            ["Cryptography:ActiveKeyId"] = "test",
+            ["Cryptography:KeyRing:test"] = Convert.ToBase64String(new byte[32])
+        };
+        var services = new ServiceCollection();
+        services.AddSentinelCore(config);
+        using var provider = services.BuildServiceProvider();
+        var encryption = provider.GetRequiredService<IEnvelopeEncryptionService>();
+        Assert.Equal("value", encryption.Decrypt(encryption.Encrypt("value")));
+    }
+
+    [Fact]
     public void Core_UsesOneEncryptionInstanceAndResolvesEfStoresInRequestScopes()
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

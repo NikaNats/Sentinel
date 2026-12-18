@@ -31,23 +31,28 @@ dotnet tool update --global dotnet-reportgenerator-globaltool
 
 ### Step 1: Execute Tests & Collect Cobertura XML
 
-Execute the full test suite across all consolidated test projects and instruct the Coverlet engine to emit `cobertura` XML reports:
+Restore and build the solution in Release. Start Docker, generate the fixture certificates and install Chromium as described in the test setup. Choose a fresh report directory on each run.
 
 ```powershell
-dotnet test Sentinel.slnx -c Release --collect:"XPlat Code Coverage"
+$env:TESTCONTAINERS_RYUK_DISABLED = 'true'
+$root = "artifacts/coverage-$([guid]::NewGuid())"
+foreach ($suite in 'Unit','DPoP','Session','SSF','Security','Integration','Contracts') {
+    $project = if ($suite -eq 'Contracts') { 'Sentinel.Contracts' } else { "Sentinel.Tests.$suite" }
+    python tests/scripts/collect_coverage.py "tests/$project/bin/Release/net10.0/$project.dll" "$root/$suite"
+    if ($LASTEXITCODE) { throw "Failed suite $suite" }
+}
+python tests/scripts/coverage_gate.py $root --enforce
 ```
-
-*Note: This generates individual `coverage.cobertura.xml` files inside each test project's `TestResults/{guid}/` directory.*
 
 ### Step 2: Combine XML Artifacts into an HTML Dashboard
 
 Aggregate all generated Cobertura reports into a unified interactive HTML web portal inside the `coveragereport` folder:
 
 ```powershell
-reportgenerator -reports:"tests\**\coverage.cobertura.xml" -targetdir:"coveragereport" -reporttypes:Html
+reportgenerator -reports:"$root/**/coverage.cobertura.xml" -targetdir:"coveragereport" -reporttypes:Html
 ```
 
-*(On Linux / macOS hosts, use forward slashes: `-reports:"tests/**/coverage.cobertura.xml"`)*
+*(On Linux / macOS hosts, use forward slashes: `-reports:"$root/**/coverage.cobertura.xml"`)*
 
 ### Step 3: Launch the Visual Portal
 
@@ -86,42 +91,14 @@ To exclude these non-executable business artifacts, add the following `<Property
 
 ## 5. CI/CD Quality Gating (GitHub Actions)
 
-Coverage is collected locally on demand (see §3). Coverage is **not currently enforced as a CI gate**: `.github/workflows/*.yml` contains no `CollectCoverage`/`Threshold` steps and no Codecov upload. The compliance target (documented in the header) is >80% global line coverage, and CI-based coverage gating is a roadmap item — the snippet below is the *intended* future gate, not current pipeline behavior:
+Core CI builds each test DLL in Release and calls `python tests/scripts/collect_coverage.py <dll> <fresh-directory>`. Use a separate subdirectory under one root for Unit, Integration, Security, DPoP, Session, SSF and Contracts. The collector path follows the central version. A missing, empty or duplicate report fails the check.
 
-```yaml
-- name: Execute High-Assurance Test Suite with Coverage Gating
-  run: |
-    dotnet test Sentinel.slnx \
-      --configuration Release \
-      --no-restore \
-      /p:CollectCoverage=true \
-      /p:CoverletOutputFormat=cobertura \
-      /p:Threshold=80 \
-      /p:ThresholdType=line \
-      /p:ThresholdStat=total
-
-- name: Upload Consolidated Coverage to Codecov
-  uses: codecov/codecov-action@v4
-  with:
-    token: ${{ secrets.CODECOV_TOKEN }}
-    files: "**/coverage.cobertura.xml"
-    fail_ci_if_error: true
-```
-
----
+Run `python tests/scripts/coverage_gate.py <root> --enforce` to reproduce the release check. CI merges hits by assembly, source file and line across suites. It requires all product modules and excludes generated files under obj and *.g.cs. PRs, main, release branches and tags require over 80% overall and over 90% individually for DPoP proof verification, envelope encryption, SSF processing, SD-JWT presentation, RAR validation and Redis replay protection. This initial set of critical files is maintained in the script. Check those files again whenever responsibilities move.
 
 ## 6. Troubleshooting
 
 ### Warning: `Unable to find a datacollector with friendly name 'XPlat Code Coverage'`
-If you encounter this warning during `dotnet test`:
-1. Verify that the test project (`.csproj`) explicitly references `coverlet.collector`:
-   ```xml
-   <PackageReference Include="coverlet.collector">
-     <PrivateAssets>all</PrivateAssets>
-     <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-   </PackageReference>
-   ```
-2. Ensure you are executing from the solution root containing `Sentinel.slnx`.
+Restore the locked Unit project to populate the centrally pinned collector. Use the wrapper above to pass the collector directory to VSTest. Check that NUGET_PACKAGES points to the actual restore cache.
 
 ### ReportGenerator: `No report files found`
 If `reportgenerator` returns empty results, ensure that test execution completed successfully without MSBuild errors (`CS8805`, `CS0017`), as coverage files are emitted only during successful test host tear-down.

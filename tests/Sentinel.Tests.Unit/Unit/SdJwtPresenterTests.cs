@@ -235,14 +235,14 @@ public sealed class SdJwtPresenterTests : IDisposable
 
     // --- კრიპტოგრაფიული დამხმარე მეთოდები ტესტებისთვის ---
 
-    private string CreateIssuerJwt(string? holderJkt = null)
+    private string CreateIssuerJwt(string? holderJkt = null, object? digests = null, string algorithm = "sha-256")
     {
         var handler = new JsonWebTokenHandler();
         var claims = new Dictionary<string, object>
         {
             ["sub"] = "test-user",
-            ["_sd_alg"] = "sha-256",
-            ["_sd"] = new[] { ComputeDisclosureDigest(CreateDisclosure("salt-1", "name", "John")) }
+            ["_sd_alg"] = algorithm,
+            ["_sd"] = digests ?? new[] { ComputeDisclosureDigest(CreateDisclosure("salt-1", "name", "John")) }
         };
 
         if (holderJkt != null)
@@ -262,7 +262,8 @@ public sealed class SdJwtPresenterTests : IDisposable
         return handler.CreateToken(descriptor);
     }
 
-    private static string CreateKeyBindingJwt(ECDsa holderKey, string issuerJwt, string[] disclosures, string audience)
+    private static string CreateKeyBindingJwt(ECDsa holderKey, string issuerJwt, string[] disclosures, string audience,
+        string? nonce = null, int ageSeconds = 0, string? omit = null)
     {
         var handler = new JsonWebTokenHandler();
         var key = new ECDsaSecurityKey(holderKey);
@@ -281,13 +282,25 @@ public sealed class SdJwtPresenterTests : IDisposable
             Audience = audience,
             Claims = new Dictionary<string, object>
             {
-                ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                ["iat"] = DateTimeOffset.UtcNow.AddSeconds(-ageSeconds).ToUnixTimeSeconds(),
                 ["sd_hash"] = ComputeSdHash(issuerJwt, disclosures)
             },
             Expires = DateTime.UtcNow.AddMinutes(10),
             SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.EcdsaSha256),
             AdditionalHeaderClaims = new Dictionary<string, object> { ["jwk"] = jwkHeader }
         };
+
+        if (omit is not null)
+        {
+            handler.SetDefaultTimesOnTokenCreation = false;
+            descriptor.AdditionalHeaderClaims.Remove(omit);
+            descriptor.Claims.Remove(omit);
+        }
+
+        if (nonce is not null)
+        {
+            descriptor.Claims["nonce"] = nonce;
+        }
 
         return handler.CreateToken(descriptor);
     }
@@ -318,5 +331,94 @@ public sealed class SdJwtPresenterTests : IDisposable
             ["y"] = jwk.Y!
         }, SdJwtTestJsonContext.Default.DictionaryStringString);
         return Base64UrlEncoder.Encode(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
+    }
+
+    [Theory]
+    [InlineData("42.01", "42.01")]
+    [InlineData("true", "true")]
+    [InlineData("false", "false")]
+    [InlineData("[1,2]", "[1,2]")]
+    [InlineData("null", null)]
+    public async Task SignedDisclosuresPreserveValues(string json, string? expected)
+    {
+        var disclosure = Base64UrlEncoder.Encode(Encoding.UTF8.GetBytes($"""["salt","value",{json}]"""));
+        var issuer = CreateIssuerJwt(ComputeJwkThumbprint(_ecdsa), new[] { ComputeDisclosureDigest(disclosure) });
+        var result = await PresentAsync(issuer, [disclosure]);
+        result.IsValid.Should().BeTrue();
+        result.Principal!.FindFirst("value")?.Value.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("bad-json")]
+    [InlineData("[]")]
+    [InlineData("""["salt"," ",1]""")]
+    [InlineData("""["salt","sub","other"]""")]
+    [InlineData("""["salt","_sd",1]""")]
+    public async Task InvalidDisclosureFailsEvenWithMatchingDigest(string json)
+    {
+        var disclosure = Base64UrlEncoder.Encode(Encoding.UTF8.GetBytes(json));
+        var issuer = CreateIssuerJwt(ComputeJwkThumbprint(_ecdsa), new[] { ComputeDisclosureDigest(disclosure) });
+        (await PresentAsync(issuer, [disclosure])).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RejectsAmbiguousDigestsAndInvalidBindings()
+    {
+        var key = ComputeJwkThumbprint(_ecdsa);
+        var disclosure = CreateDisclosure("salt-1", "name", "John");
+        var digest = ComputeDisclosureDigest(disclosure);
+        var issuer = CreateIssuerJwt(key);
+        (await PresentAsync(issuer, [disclosure, disclosure])).Error.Should().Contain("repeated");
+        (await PresentAsync(CreateIssuerJwt(key, new[] { digest, digest }), [disclosure])).Error.Should().Contain("Malformed");
+        var nested = new Dictionary<string, object> { ["_sd"] = new[] { digest } };
+        (await PresentAsync(CreateIssuerJwt(key, nested), [disclosure])).Error.Should().Contain("Malformed");
+        (await PresentAsync(CreateIssuerJwt(key, algorithm: "unknown"), [disclosure])).Error.Should().Contain("Unsupported");
+        (await PresentAsync(issuer, [disclosure], "other")).Error.Should().Contain("audience");
+        (await PresentAsync(issuer, [disclosure], bound: ["different"])).Error.Should().Contain("sd_hash");
+    }
+
+    private async Task<SdJwtVerificationResult> PresentAsync(string issuer, string[] disclosures,
+        string audience = "sentinel-api", string[]? bound = null)
+    {
+        _validatorMock.Setup(x => x.ValidateIssuerTokenAsync(issuer, "sentinel-api", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SdJwtIssuerTokenValidationResult.Success(new JsonWebToken(issuer)));
+        var binding = CreateKeyBindingJwt(_ecdsa, issuer, bound ?? disclosures, audience);
+        return await _sut.VerifyPresentationAsync($"{issuer}~{string.Join("~", disclosures)}~{binding}", "sentinel-api");
+    }
+
+    [Theory]
+    [InlineData("jwk")]
+    [InlineData("iat")]
+    [InlineData("sd_hash")]
+    public async Task SignedBindingRequiresProofFields(string field)
+    {
+        var issuer = CreateIssuerJwt(ComputeJwkThumbprint(_ecdsa));
+        var disclosure = CreateDisclosure("salt-1", "name", "John");
+        var binding = CreateKeyBindingJwt(_ecdsa, issuer, [disclosure], "sentinel-api", omit: field);
+        _validatorMock.Setup(x => x.ValidateIssuerTokenAsync(issuer, "sentinel-api", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SdJwtIssuerTokenValidationResult.Success(new JsonWebToken(issuer)));
+        var result = await _sut.VerifyPresentationAsync($"{issuer}~{disclosure}~{binding}", "sentinel-api");
+        result.IsValid.Should().BeFalse();
+        result.Error.Should().Contain(field);
+    }
+
+    [Theory]
+    [InlineData(null, 0, "nonce")]
+    [InlineData("other", 0, "nonce")]
+    [InlineData("expected", 600, "stale")]
+    [InlineData("expected", 0, null)]
+    public async Task ExplicitNonceIsEnforcedEvenWhenOptional(string? nonce, int ageSeconds, string? error)
+    {
+        var issuer = CreateIssuerJwt(ComputeJwkThumbprint(_ecdsa));
+        var disclosure = CreateDisclosure("salt-1", "name", "John");
+        var binding = CreateKeyBindingJwt(_ecdsa, issuer, [disclosure], "sentinel-api", nonce, ageSeconds);
+        _validatorMock.Setup(x => x.ValidateIssuerTokenAsync(issuer, "sentinel-api", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SdJwtIssuerTokenValidationResult.Success(new JsonWebToken(issuer)));
+        var result = await _sut.VerifyPresentationAsync($"{issuer}~{disclosure}~{binding}", "sentinel-api", "expected");
+        result.IsValid.Should().Be(error is null);
+        if (error is not null)
+        {
+            result.Error.Should().Contain(error);
+        }
     }
 }

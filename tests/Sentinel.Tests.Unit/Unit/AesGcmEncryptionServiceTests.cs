@@ -297,4 +297,19 @@ public sealed class AesGcmEncryptionServiceTests
         result2.RequiresRewrap.Should().BeFalse();
         result2.PlainText.Should().Be("data");
     }
+
+    [Theory]
+    [InlineData("missing", 32, 32)]
+    [InlineData("active", 16, 32)]
+    [InlineData("active", 32, 16)]
+    public void InvalidKeyRingFailsAtStartup(string id, int size, int legacySize)
+    {
+        var options = CreateOptionsMonitor(new CryptographyOptions
+        {
+            ActiveKeyId = id,
+            KeyRing = new Dictionary<string, string> { ["active"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(size)) },
+            LegacyMasterKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(legacySize))
+        });
+        Assert.Throws<InvalidOperationException>(() => new AesGcmEncryptionService(options));
+    }
 }

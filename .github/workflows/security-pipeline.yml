@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           fetch-tags: true
@@ -34,7 +34,7 @@ jobs:
           git fetch --prune --unshallow --tags || true
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
           cache: true
@@ -105,13 +105,13 @@ jobs:
           ./tests/infrastructure-openapi-audit.sh
 
       - name: Gate 6 - Generate SBOM
-        uses: anchore/sbom-action@v0.17.9
+        uses: anchore/sbom-action@df80a981bc6edbc4e220a492d3cbe9f5547a6e75 # v0.17.9
         with:
           format: 'spdx-json'
           output-file: 'docs/sentinel-sbom.spdx.json'
 
       - name: Gate 7 - Upload SBOM Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sentinel-sbom
           path: docs/sentinel-sbom.spdx.json
@@ -133,6 +133,7 @@ jobs:
           ls -lh ./artifacts/packages/*.nupkg
           python3 tests/scripts/test_release_packages.py
           bash tests/scripts/test-fapi-policy.sh
+          python3 tests/scripts/verify_symbols.py ./artifacts/packages
           python3 tests/scripts/verify-nuget-consumer.py ./artifacts/packages
 
       - name: Gate 10 - Cryptographic Lifecycle & Rotation Tests
@@ -147,13 +148,13 @@ jobs:
           dotnet build tests/Sentinel.Tests.Integration/Sentinel.Tests.Integration.csproj \
             --configuration Release --no-restore --nologo \
             -p:SkipGetBuildVersion=true -p:NBGV_Disable=true
-          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll \
+          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
             --TestCaseFilter:"FullyQualifiedName~JwksRotation" \
             --logger:"console;verbosity=detailed"
           dotnet build tests/Sentinel.Tests.Unit/Sentinel.Tests.Unit.csproj \
             --configuration Release --no-restore --nologo \
             -p:SkipGetBuildVersion=true -p:NBGV_Disable=true
-          dotnet vstest tests/Sentinel.Tests.Unit/bin/Release/net10.0/Sentinel.Tests.Unit.dll \
+          dotnet vstest tests/Sentinel.Tests.Unit/bin/Release/net10.0/Sentinel.Tests.Unit.dll --Settings:tests/ci.runsettings \
             --TestCaseFilter:"FullyQualifiedName~MtlsCertificateCache|FullyQualifiedName~AesGcmEncryptionService" \
             --logger:"console;verbosity=detailed"
 
@@ -167,12 +168,12 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
           cache: true
@@ -199,9 +200,13 @@ jobs:
       - name: Run All Contract Tests
         # NOTE: plain `dotnet test` executes ZERO tests for this assembly under
         # the default MTP runner (exit 5); VSTest executes uniformly.
-        run: >
-          dotnet vstest tests/Sentinel.Contracts/bin/Release/net10.0/Sentinel.Contracts.dll
-          --logger:"console;verbosity=detailed"
+        run: python3 tests/scripts/collect_coverage.py tests/Sentinel.Contracts/bin/Release/net10.0/Sentinel.Contracts.dll coverage/Contracts
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: coverage-Contracts
+          path: coverage/
+          if-no-files-found: error
 
   test-suites:
     name: Test (${{ matrix.test-project }})
@@ -224,12 +229,12 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
           cache: true
@@ -270,16 +275,20 @@ jobs:
         # NOTE: plain `dotnet test` executes ZERO tests for some xunit.v3
         # assemblies under the default MTP runner (exit 5 with no tests run).
         # The VSTest console executes uniformly (verified locally), so build
-        # above and run the produced dll here. Coverage DATA is still collected
-        # via the XPlat collector, but the MSBuild-enforced 80% threshold
-        # (/p:Threshold) does not apply under raw vstest - re-enable it via
-        # coverlet.msbuild as a follow-up if the gate is required.
+        # above and require the actual Cobertura artifact from each suite.
         if: matrix.test-project != 'tests/Sentinel.Tests.Concurrency/Sentinel.Tests.Concurrency.csproj'
         run: |
           DLL="$(dirname ${{ matrix.test-project }})/bin/Release/net10.0/$(basename ${{ matrix.test-project }} .csproj).dll"
-          dotnet vstest "$DLL" \
-            --logger:"console;verbosity=detailed" \
-            --collect:"XPlat Code Coverage"
+          suite="$(basename "${{ matrix.test-project }}" .csproj)"
+          echo "SUITE=${suite##*.}" >> "$GITHUB_ENV"
+          python3 tests/scripts/collect_coverage.py "$DLL" "coverage/${suite##*.}"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.test-project != 'tests/Sentinel.Tests.Concurrency/Sentinel.Tests.Concurrency.csproj'
+        with:
+          name: coverage-${{ env.SUITE }}
+          path: coverage/
+          if-no-files-found: error
 
       - name: Coyote Systematic Concurrency Proof (1000 iterations, IL-rewritten)
         # NOTE: dotnet test --no-build takes the MTP direct-launch path, which
@@ -290,7 +299,7 @@ jobs:
           dotnet tool restore
           dotnet build tests/Sentinel.Tests.Concurrency/Sentinel.Tests.Concurrency.csproj \
             --configuration Release -p:RunCoyoteRewrite=true --no-restore --nologo
-          dotnet vstest tests/Sentinel.Tests.Concurrency/bin/Release/net10.0/Sentinel.Tests.Concurrency.dll \
+          dotnet vstest tests/Sentinel.Tests.Concurrency/bin/Release/net10.0/Sentinel.Tests.Concurrency.dll --Settings:tests/ci.runsettings \
             --logger:"console;verbosity=detailed"
 
   schemathesis-fuzzing:
@@ -300,12 +309,12 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
           cache: true
@@ -367,7 +376,7 @@ jobs:
 
       - name: Upload Schemathesis Fuzzing Results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: schemathesis-fuzz-results
           path: artifacts/fuzz-results.xml
@@ -388,12 +397,12 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
           cache: true
@@ -419,7 +428,7 @@ jobs:
 
       - name: Upload host log on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: native-aot-host-log
           path: artifacts/aot/host.log
@@ -434,7 +443,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -442,7 +451,7 @@ jobs:
         run: bash infra/certs/generate-certs.sh
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
           cache: true
@@ -462,7 +471,7 @@ jobs:
         # assemblies under the default MTP runner (exit 5); VSTest executes
         # uniformly (verified locally).
         run: >
-          dotnet vstest tests/Sentinel.Tests.Acceptance/bin/Release/net10.0/Sentinel.Tests.Acceptance.dll
+          dotnet vstest tests/Sentinel.Tests.Acceptance/bin/Release/net10.0/Sentinel.Tests.Acceptance.dll --Settings:tests/ci.runsettings
           --logger:"console;verbosity=detailed"
 
   observability-gate:
@@ -475,7 +484,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -508,7 +517,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for workflow in pentest-gate.yml fapi-conformance-gate.yml dast-release-gate.yml; do
+          for workflow in pentest-gate.yml fapi-conformance-gate.yml dast-release-gate.yml chaos-gate.yml contract-validation.yml migration-gate.yml sre-load-gate.yml; do
             endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=push&head_sha=$GITHUB_SHA&per_page=100"
             while true; do
               status=$(gh api "$endpoint" | jq -r --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF" '
@@ -526,10 +535,26 @@ jobs:
             done
           done
 
+  coverage:
+    needs: test-suites
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+          path: reports
+      - name: Enforce coverage thresholds on every build
+        run: |
+          set -eo pipefail
+          python3 tests/scripts/coverage_gate.py reports --enforce | tee -a "$GITHUB_STEP_SUMMARY"
+
   publish-nuget:
     name: Package, Attest & Publish NuGet
+    environment: nuget-release
     runs-on: ubuntu-latest
-    needs: [build-scan, test-suites, native-aot-gate, schemathesis-fuzzing, observability-gate, acceptance-e2e, release-evidence]
+    needs: [build-scan, test-suites, native-aot-gate, schemathesis-fuzzing, observability-gate, acceptance-e2e, release-evidence, coverage]
     if: startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: read
@@ -538,12 +563,12 @@ jobs:
       attestations: write
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
@@ -588,6 +613,27 @@ jobs:
         if: always()
         run: rm -f -- Sentinel.snk
 
+      - name: Author-sign all packages and verify the pinned certificate
+        env:
+          CERTIFICATE: ${{ secrets.NUGET_SIGNING_PFX_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.NUGET_SIGNING_PASSWORD }}
+          SIGNER_SHA256: ${{ vars.NUGET_SIGNER_SHA256 }}
+          TIMESTAMP_URL: ${{ vars.NUGET_TIMESTAMP_URL }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$SIGNER_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
+          [[ "$TIMESTAMP_URL" == https://* ]]
+          cert="$(mktemp "$RUNNER_TEMP/sentinel-XXXXXXXX.pfx")"
+          trap 'rm -f -- "$cert"' EXIT
+          printf '%s' "${CERTIFICATE:?Missing signing certificate}" | base64 --decode > "$cert"
+          unset CERTIFICATE
+          dotnet nuget sign "./artifacts/nuget/*.nupkg" --certificate-path "$cert" \
+            --certificate-password "${CERT_PASSWORD:?Missing certificate password}" \
+            --timestamper "$TIMESTAMP_URL" --hash-algorithm SHA256 --timestamp-hash-algorithm SHA256
+          unset CERT_PASSWORD
+          dotnet nuget verify "./artifacts/nuget/*.nupkg" --all --certificate-fingerprint "$SIGNER_SHA256"
+
       - name: Verify release set and run packaged Quick Start
         run: |
           if ! command -v sn >/dev/null; then
@@ -595,25 +641,30 @@ jobs:
             sudo apt-get install -y --no-install-recommends mono-devel
           fi
           python3 tests/scripts/release_packages.py ./artifacts/nuget "$GITHUB_REF"
+          python3 tests/scripts/verify_symbols.py ./artifacts/nuget
           python3 tests/scripts/verify-nuget-consumer.py ./artifacts/nuget
 
-      - name: Generate CycloneDX / SPDX SBOM for Packages
-        uses: anchore/sbom-action@v0.17.9
+      - name: Generate SPDX SBOM for Packages
+        uses: anchore/sbom-action@df80a981bc6edbc4e220a492d3cbe9f5547a6e75 # v0.17.9
         with:
           path: ./src
           format: 'spdx-json'
           output-file: './artifacts/nuget/sentinel-libraries.spdx.json'
 
-      - name: Generate Build Provenance Attestation (SLSA Level 3)
-        uses: actions/attest-build-provenance@v1
+      - name: Attest packages, symbols and SPDX manifest
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
-          subject-path: './artifacts/nuget/*.nupkg'
+          subject-path: |
+            ./artifacts/nuget/*.nupkg
+            ./artifacts/nuget/*.snupkg
+            ./artifacts/nuget/sentinel-libraries.spdx.json
 
-      - name: Require NuGet credentials before publishing a tag to either registry
+      - name: Authenticate NuGet.org release using Trusted Publishing
         if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-        run: test -n "$NUGET_API_KEY"
+        id: nuget_login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+        with:
+          user: ${{ vars.NUGET_USER }}
 
       - name: Publish to GitHub Packages
         env:
@@ -626,13 +677,14 @@ jobs:
 
       - name: Check GitHub Packages against the signed build and test the downloaded consumer
         env:
+          SIGNER_SHA256: ${{ vars.NUGET_SIGNER_SHA256 }}
           GH_TOKEN: ${{ github.token }}
         run: python3 tests/scripts/verify_registry.py ./artifacts/nuget github
 
       - name: Publish to NuGet.org (Official Release Tags Only)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget_login.outputs.NUGET_API_KEY }}
         run: |
           : "${NUGET_API_KEY:?Missing NuGet release key}"
           dotnet nuget push "./artifacts/nuget/*.nupkg" \
@@ -642,10 +694,12 @@ jobs:
 
       - name: Check NuGet.org against the signed build and test the downloaded consumer
         if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          SIGNER_SHA256: ${{ vars.NUGET_SIGNER_SHA256 }}
         run: python3 tests/scripts/verify_registry.py ./artifacts/nuget nuget
 
       - name: Archive Released Packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sentinel-nuget-packages-${{ github.sha }}
           path: ./artifacts/nuget/

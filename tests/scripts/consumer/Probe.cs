@@ -59,7 +59,7 @@ internal sealed class Probe : IDisposable
             Check(missing, HttpStatusCode.Unauthorized);
 
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+            string Issue(ECDsa holder) => new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
             {
                 Issuer = "https://issuer.example/realms/demo", Audience = "api",
                 SigningCredentials = new SigningCredentials(_signer, "ES256"),
@@ -68,10 +68,11 @@ internal sealed class Probe : IDisposable
                     ["sub"] = "alice", ["sid"] = "session", ["acr"] = "acr3",
                     ["cnf"] = new Dictionary<string, string>
                     {
-                        ["jkt"] = Base64UrlEncoder.Encode(new ECDsaSecurityKey(key).ComputeJwkThumbprint())
+                        ["jkt"] = Base64UrlEncoder.Encode(new ECDsaSecurityKey(holder).ComputeJwkThumbprint())
                     }
                 }
             });
+            var token = Issue(key);
             using var bearer = new HttpRequestMessage(HttpMethod.Get, target);
             bearer.Headers.Authorization = new("Bearer", token);
             using var rejected = await client.SendAsync(bearer);
@@ -105,6 +106,21 @@ internal sealed class Probe : IDisposable
             replay.Headers.Add("DPoP", valid.Headers.GetValues("DPoP"));
             using var duplicate = await client.SendAsync(replay);
             Check(duplicate, HttpStatusCode.Unauthorized);
+
+            // Each independent client serializes its own nonce chain.
+            var clients = Enumerable.Range(0, 4).Select(async _ =>
+            {
+                using var holder = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                var boundToken = Issue(holder);
+                var caller = new DpopGet(target, holder);
+                for (int i = 0; i < 50; i++)
+                {
+                    using var result = await caller.SendAsync(client, boundToken, default);
+                    Check(result, HttpStatusCode.OK);
+                }
+            });
+            await Task.WhenAll(clients);
+            Console.WriteLine("HTTPS DPoP concurrent clients=4 successful requests=200");
         }
         finally
         {

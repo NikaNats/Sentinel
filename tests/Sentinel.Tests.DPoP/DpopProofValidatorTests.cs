@@ -579,7 +579,7 @@ public sealed class DpopProofValidatorTests : IDisposable
             nonce,
             iat);
 
-    private string CreateSignedProofWithCustomHtu(string malformedHtu)
+    private string CreateSignedProofWithCustomHtu(string malformedHtu, string type = "dpop+jwt", bool includeKey = true)
     {
         var handler = new JsonWebTokenHandler();
         var descriptor = new SecurityTokenDescriptor
@@ -592,8 +592,8 @@ public sealed class DpopProofValidatorTests : IDisposable
                 ["iat"] = _timeProvider.GetUtcNow().ToUnixTimeSeconds()
             },
             SigningCredentials = new SigningCredentials(_securityKey, SecurityAlgorithms.EcdsaSha256),
-            TokenType = "dpop+jwt",
-            AdditionalHeaderClaims = new Dictionary<string, object>
+            TokenType = type,
+            AdditionalHeaderClaims = !includeKey ? null : new Dictionary<string, object>
             {
                 ["jwk"] = _publicJwk
             }
@@ -716,5 +716,28 @@ public sealed class DpopProofValidatorTests : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             return Task.CompletedTask;
         }
+    }
+
+    [Theory]
+    [InlineData("JWT", true, "POST", "invalid_typ")]
+    [InlineData("dpop+jwt", false, "POST", "missing_jwk")]
+    [InlineData("dpop+jwt", true, "GET", "htm_mismatch")]
+    public async Task InvalidBindingNeverConsumesReplayEntry(string type, bool includeKey, string method, string error)
+    {
+        const string uri = "https://api.io/vault";
+        var proof = CreateSignedProofWithCustomHtu(uri, type, includeKey);
+        _replayCache.ExpectNoCalls();
+        var result = await _validator.ValidateAsync(new DpopValidationRequest(proof, method, new Uri(uri)), TestCancellationToken);
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Be(error);
+        _replayCache.VerifyNoCalls();
+    }
+
+    [Fact]
+    public void EmptyAlgorithmListFailsAtStartup()
+    {
+        var options = Options.Create(new DPoPOptions { AllowedAlgorithms = [] });
+        Assert.Throws<CryptographicException>(() =>
+            new DpopProofValidator(_replayCache, options, _thumbprintComputer, _timeProvider));
     }
 }

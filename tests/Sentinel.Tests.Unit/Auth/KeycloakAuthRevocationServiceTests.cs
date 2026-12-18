@@ -179,4 +179,69 @@ public sealed class KeycloakAuthRevocationServiceTests : IDisposable
         mappedSession.Clients.Should().HaveCount(2);
         mappedSession.Clients.Should().BeEquivalentTo("sentinel-portal", "mobile-gateway");
     }
+
+    private KeycloakAuthRevocationService CreateService() =>
+        new(_httpClient, _httpClientFactoryMock.Object, _adminTokenProvider, _options,
+            NullLogger<KeycloakAuthRevocationService>.Instance);
+
+    private List<HttpRequestMessage> CaptureRequests(Func<HttpRequestMessage, HttpResponseMessage> respond)
+    {
+        var requests = new List<HttpRequestMessage>();
+        _handlerMock.Protected().Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .Returns((HttpRequestMessage request, CancellationToken _) =>
+            {
+                requests.Add(request);
+                return Task.FromResult(respond(request));
+            });
+        return requests;
+    }
+
+    [Theory]
+    [InlineData("owned", HttpStatusCode.OK, true)]
+    [InlineData("other", HttpStatusCode.OK, false)]
+    [InlineData("OWNED", HttpStatusCode.OK, false)]
+    [InlineData("owned", HttpStatusCode.Forbidden, false)]
+    public async Task SingleSessionDeletionRequiresConfirmedOwnership(string id, HttpStatusCode lookup, bool allowed)
+    {
+        var requests = CaptureRequests(request => request.Method == HttpMethod.Get
+            ? new HttpResponseMessage(lookup)
+            {
+                Content = new StringContent("""[{"id":"owned","clients":{}}]""", Encoding.UTF8, "application/json")
+            }
+            : new HttpResponseMessage(HttpStatusCode.NoContent));
+
+        var result = await CreateService().RevokeSessionAsync("alice", id, TestContext.Current.CancellationToken);
+        result.Should().Be(allowed);
+        requests.Should().HaveCount(allowed ? 2 : 1);
+        requests[0].Method.Should().Be(HttpMethod.Get);
+        requests[0].RequestUri!.AbsolutePath.Should().Be("/admin/realms/sentinel/users/alice/sessions");
+        if (allowed)
+        {
+            requests[1].Method.Should().Be(HttpMethod.Delete);
+            requests[1].RequestUri!.AbsolutePath.Should().Be("/admin/realms/sentinel/sessions/owned");
+        }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent, true)]
+    [InlineData(HttpStatusCode.Forbidden, false)]
+    [InlineData(null, false)]
+    public async Task RevocationAndDeletionReportProviderOutcome(HttpStatusCode? status, bool success)
+    {
+        var requests = CaptureRequests(_ => status is null
+            ? throw new HttpRequestException()
+            : new HttpResponseMessage(status.Value));
+        var service = CreateService();
+        var ct = TestContext.Current.CancellationToken;
+        (await service.RevokeCurrentSessionAsync("refresh", ct)).Should().Be(success);
+        (await service.RevokeAllSessionsAsync("alice", ct)).Should().Be(success);
+        (await service.DeleteAccountAsync("alice", ct)).Should().Be(success);
+        requests.Select(r => r.Method).Should().Equal(HttpMethod.Post, HttpMethod.Post, HttpMethod.Delete);
+        requests.Select(r => r.RequestUri!.AbsolutePath).Should().Equal(
+            "/realms/sentinel/protocol/openid-connect/revoke",
+            "/admin/realms/sentinel/users/alice/logout",
+            "/admin/realms/sentinel/users/alice");
+        requests.Skip(1).Should().OnlyContain(r => r.Headers.Authorization!.Scheme == "Bearer");
+    }
 }

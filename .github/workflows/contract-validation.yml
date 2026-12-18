@@ -10,7 +10,7 @@ name: Contract Validation (CONTRACT-001)
 
 on:
   push:
-    branches: ["main", "release/*"]
+    branches: ["main", "release/**"]
   pull_request:
     branches: ["main"]
 
@@ -102,7 +102,7 @@ jobs:
         # matches none -> exit 5), so run the VSTest console path where
         # --TestCaseFilter is honored (verified 12/12 locally).
         run: >
-          dotnet vstest tests/Sentinel.Contracts/bin/Release/net10.0/Sentinel.Contracts.dll
+          dotnet vstest tests/Sentinel.Contracts/bin/Release/net10.0/Sentinel.Contracts.dll --Settings:tests/ci.runsettings
           --TestCaseFilter:"FullyQualifiedName~Sentinel.Contracts.${{ matrix.suite }}"
           --ResultsDirectory:tests/Sentinel.Contracts/TestResults
           --logger:"console;verbosity=detailed"

@@ -31,6 +31,8 @@
 name: Distributed Chaos Resilience Gate
 
 on:
+  push:
+    branches: ["release/**"]
   pull_request:
     branches: ["main"]
   workflow_dispatch:
@@ -238,7 +240,7 @@ jobs:
           trap cpu_stats EXIT
           time run_k6 --log-output=file=/tmp/chaos-k6.log \
             --summary-export tests/load/chaos-summary-${{ matrix.scenario }}.json \
-            -e CHAOS_VUS=1200 -e CHAOS_RATE=${{ matrix.k6-rate }} \
+            -e CHAOS_VUS=2400 -e CHAOS_RATE=${{ matrix.k6-rate }} \
             -e CHAOS_DURATION=${{ matrix.k6-duration }}
 
       - name: Remove Chaos — ${{ matrix.scenario }}
