@@ -4,6 +4,8 @@
 
 Register a trusted issuer token validator before resolving the presenter. Verify the audience and transaction nonce on every presentation.
 
+The presenter projects root disclosures into a flat claims identity. Nested digests do not grant root claims. Values absent from the issuer digest list are ignored. Duplicate disclosures, conflicting claim names and malformed signed disclosures fail verification. An explicit expected nonce is always checked.
+
 Create a .NET 10 console project, install the package and replace `Program.cs` with the example below.
 
 ```sh

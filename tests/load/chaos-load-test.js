@@ -33,6 +33,9 @@ import { dpopGenDuration, newUuid, getPoolEntry, responseHeader, signProofFor } 
 const BASE_URL = __ENV.K6_LOAD_URL || 'https://sentinel-api.sentinel-prod.svc.cluster.local';
 const RATE = Number(__ENV.CHAOS_RATE || 5000);
 const DURATION = __ENV.CHAOS_DURATION || '60s';
+if (!/^\d+s$/.test(DURATION) || parseInt(DURATION, 10) <= 0 || !Number.isSafeInteger(RATE) || RATE <= 0) {
+  throw new Error('Require a positive whole-second duration and integer request rate');
+}
 const SCENARIO = __ENV.K6_SCENARIO || 'unknown';
 const USE_NONCE = __ENV.K6_NONCE !== '0';
 const MAX_NONCE_RETRIES = 3;
@@ -64,7 +67,9 @@ export const options = {
       executor: 'constant-arrival-rate',
       rate: RATE,
       timeUnit: '1s',
-      duration: DURATION,
+      // The arrival scheduler can stop just before its last tick. Keep the full
+      // minimum count and rate, and exercise an additional second under fault.
+      duration: `${parseInt(DURATION, 10) + 1}s`,
       preAllocatedVUs: Number(__ENV.CHAOS_VUS || 120),
       maxVUs: Number(__ENV.CHAOS_VUS || 120),
     },
@@ -76,9 +81,7 @@ export const options = {
     sentinel_http_success_200: ['count == 1'],
   } : {
     checks: ['rate == 1'],
-    ...(/^\d+s$/.test(DURATION) ? {
-      sentinel_completed_transfers: [`count >= ${RATE * parseInt(DURATION, 10)}`],
-    } : {}),
+    sentinel_completed_transfers: [`count >= ${RATE * parseInt(DURATION, 10)}`],
     dropped_iterations: [{ threshold: 'count == 0', abortOnFail: true, delayAbortEval: '30s' }],
     // The unbreakable canary: not a single 500 through any chaos window.
     sentinel_http_server_500: [{ threshold: 'count == 0', abortOnFail: true }],

@@ -4,6 +4,8 @@
 
 Configure a trusted HTTPS authority and pin the expected issuer. Reject malformed authorities before acquiring credentials.
 
+Single-session revocation verifies membership in the subject's active sessions before requesting deletion. The service account needs permission to list those sessions. A failed lookup denies revocation.
+
 Create a .NET 10 console project, install the package and replace `Program.cs` with the example below.
 
 ```sh

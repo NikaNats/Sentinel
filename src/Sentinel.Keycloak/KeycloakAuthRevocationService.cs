@@ -64,9 +64,18 @@ public sealed class KeycloakAuthRevocationService(
 
     public async Task<bool> RevokeSessionAsync(string subjectId, string sessionId, CancellationToken ct)
     {
-#pragma warning disable IDE0060 // Remove unused parameter
-        _ = subjectId;
-#pragma warning restore IDE0060
+        // Keycloak deletes by realm-wide session id. Authorize against the subject first.
+        if (string.IsNullOrWhiteSpace(subjectId) || subjectId is "." or ".." ||
+            string.IsNullOrWhiteSpace(sessionId) || sessionId is "." or "..")
+        {
+            return false;
+        }
+
+        var sessions = await GetActiveSessionsAsync(subjectId, ct);
+        if (!sessions.Any(s => string.Equals(s.SessionId, sessionId, StringComparison.Ordinal)))
+        {
+            return false;
+        }
 
         var adminHttpClient = httpClientFactory.CreateClient("keycloak-admin");
         var adminContext = await TryResolveAdminContextAsync(ct);

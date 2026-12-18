@@ -13,7 +13,7 @@ internal sealed class LoggingEmailService(
     {
         var baseUri = registrationOptions.Value.VerificationBaseUrl;
         var verificationUrl = baseUri is null
-            ? $"/v1/users/verify-email?token={verificationToken}"
+            ? $"/v1/users/verify-email?token={Uri.EscapeDataString(verificationToken)}"
             : new Uri(baseUri, $"/v1/users/verify-email?token={Uri.EscapeDataString(verificationToken)}").ToString();
 
         await notificationService.QueueNotificationAsync(
@@ -24,8 +24,7 @@ internal sealed class LoggingEmailService(
                 new VerificationTemplateData(verificationUrl)),
             ct);
 
-        logger.LogInformation("Verification email queued for recipient {Recipient} using template {TemplateName}.",
-            email, "EmailVerification");
+        logger.LogInformation("Verification email queued using template {TemplateName}.", "EmailVerification");
     }
 
     public async Task SendResetPasswordEmailAsync(string email, string resetToken, CancellationToken ct)
@@ -43,14 +42,13 @@ internal sealed class LoggingEmailService(
                 new ResetPasswordTemplateData(resetUrl)),
             ct);
 
-        logger.LogInformation("Reset password email queued for recipient {Recipient} using template {TemplateName}.",
-            email, "PasswordReset");
+        logger.LogInformation("Reset password email queued using template {TemplateName}.", "PasswordReset");
     }
 
     public Task SendWelcomeOrAlreadyRegisteredEmailAsync(string email, CancellationToken ct)
     {
         _ = ct;
-        logger.LogInformation("Registration status email requested for recipient {Recipient}.", email);
+        logger.LogInformation("Registration status email requested.");
         return Task.CompletedTask;
     }
 
