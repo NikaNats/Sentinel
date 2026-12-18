@@ -16,6 +16,8 @@
 name: Migration Gate
 
 on:
+  push:
+    branches: ["release/**"]
   pull_request:
     branches: ["main"]
     paths:

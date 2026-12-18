@@ -93,7 +93,7 @@ To exclude these non-executable business artifacts, add the following `<Property
 
 Core CI builds each test DLL in Release and calls `python tests/scripts/collect_coverage.py <dll> <fresh-directory>`. Use a separate subdirectory under one root for Unit, Integration, Security, DPoP, Session, SSF and Contracts. The collector path follows the central version. A missing, empty or duplicate report fails the check.
 
-Run `python tests/scripts/coverage_gate.py <root> --enforce` to reproduce the release check. CI merges hits by assembly, source file and line across suites. It requires all product modules and excludes generated files under obj and *.g.cs. PRs display the measurements. Release branches and tags require over 80% overall and over 90% individually for DPoP proof verification, envelope encryption, SSF processing, SD-JWT presentation, RAR validation and Redis replay protection. This initial set of critical files is maintained in the script. Check those files again whenever responsibilities move.
+Run `python tests/scripts/coverage_gate.py <root> --enforce` to reproduce the release check. CI merges hits by assembly, source file and line across suites. It requires all product modules and excludes generated files under obj and *.g.cs. PRs, main, release branches and tags require over 80% overall and over 90% individually for DPoP proof verification, envelope encryption, SSF processing, SD-JWT presentation, RAR validation and Redis replay protection. This initial set of critical files is maintained in the script. Check those files again whenever responsibilities move.
 
 ## 6. Troubleshooting
 

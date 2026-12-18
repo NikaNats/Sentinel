@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           fetch-tags: true
@@ -34,7 +34,7 @@ jobs:
           git fetch --prune --unshallow --tags || true
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
           cache: true
@@ -105,13 +105,13 @@ jobs:
           ./tests/infrastructure-openapi-audit.sh
 
       - name: Gate 6 - Generate SBOM
-        uses: anchore/sbom-action@v0.17.9
+        uses: anchore/sbom-action@df80a981bc6edbc4e220a492d3cbe9f5547a6e75 # v0.17.9
         with:
           format: 'spdx-json'
           output-file: 'docs/sentinel-sbom.spdx.json'
 
       - name: Gate 7 - Upload SBOM Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sentinel-sbom
           path: docs/sentinel-sbom.spdx.json
@@ -168,12 +168,12 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
           cache: true
@@ -202,7 +202,7 @@ jobs:
         # the default MTP runner (exit 5); VSTest executes uniformly.
         run: python3 tests/scripts/collect_coverage.py tests/Sentinel.Contracts/bin/Release/net10.0/Sentinel.Contracts.dll coverage/Contracts
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: coverage-Contracts
           path: coverage/
@@ -229,12 +229,12 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
           cache: true
@@ -283,7 +283,7 @@ jobs:
           echo "SUITE=${suite##*.}" >> "$GITHUB_ENV"
           python3 tests/scripts/collect_coverage.py "$DLL" "coverage/${suite##*.}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: matrix.test-project != 'tests/Sentinel.Tests.Concurrency/Sentinel.Tests.Concurrency.csproj'
         with:
           name: coverage-${{ env.SUITE }}
@@ -309,12 +309,12 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
           cache: true
@@ -376,7 +376,7 @@ jobs:
 
       - name: Upload Schemathesis Fuzzing Results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: schemathesis-fuzz-results
           path: artifacts/fuzz-results.xml
@@ -397,12 +397,12 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
           cache: true
@@ -428,7 +428,7 @@ jobs:
 
       - name: Upload host log on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: native-aot-host-log
           path: artifacts/aot/host.log
@@ -443,7 +443,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -451,7 +451,7 @@ jobs:
         run: bash infra/certs/generate-certs.sh
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
           cache: true
@@ -484,7 +484,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -517,7 +517,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for workflow in pentest-gate.yml fapi-conformance-gate.yml dast-release-gate.yml; do
+          for workflow in pentest-gate.yml fapi-conformance-gate.yml dast-release-gate.yml chaos-gate.yml contract-validation.yml migration-gate.yml sre-load-gate.yml; do
             endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=push&head_sha=$GITHUB_SHA&per_page=100"
             while true; do
               status=$(gh api "$endpoint" | jq -r --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF" '
@@ -539,18 +539,16 @@ jobs:
     needs: test-suites
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: coverage-*
           merge-multiple: true
           path: reports
-      - name: Measure PR coverage and enforce release thresholds
+      - name: Enforce coverage thresholds on every build
         run: |
           set -eo pipefail
-          flags=()
-          case "$GITHUB_REF" in refs/heads/release/*|refs/tags/v*) flags+=(--enforce);; esac
-          python3 tests/scripts/coverage_gate.py reports "${flags[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 tests/scripts/coverage_gate.py reports --enforce | tee -a "$GITHUB_STEP_SUMMARY"
 
   publish-nuget:
     name: Package, Attest & Publish NuGet
@@ -565,12 +563,12 @@ jobs:
       attestations: write
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
@@ -647,7 +645,7 @@ jobs:
           python3 tests/scripts/verify-nuget-consumer.py ./artifacts/nuget
 
       - name: Generate SPDX SBOM for Packages
-        uses: anchore/sbom-action@v0.17.9
+        uses: anchore/sbom-action@df80a981bc6edbc4e220a492d3cbe9f5547a6e75 # v0.17.9
         with:
           path: ./src
           format: 'spdx-json'
@@ -701,7 +699,7 @@ jobs:
         run: python3 tests/scripts/verify_registry.py ./artifacts/nuget nuget
 
       - name: Archive Released Packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sentinel-nuget-packages-${{ github.sha }}
           path: ./artifacts/nuget/

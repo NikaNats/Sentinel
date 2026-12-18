@@ -263,7 +263,7 @@ public sealed class SdJwtPresenterTests : IDisposable
     }
 
     private static string CreateKeyBindingJwt(ECDsa holderKey, string issuerJwt, string[] disclosures, string audience,
-        string? nonce = null, int ageSeconds = 0)
+        string? nonce = null, int ageSeconds = 0, string? omit = null)
     {
         var handler = new JsonWebTokenHandler();
         var key = new ECDsaSecurityKey(holderKey);
@@ -289,6 +289,13 @@ public sealed class SdJwtPresenterTests : IDisposable
             SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.EcdsaSha256),
             AdditionalHeaderClaims = new Dictionary<string, object> { ["jwk"] = jwkHeader }
         };
+
+        if (omit is not null)
+        {
+            handler.SetDefaultTimesOnTokenCreation = false;
+            descriptor.AdditionalHeaderClaims.Remove(omit);
+            descriptor.Claims.Remove(omit);
+        }
 
         if (nonce is not null)
         {
@@ -377,6 +384,22 @@ public sealed class SdJwtPresenterTests : IDisposable
             .ReturnsAsync(SdJwtIssuerTokenValidationResult.Success(new JsonWebToken(issuer)));
         var binding = CreateKeyBindingJwt(_ecdsa, issuer, bound ?? disclosures, audience);
         return await _sut.VerifyPresentationAsync($"{issuer}~{string.Join("~", disclosures)}~{binding}", "sentinel-api");
+    }
+
+    [Theory]
+    [InlineData("jwk")]
+    [InlineData("iat")]
+    [InlineData("sd_hash")]
+    public async Task SignedBindingRequiresProofFields(string field)
+    {
+        var issuer = CreateIssuerJwt(ComputeJwkThumbprint(_ecdsa));
+        var disclosure = CreateDisclosure("salt-1", "name", "John");
+        var binding = CreateKeyBindingJwt(_ecdsa, issuer, [disclosure], "sentinel-api", omit: field);
+        _validatorMock.Setup(x => x.ValidateIssuerTokenAsync(issuer, "sentinel-api", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SdJwtIssuerTokenValidationResult.Success(new JsonWebToken(issuer)));
+        var result = await _sut.VerifyPresentationAsync($"{issuer}~{disclosure}~{binding}", "sentinel-api");
+        result.IsValid.Should().BeFalse();
+        result.Error.Should().Contain(field);
     }
 
     [Theory]

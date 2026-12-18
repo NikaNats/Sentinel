@@ -33,15 +33,7 @@ name: SRE Load Gate
 on:
   workflow_dispatch:
   push:
-    branches: ["main"]
-    paths:
-      - "infra/k8s/sre/**"
-      - "infra/sre/**"
-      - "infra/monitoring/sre-alerts.yaml"
-      - "tests/load/sentinel-sre-*.js"
-      - "tests/scripts/validate-sre-soak.sh"
-      - "tests/scripts/sre-summary-metric.mjs"
-      - ".github/workflows/sre-load-gate.yml"
+    branches: ["main", "release/**"]
 
 permissions:
   contents: read

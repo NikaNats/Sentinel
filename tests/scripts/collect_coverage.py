@@ -18,4 +18,6 @@ subprocess.run(["dotnet", "vstest", str(dll), "--Settings:tests/ci.runsettings",
                 f"--TestAdapterPath:{adapter}", "--logger:console;verbosity=detailed",
                 "--collect:XPlat Code Coverage", f"--ResultsDirectory:{output}"], check=True)
 report, = output.rglob("coverage.cobertura.xml")
+if ElementTree.parse(report).find(".//line") is None:
+    raise ValueError(f"Collector returned an empty report for {dll}")
 print(report)

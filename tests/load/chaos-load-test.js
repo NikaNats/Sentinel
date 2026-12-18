@@ -59,11 +59,11 @@ export const options = {
       vus: Number(__ENV.CHAOS_VUS || 120),
       iterations: 1,
       exec: 'connect',
-      maxDuration: '9s',
+      maxDuration: '14s',
       gracefulStop: '0s',
     },
     constant_request_rate: {
-      startTime: '10s',
+      startTime: '15s',
       executor: 'constant-arrival-rate',
       rate: RATE,
       timeUnit: '1s',
@@ -132,7 +132,7 @@ async function doTransfer(entry, token, nonce) {
 // Spread TLS handshakes across a dedicated phase before the full-rate window.
 export function connect() {
   entry = getPoolEntry(__VU);
-  sleep(5 * (__VU - 1) / Number(__ENV.CHAOS_VUS || 120));
+  sleep(10 * (__VU - 1) / Number(__ENV.CHAOS_VUS || 120));
   const health = http.get(`${BASE_URL}/healthz`, { timeout: '2s' });
   check(health, { 'TLS warmup healthz is 200': (r) => r.status === 200 });
 }
