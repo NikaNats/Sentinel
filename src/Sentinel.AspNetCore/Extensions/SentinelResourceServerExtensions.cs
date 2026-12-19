@@ -34,13 +34,13 @@ public static class SentinelResourceServerExtensions
             issuer.Scheme != Uri.UriSchemeHttps || issuer.UserInfo.Length != 0 ||
             issuer.Query.Length != 0 || issuer.Fragment.Length != 0 || authority.Any(char.IsWhiteSpace))
         {
-            throw new InvalidOperationException("Sentinel:Authority must be an HTTPS issuer without credentials, query or fragment.");
+            throw new InvalidOperationException("SNT001 Sentinel:Authority must be an HTTPS issuer without credentials, query or fragment.");
         }
 
         var audience = Required(section, "Audience");
         if (audience.Any(char.IsWhiteSpace) || audience.Any(char.IsControl))
         {
-            throw new InvalidOperationException("Sentinel:Audience must be one exact resource identifier without whitespace or control characters.");
+            throw new InvalidOperationException("SNT002 Sentinel:Audience must be one exact resource identifier without whitespace or control characters.");
         }
 
         var redis = section.GetSection("Redis");
@@ -50,13 +50,13 @@ public static class SentinelResourceServerExtensions
                 !Uri.TryCreate($"redis://{endpoint}", UriKind.Absolute, out var address) ||
                 address.HostNameType is UriHostNameType.Unknown or UriHostNameType.Basic || address.Port == 0))
         {
-            throw new InvalidOperationException("Sentinel:Redis:EndPoint requires comma-separated hosts with optional ports from 1 to 65535. Put credentials in Sentinel:Redis:Password.");
+            throw new InvalidOperationException("SNT003 Sentinel:Redis:EndPoint requires comma-separated hosts with optional ports from 1 to 65535. Put credentials in Sentinel:Redis:Password.");
         }
 
         _ = Required(redis, "Password");
         if (!bool.TryParse(redis["UseSsl"], out var tls) || !tls)
         {
-            throw new InvalidOperationException("Sentinel:Redis:UseSsl must be true.");
+            throw new InvalidOperationException("SNT004 Sentinel:Redis:UseSsl must be true.");
         }
 
         services.AddSingleton<IPrivacyKeyManager>(new PrivacyKey(Required(section, "PrivacyPepper")));
@@ -103,7 +103,7 @@ public static class SentinelResourceServerExtensions
     {
         ArgumentNullException.ThrowIfNull(app);
         var guard = app.Services.GetService<PipelineGuard>()
-            ?? throw new InvalidOperationException("Call builder.AddSentinel() before building the host.");
+            ?? throw new InvalidOperationException("SNT005 Call builder.AddSentinel() before building the host.");
         if (guard.Installed)
         {
             return app;
@@ -129,7 +129,7 @@ public static class SentinelResourceServerExtensions
 
     private static string Required(IConfigurationSection section, string key) =>
         !string.IsNullOrWhiteSpace(section[key]) ? section[key]!
-            : throw new InvalidOperationException($"Missing required configuration '{section.Path}:{key}'.");
+            : throw new InvalidOperationException($"SNT006 Missing required configuration '{section.Path}:{key}'.");
 
     private sealed class PipelineGuard(RedisOptions redis, IEnumerable<IValidateOptions<RedisOptions>> validators)
         : IStartupFilter
@@ -140,7 +140,7 @@ public static class SentinelResourceServerExtensions
         {
             if (!Installed)
             {
-                throw new InvalidOperationException("Call app.UseSentinel() before starting the host.");
+                throw new InvalidOperationException("SNT007 Call app.UseSentinel() before starting the host.");
             }
 
             foreach (var validator in validators)
@@ -165,7 +165,7 @@ public static class SentinelResourceServerExtensions
             if (!Convert.TryFromBase64String(encoded, _bytes, out var count) || count != _bytes.Length ||
                 CryptographicOperations.FixedTimeEquals(_bytes, new byte[32]))
             {
-                throw new InvalidOperationException("Sentinel:PrivacyPepper must contain a random 32-byte key in Base64.");
+                throw new InvalidOperationException("SNT008 Sentinel:PrivacyPepper must contain a random 32-byte key in Base64.");
             }
         }
 

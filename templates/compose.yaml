@@ -1,0 +1,63 @@
+services:
+  init:
+    image: python:3.13-slim-bookworm@sha256:e7eb637a371cde6969075753238611dfda78dc9eeea4b5790708ebf4f1addee7
+    network_mode: none
+    working_dir: /work
+    command: [python, /provision.py]
+    volumes:
+      - ./demo/provision.py:/provision.py:ro
+      - issuer:/work/issuer
+      - cache:/work/cache
+      - client:/work/client
+      - api:/work/api
+      - trust:/work/trust
+  issuer:
+    depends_on: &ready
+      init: {condition: service_completed_successfully}
+    image: quay.io/keycloak/keycloak:26.6.4@sha256:0aae0de7fca85525f727d3354df17896092de8bb26ae4c12d89c77e5df8cbce4
+    command: [start-dev, --import-realm, --hostname=https://issuer:8443, --http-enabled=false, --https-certificate-file=/issuer/cert.pem, --https-certificate-key-file=/issuer/key.pem]
+    volumes:
+      - issuer:/issuer:ro
+      - issuer:/opt/keycloak/data/import:ro
+  cache:
+    depends_on: *ready
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: [redis-server, /cache/redis.conf]
+    volumes: [cache:/cache:ro]
+  api:
+    build: &build
+      context: .
+      dockerfile: demo/Dockerfile
+    depends_on:
+      init: {condition: service_completed_successfully}
+      cache: {condition: service_started}
+    user: "1654"
+    command: [dotnet, /app/SentinelStarter.dll]
+    environment:
+      SSL_CERT_FILE: /trust/ca.pem
+      ASPNETCORE_ENVIRONMENT: Testing
+      ASPNETCORE_URLS: https://+:8443
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /api/cert.pem
+      ASPNETCORE_Kestrel__Certificates__Default__KeyPath: /api/key.pem
+    working_dir: /app
+    volumes: [api:/api:ro, trust:/trust:ro]
+  client:
+    build: *build
+    user: "1654"
+    depends_on:
+      init: {condition: service_completed_successfully}
+      issuer: {condition: service_started}
+      api: {condition: service_started}
+    command: [dotnet, /probe/Probe.dll]
+    environment:
+      SSL_CERT_FILE: /trust/ca.pem
+    volumes: [client:/client:ro, trust:/trust:ro]
+networks:
+  default:
+    internal: true
+volumes:
+  trust:
+  issuer:
+  cache:
+  api:
+  client:

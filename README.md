@@ -12,7 +12,7 @@
 </div>
 
 **Try a protected API with a real Keycloak issuer** from the repository root with `python samples/demo/run.py`.
-See the [demo prerequisites, .NET template and migration profiles](samples/demo/README.md).
+See the [demo prerequisites, .NET template and migration profiles](samples/demo/README.md) and [standalone Compose template](templates/README.md).
 
 Sentinel is a Sentinel Security Framework for ASP.NET Core that enforces sender-constrained token validation patterns aligned with FAPI 2.0 Baseline and Advanced hardening goals.
 

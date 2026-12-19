@@ -3,6 +3,7 @@
   "identity": "NikaNats.Sentinel.Api",
   "name": "Sentinel DPoP API",
   "shortName": "sentinel-api",
+  "preferNameDirectory": true,
   "sourceName": "SentinelStarter",
   "classifications": ["Web", "Security"],
   "tags": { "language": "C#", "type": "project" },
