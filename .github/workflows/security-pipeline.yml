@@ -109,6 +109,9 @@ jobs:
           format: 'spdx-json'
           output-file: 'docs/sentinel-sbom.spdx.json'
 
+      - name: Validate dependency inventory
+        run: python3 tests/scripts/check_spdx.py docs/sentinel-sbom.spdx.json
+
       - name: Gate 7 - Upload SBOM Artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -135,6 +138,19 @@ jobs:
           python3 tests/scripts/verify_symbols.py ./artifacts/packages
           python3 tests/scripts/verify-nuget-consumer.py ./artifacts/packages
           python3 samples/demo/run.py ./artifacts/packages
+
+      - name: Pack and exercise the standalone project template
+        run: |
+          python3 templates/pack.py ./artifacts/packages
+          python3 templates/verify.py ./artifacts/packages
+
+      - name: Rehearse package signing in a disposable trust store
+        run: |
+          docker run --rm --network none \
+            -v "$PWD/artifacts/packages:/feed:ro" \
+            -v "$PWD/tests/scripts/rehearse-signing.sh:/run-check:ro" \
+            mcr.microsoft.com/dotnet/sdk:10.0.302@sha256:72dd743782f2ae7e5476fd64f6a460045e3998dc862218b80e6944cba79a01b0 \
+            bash /run-check
 
       - name: Gate 10 - Cryptographic Lifecycle & Rotation Tests
         # NOTE: dotnet test --filter executes ZERO tests for xunit.v3 under the
@@ -613,6 +629,9 @@ jobs:
         if: always()
         run: rm -f -- Sentinel.snk
 
+      - name: Pack version-matched template
+        run: python3 templates/pack.py ./artifacts/nuget
+
       - name: Author-sign all packages and verify the pinned certificate
         env:
           CERTIFICATE: ${{ secrets.NUGET_SIGNING_PFX_BASE64 }}
@@ -628,11 +647,13 @@ jobs:
           trap 'rm -f -- "$cert"' EXIT
           printf '%s' "${CERTIFICATE:?Missing signing certificate}" | base64 --decode > "$cert"
           unset CERTIFICATE
-          dotnet nuget sign "./artifacts/nuget/*.nupkg" --certificate-path "$cert" \
-            --certificate-password "${CERT_PASSWORD:?Missing certificate password}" \
-            --timestamper "$TIMESTAMP_URL" --hash-algorithm SHA256 --timestamp-hash-algorithm SHA256
+          for folder in ./artifacts/nuget ./artifacts/nuget/templates; do
+            dotnet nuget sign "$folder/*.nupkg" --certificate-path "$cert" \
+              --certificate-password "${CERT_PASSWORD:?Missing certificate password}" \
+              --timestamper "$TIMESTAMP_URL" --hash-algorithm SHA256 --timestamp-hash-algorithm SHA256
+            dotnet nuget verify "$folder/*.nupkg" --all --certificate-fingerprint "$SIGNER_SHA256"
+          done
           unset CERT_PASSWORD
-          dotnet nuget verify "./artifacts/nuget/*.nupkg" --all --certificate-fingerprint "$SIGNER_SHA256"
 
       - name: Verify release set and run packaged Quick Start
         run: |
@@ -644,6 +665,7 @@ jobs:
           python3 tests/scripts/verify_symbols.py ./artifacts/nuget
           python3 tests/scripts/verify-nuget-consumer.py ./artifacts/nuget
           python3 samples/demo/run.py ./artifacts/nuget
+          python3 templates/verify.py ./artifacts/nuget
 
       - name: Generate SPDX SBOM for Packages
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
@@ -652,13 +674,35 @@ jobs:
           format: 'spdx-json'
           output-file: './artifacts/nuget/sentinel-libraries.spdx.json'
 
+      - name: Check release inventory and record artifact digests
+        run: |
+          cd artifacts/nuget
+          python3 ../../tests/scripts/check_spdx.py sentinel-libraries.spdx.json
+          sha256sum *.nupkg *.snupkg templates/*.nupkg sentinel-libraries.spdx.json > SHA256SUMS
+
       - name: Attest packages, symbols and SPDX manifest
+        id: attest
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
           subject-path: |
             ./artifacts/nuget/*.nupkg
+            ./artifacts/nuget/templates/*.nupkg
+            ./artifacts/nuget/SHA256SUMS
             ./artifacts/nuget/*.snupkg
             ./artifacts/nuget/sentinel-libraries.spdx.json
+
+      - name: Verify provenance against this workflow and commit before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cd artifacts/nuget
+          sha256sum --check SHA256SUMS
+          for file in *.nupkg *.snupkg templates/*.nupkg sentinel-libraries.spdx.json SHA256SUMS; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/security-pipeline.yml" \
+              --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          done
 
       - name: Retain signed packages and matching SPDX inventory
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -666,6 +710,8 @@ jobs:
           name: signed-release-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             ./artifacts/nuget/*.nupkg
+            ./artifacts/nuget/templates/*.nupkg
+            ./artifacts/nuget/SHA256SUMS
             ./artifacts/nuget/*.snupkg
             ./artifacts/nuget/sentinel-libraries.spdx.json
           if-no-files-found: error
@@ -685,6 +731,10 @@ jobs:
             --source "https://nuget.pkg.github.com/$GITHUB_REPOSITORY_OWNER/index.json" \
             --api-key "$GH_TOKEN" \
             --skip-duplicate
+          dotnet nuget push "./artifacts/nuget/templates/*.nupkg" \
+            --source "https://nuget.pkg.github.com/$GITHUB_REPOSITORY_OWNER/index.json" \
+            --api-key "$GH_TOKEN" \
+            --skip-duplicate
 
       - name: Check GitHub Packages against the signed build and test the downloaded consumer
         env:
@@ -699,6 +749,10 @@ jobs:
         run: |
           : "${NUGET_API_KEY:?Missing NuGet release key}"
           dotnet nuget push "./artifacts/nuget/*.nupkg" \
+            --source "https://api.nuget.org/v3/index.json" \
+            --api-key "$NUGET_API_KEY" \
+            --skip-duplicate
+          dotnet nuget push "./artifacts/nuget/templates/*.nupkg" \
             --source "https://api.nuget.org/v3/index.json" \
             --api-key "$NUGET_API_KEY" \
             --skip-duplicate

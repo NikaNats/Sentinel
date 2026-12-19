@@ -39,6 +39,10 @@ def download(feed, root, version, env, source):
         f'<configuration><packageSources><clear/><add key="registry" value="{escape(source)}"/>'
         '</packageSources></configuration>', encoding="utf-8")
     packages = {p.name.removesuffix(f".{version}.nupkg"): p for p in feed.glob("*.nupkg")}
+    template, = (feed / "templates").glob("*.nupkg")
+    if template.name != f"NikaNats.Sentinel.Templates.{version}.nupkg":
+        raise ValueError("Unexpected template version")
+    packages["NikaNats.Sentinel.Templates"] = template
     items = "".join(f'<PackageDownload Include="{name}" Version="[{version}]" />' for name in packages)
     (root / "Download.csproj").write_text(
         '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework>'
@@ -58,7 +62,9 @@ def download(feed, root, version, env, source):
         archive = root / "cache" / name.lower() / version / original.name.lower()
         if payload(archive) != payload(original):
             raise ValueError(f"Published content differs from build for {name} {version}")
-        shutil.copyfile(archive, restored / original.name)
+        target = restored / original.relative_to(feed)
+        target.parent.mkdir(exist_ok=True)
+        shutil.copyfile(archive, target)
     return restored
 
 
@@ -72,9 +78,10 @@ if __name__ == "__main__":
         restored = acquire(args.feed, args.registry, Path(tmp), version)
         env = dict(os.environ)
         env.pop("GH_TOKEN", None)
-        for package in sorted(restored.glob("*.nupkg")):
+        for package in sorted(restored.rglob("*.nupkg")):
             subprocess.run(["dotnet", "nuget", "verify", "--all", str(package),
                             "--certificate-fingerprint", env["SIGNER_SHA256"]],
                            env=env, check=True, timeout=120)
         subprocess.run([sys.executable, str(Path(__file__).with_name("verify-nuget-consumer.py")),
                         str(restored)], env=env, check=True)
+        subprocess.run([sys.executable, "templates/verify.py", str(restored)], env=env, check=True)

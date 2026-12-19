@@ -59,6 +59,7 @@ public sealed class ResourceServerTests
         var builder = Host();
         builder.Configuration["Sentinel:" + key] = value;
         var error = Assert.Throws<InvalidOperationException>(() => builder.AddSentinel());
+        Assert.Matches("^SNT00[1-8] ", error.Message);
         Assert.Contains("Sentinel:" + key, error.Message);
         if (!string.IsNullOrWhiteSpace(value))
         {

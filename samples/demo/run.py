@@ -1,6 +1,5 @@
 """Build a clean NuGet consumer and run it on an isolated disposable network."""
-import base64
-import json
+from provision import provision
 import os
 from pathlib import Path
 import secrets
@@ -16,39 +15,6 @@ openssl = shutil.which("openssl") or r"C:\Program Files\Git\usr\bin\openssl.exe"
 
 def run(*args, timeout=420):
     subprocess.run(args, cwd=root, env=env, timeout=timeout, check=True)
-
-
-def provision():
-    run(openssl, "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", "1",
-        "-keyout", "ca.key", "-out", "ca.pem", "-subj", "/CN=Disposable Demo CA",
-        "-addext", "basicConstraints=critical,CA:TRUE")
-    for host in ("issuer", "api", "cache"):
-        folder = root / host
-        folder.mkdir()
-        (root / "extensions").write_text(f"subjectAltName=DNS:{host}\nextendedKeyUsage=serverAuth\n")
-        run(openssl, "req", "-newkey", "rsa:2048", "-nodes", "-keyout", folder / "key.pem",
-            "-out", "request", "-subj", f"/CN={host}")
-        run(openssl, "x509", "-req", "-in", "request", "-CA", "ca.pem", "-CAkey", "ca.key",
-            "-days", "1", "-extfile", "extensions", "-out", folder / "cert.pem")
-        (folder / "key.pem").chmod(0o644)  # private temp parent, different container UIDs
-    secret = secrets.token_hex(32)
-    (root / "client").mkdir()
-    (root / "client/secret").write_text(secret)
-    realm = dict(realm="demo", enabled=True, defaultSignatureAlgorithm="PS256", clients=[dict(
-        clientId="probe", secret=secret, serviceAccountsEnabled=True, standardFlowEnabled=False,
-        directAccessGrantsEnabled=False, attributes={"dpop.bound.access.tokens": "true",
-        "access.token.signed.response.alg": "PS256", "client_credentials.use_refresh_token": "true"},
-        protocolMappers=[dict(name="api", protocol="openid-connect", protocolMapper="oidc-audience-mapper",
-                              config={"included.custom.audience": "api", "access.token.claim": "true"})])])
-    (root / "issuer/demo-realm.json").write_text(json.dumps(realm))
-    password = secrets.token_hex(32)
-    (root / "cache/redis.conf").write_text(
-        "port 0\ntls-port 6379\ntls-auth-clients no\ntls-cert-file /cache/cert.pem\n"
-        f"tls-key-file /cache/key.pem\ntls-ca-cert-file /cache/cert.pem\nrequirepass {password}\n")
-    (root / "published/appsettings.json").write_text(json.dumps({"Sentinel": dict(
-        Authority="https://issuer:8443/realms/demo", Audience="api",
-        PrivacyPepper=base64.b64encode(secrets.token_bytes(32)).decode(),
-        Redis=dict(EndPoint="cache:6379", Password=password, UseSsl=True, KeyPrefix="demo:"))}))
 
 
 with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
@@ -80,7 +46,8 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
     shutil.copy(here / "Client.cs", probe)
     shutil.copy(here.parent / "DpopClient/DpopGet.cs", probe)
     run("dotnet", "publish", "Probe", "-c", "Release", "-o", "probe")
-    provision()
+    provision(root, run, openssl)
+    shutil.copy(root / "api/settings.json", root / "published/appsettings.json")
     shutil.copy(here / "compose.yaml", root)
     compose = ["docker", "compose", "-p", "demo" + secrets.token_hex(6)]
     try:

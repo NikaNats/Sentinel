@@ -170,3 +170,5 @@ __pycache__/
 # Generated Archify diagram HTML (sources are docs/diagrams/*.source.*.json; regenerate on demand)
 docs/diagrams/*.html
 
+# Local CodeGraph index and daemon files
+/.codegraph/

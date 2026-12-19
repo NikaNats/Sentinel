@@ -21,6 +21,8 @@ on:
   pull_request:
     branches: ["main"]
     paths:
+      - '.github/workflows/migration-gate.yml'
+      - 'tests/scripts/verify_postgres_recovery.py'
       - 'src/Sentinel.EntityFrameworkCore/**'
       - 'src/Sentinel.Infrastructure/Persistence/**'
       - 'tests/Sentinel.Tests.Integration/Database/**'
@@ -91,6 +93,16 @@ jobs:
           dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
             --TestCaseFilter:"FullyQualifiedName~Sentinel.Tests.Integration.Database.CrossVersionCompatibilityTests" \
             --logger:"console;verbosity=detailed"
+
+      - name: Verify PostgreSQL backup and clean-server recovery
+        run: |
+          mkdir -p artifacts
+          dotnet tool restore
+          # EF design-time model generation requires dynamic code.
+          dotnet build samples/Sentinel.Sample.MinimalApi -c Release --no-restore -p:PublishAot=false -p:SkipGetBuildVersion=true -p:NBGV_Disable=true
+          dotnet ef migrations script --no-build --configuration Release --project src/Sentinel.EntityFrameworkCore -c SentinelSecurityDbContext -o "$PWD/artifacts/Sentinel.EntityFrameworkCore.sql"
+          dotnet ef migrations script --no-build --configuration Release --project src/Sentinel.Infrastructure --startup-project samples/Sentinel.Sample.MinimalApi -c SentinelDbContext -o "$PWD/artifacts/Sentinel.Infrastructure.sql"
+          python3 tests/scripts/verify_postgres_recovery.py
 
       - name: Upload test results
         if: always()

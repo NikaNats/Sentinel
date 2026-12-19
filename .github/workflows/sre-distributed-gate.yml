@@ -48,11 +48,13 @@ on:
 
 permissions:
   contents: read
-  packages: write
-  id-token: write
 
 jobs:
   distributed-sre-gate:
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
     name: Distributed Spike (${{ inputs.parallelism }} runners)
     runs-on: ubuntu-latest
     timeout-minutes: 60
