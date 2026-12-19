@@ -36,6 +36,7 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
 {
     internal TimeSpan? DatabaseReadTimeout { get; init; }
     private long _retryAfterUtcTicks;
+    private int _recoveryProbe;
     private readonly Lock _subscriptionLock = new();
     private ChannelMessageQueue? _subscription;
     private bool _disposed;
@@ -250,17 +251,29 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
 
         // --- LEVEL 3: PostgreSQL Database ---
         cancellationToken.ThrowIfCancellationRequested();
-        if (DatabaseReadTimeout.HasValue &&
-            _timeProvider.GetUtcNow().UtcTicks < Volatile.Read(ref _retryAfterUtcTicks))
+        var retryAfter = Volatile.Read(ref _retryAfterUtcTicks);
+        var probing = retryAfter != 0;
+        // After a timeout allow one recovery read. A burst of simultaneous
+        // retries would exhaust the connection pool while the DB is offline.
+        if (probing && (_timeProvider.GetUtcNow().UtcTicks < retryAfter ||
+                        Interlocked.CompareExchange(ref _recoveryProbe, 1, 0) != 0))
         {
             throw new SessionBlacklistUnavailableException("Session database recovery pending.");
         }
 
         try
         {
+            if (probing && Volatile.Read(ref _retryAfterUtcTicks) != retryAfter)
+            {
+                throw new SessionBlacklistUnavailableException("Session database recovery pending.");
+            }
             var now = _timeProvider.GetUtcNow();
             var dbEntry = await ReadWithDeadlineAsync(hashedId, now, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            if (probing)
+            {
+                Interlocked.CompareExchange(ref _retryAfterUtcTicks, 0, retryAfter);
+            }
 
             if (dbEntry != null)
             {
@@ -296,6 +309,13 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
             }
             _logDbError(_logger, hashedId, ex);
             throw new SessionBlacklistUnavailableException("The system was unable to verify the session status.", ex);
+        }
+        finally
+        {
+            if (probing)
+            {
+                Volatile.Write(ref _recoveryProbe, 0);
+            }
         }
     }
 

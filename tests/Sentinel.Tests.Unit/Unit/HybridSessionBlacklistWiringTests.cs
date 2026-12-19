@@ -132,9 +132,19 @@ public sealed class HybridSessionBlacklistWiringTests
         clock.Advance(budget);
         using var caller = new CancellationTokenSource();
         var retry = cache.IsBlacklistedAsync("retry", caller.Token);
+        for (var i = 0; i < 100; i++)
+        {
+            await Assert.ThrowsAsync<SessionBlacklistUnavailableException>(() =>
+                cache.IsBlacklistedAsync($"concurrent-{i}").WaitAsync(TimeSpan.FromSeconds(2)));
+        }
         await caller.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => retry);
         factory.Verify(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+
+        var next = cache.IsBlacklistedAsync("after-cancellation");
+        clock.Advance(budget);
+        await Assert.ThrowsAsync<SessionBlacklistUnavailableException>(() => next.WaitAsync(TimeSpan.FromSeconds(5)));
+        factory.Verify(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>()), Times.Exactly(3));
     }
 
     private static Mock<IDbContextFactory<SentinelSecurityDbContext>> CreateDbContextFactoryMock()
