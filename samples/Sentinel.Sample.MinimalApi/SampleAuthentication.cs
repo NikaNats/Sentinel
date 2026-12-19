@@ -91,7 +91,8 @@ internal static class SampleAuthentication
                 options.Authority = authority;
                 options.Audience = audience;
                 options.RequireHttpsMetadata = true;
-                var discovery = new DiscoveryHandler(sharedTlsHandler);
+                var discovery = new DiscoveryHandler(sharedTlsHandler,
+                    builder.Configuration.GetValue<TimeSpan?>("Sentinel:DiscoveryTimeout"));
                 options.BackchannelHttpHandler = discovery;
                 options.BackchannelTimeout = TimeSpan.FromSeconds(15);
 

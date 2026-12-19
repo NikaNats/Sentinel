@@ -193,7 +193,7 @@ public sealed class SdJwtPresenter : ISdJwtPresenter
         }
 
         // Validate nonce if required
-        if (_options.RequireKeyBindingNonce)
+        if (_options.RequireKeyBindingNonce || expectedNonce is not null)
         {
             if (string.IsNullOrWhiteSpace(expectedNonce)
                 || !kbToken.TryGetPayloadValue<string>("nonce", out var nonce)
@@ -297,22 +297,31 @@ public sealed class SdJwtPresenter : ISdJwtPresenter
 
         // Extract the set of allowed disclosure digests from issuer token
         var allowedDigests = ExtractDigests(issuerToken);
+        if (allowedDigests is null)
+        {
+            return SdJwtVerificationResult.Failure("Malformed disclosure digest list.");
+        }
 
-        // Process each disclosure
+        var presented = new HashSet<string>(StringComparer.Ordinal);
         foreach (var disclosure in disclosures)
         {
             if (string.IsNullOrWhiteSpace(disclosure))
             {
-                continue;
+                return SdJwtVerificationResult.Failure("Empty disclosure.");
             }
 
             var digest = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(disclosure)));
+
+            if (!presented.Add(digest))
+            {
+                return SdJwtVerificationResult.Failure("Invalid repeated disclosure.");
+            }
 
             if (!allowedDigests.Contains(digest))
             {
                 _logger.LogWarning(
                     "Disclosure digest not present in issuer's _sd array (digest: {Digest})", digest);
-                continue;
+                continue; // Never materialize a claim not committed by the issuer.
             }
 
             if (!TryParseDisclosure(disclosure, out var claimName, out var claimValue))
@@ -320,7 +329,12 @@ public sealed class SdJwtPresenter : ISdJwtPresenter
                 // Hash disclosure for log correlation without exposing PII (GDPR/CPRA compliance)
                 var disclosureHash = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(disclosure)));
                 _logger.LogWarning("Failed to parse disclosure (hash: {DisclosureHash})", disclosureHash);
-                continue;
+                return SdJwtVerificationResult.Failure("Malformed disclosure.");
+            }
+
+            if (claimName is "_sd" or "_sd_alg" or "..." || identity.HasClaim(c => c.Type.Equals(claimName, StringComparison.OrdinalIgnoreCase)))
+            {
+                return SdJwtVerificationResult.Failure("Reserved or duplicate disclosure name.");
             }
 
             if (!string.IsNullOrWhiteSpace(claimName) && claimValue is not null)
@@ -362,9 +376,10 @@ public sealed class SdJwtPresenter : ISdJwtPresenter
             var valueElement = doc.RootElement[2];
             claimValue = ConvertJsonElementToClaimValue(valueElement);
 
-            return claimValue is not null;
+            // JSON null carries no claim value for ClaimsIdentity.
+            return true;
         }
-#pragma warning disable CA1031 // Continue if disclosure parsing fails
+#pragma warning disable CA1031 // Reject malformed disclosures
         catch
         {
             return false;
@@ -392,86 +407,30 @@ public sealed class SdJwtPresenter : ISdJwtPresenter
             _ => null
         };
 
-    /// <summary>
-    ///     Extracts the set of allowed claim digests from issuer token's _sd arrays.
-    ///     RFC 9901 allows nested selective disclosure: _sd can appear at any depth in object hierarchy.
-    ///     Performs recursive deep traversal to find all _sd digests (root + nested objects/arrays).
-    /// </summary>
-    private static HashSet<string> ExtractDigests(JsonWebToken token)
+    // The flat ClaimsIdentity projection must never promote a nested digest to a root claim.
+    private static HashSet<string>? ExtractDigests(JsonWebToken token)
     {
         var digests = new HashSet<string>(StringComparer.Ordinal);
-
         if (!token.TryGetPayloadValue<JsonElement>("_sd", out var payload))
         {
             return digests;
         }
 
-        if (payload.ValueKind == JsonValueKind.Array)
+        if (payload.ValueKind != JsonValueKind.Array)
         {
-            foreach (var sdElement in payload.EnumerateArray())
+            return null;
+        }
+
+        foreach (var item in payload.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(item.GetString())
+                || !digests.Add(item.GetString()!))
             {
-                var digest = sdElement.GetString();
-                if (!string.IsNullOrWhiteSpace(digest))
-                {
-                    digests.Add(digest);
-                }
+                return null;
             }
-
-            return digests;
         }
 
-        // Start recursive extraction from token payload (typically an object)
-        ExtractDigestsRecursive(payload, digests);
         return digests;
-    }
-
-    /// <summary>
-    ///     Recursively extracts all _sd digest values from a JSON structure at any nesting depth.
-    ///     Traverses objects and arrays to find all _sd arrays (RFC 9901 nested disclosure support).
-    /// </summary>
-    private static void ExtractDigestsRecursive(JsonElement element, HashSet<string> digests)
-    {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.Object:
-                // Check for _sd array at this level
-                if (element.TryGetProperty("_sd", out var sdArray) && sdArray.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var sdElement in sdArray.EnumerateArray())
-                    {
-                        var digest = sdElement.GetString();
-                        if (!string.IsNullOrWhiteSpace(digest))
-                        {
-                            digests.Add(digest);
-                        }
-                    }
-                }
-
-                // Recursively process all properties
-                foreach (var property in element.EnumerateObject())
-                {
-                    // Skip structural SD-JWT fields
-                    if (!string.Equals(property.Name, "_sd", StringComparison.Ordinal)
-                        && !string.Equals(property.Name, "_sd_alg", StringComparison.Ordinal)
-                        && !string.Equals(property.Name, "cnf", StringComparison.Ordinal))
-                    {
-                        ExtractDigestsRecursive(property.Value, digests);
-                    }
-                }
-
-                break;
-
-            case JsonValueKind.Array:
-                // Recursively process array elements
-                foreach (var arrayElement in element.EnumerateArray())
-                {
-                    ExtractDigestsRecursive(arrayElement, digests);
-                }
-
-                break;
-
-            // Primitive values (String, Number, True, False, Null) have no nested disclosures
-        }
     }
 
     /// <summary>

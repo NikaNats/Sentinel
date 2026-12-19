@@ -27,7 +27,7 @@ public static class SentinelModuleBuilderExtensions
         IConfiguration configuration)
     {
         _ = services.AddOptions<CryptographyOptions>()
-            .BindConfiguration(CryptographyOptions.SectionName)
+            .Bind(configuration.GetSection(CryptographyOptions.SectionName))
             .Validate(opts =>
             {
                 if (string.IsNullOrWhiteSpace(opts.ActiveKeyId))

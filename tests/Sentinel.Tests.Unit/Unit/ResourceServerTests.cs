@@ -43,6 +43,7 @@ public sealed class ResourceServerTests
     [InlineData("Authority", "http://issuer.example")]
     [InlineData("Authority", "https://user:password@issuer.example")]
     [InlineData("Audience", " ")]
+    [InlineData("Audience", "api other")]
     [InlineData("Redis:EndPoint", "redis,ssl=false")]
     [InlineData("Redis:EndPoint", "redis.example:0")]
     [InlineData("Redis:EndPoint", "redis.example:65536")]

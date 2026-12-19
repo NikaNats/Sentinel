@@ -123,4 +123,25 @@ public sealed class TransferDependencyCircuitTests
         await circuit.InvokeAsync(next, _ => Task.CompletedTask);
         Assert.Equal(200, next.Response.StatusCode);
     }
+
+    private sealed class PendingDiscovery : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException();
+        }
+    }
+
+    [Fact]
+    public async Task ColdMetadataDeadlineIsDistinctFromCallerCancellation()
+    {
+        var handler = new DiscoveryHandler(new PendingDiscovery(), TimeSpan.FromMilliseconds(50));
+        using var client = new HttpClient(handler);
+        const string url = "https://issuer.invalid/.well-known/openid-configuration";
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetAsync(url, new CancellationToken(true)));
+        Assert.False(handler.ColdStartUnavailable);
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(url, TestContext.Current.CancellationToken));
+        Assert.True(handler.ColdStartUnavailable);
+    }
 }

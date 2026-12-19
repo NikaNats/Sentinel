@@ -16,6 +16,8 @@
 name: Migration Gate
 
 on:
+  push:
+    branches: ["release/**"]
   pull_request:
     branches: ["main"]
     paths:
@@ -36,12 +38,12 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
           cache: true
@@ -68,31 +70,31 @@ jobs:
 
       - name: Run Migration Contract Tests
         run: |
-          dotnet vstest tests/Sentinel.Contracts/bin/Release/net10.0/Sentinel.Contracts.dll \
+          dotnet vstest tests/Sentinel.Contracts/bin/Release/net10.0/Sentinel.Contracts.dll --Settings:tests/ci.runsettings \
             --TestCaseFilter:"FullyQualifiedName~Sentinel.Contracts.Postgres.MigrationCompatibilityContractTests" \
             --logger:"console;verbosity=detailed"
 
       - name: Run Comprehensive Migration Tests
         run: |
-          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll \
+          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
             --TestCaseFilter:"FullyQualifiedName~Sentinel.Tests.Integration.Database.ComprehensiveMigrationTests" \
             --logger:"console;verbosity=detailed"
 
       - name: Run Migration Chaos Tests
         run: |
-          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll \
+          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
             --TestCaseFilter:"FullyQualifiedName~Sentinel.Tests.Integration.Database.MigrationChaosTests" \
             --logger:"console;verbosity=detailed"
 
       - name: Run Cross-Version Compatibility Tests
         run: |
-          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll \
+          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
             --TestCaseFilter:"FullyQualifiedName~Sentinel.Tests.Integration.Database.CrossVersionCompatibilityTests" \
             --logger:"console;verbosity=detailed"
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: migration-test-results
           path: tests/**/TestResults/*.trx

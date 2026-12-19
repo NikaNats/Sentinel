@@ -72,5 +72,9 @@ if __name__ == "__main__":
         restored = acquire(args.feed, args.registry, Path(tmp), version)
         env = dict(os.environ)
         env.pop("GH_TOKEN", None)
+        for package in sorted(restored.glob("*.nupkg")):
+            subprocess.run(["dotnet", "nuget", "verify", "--all", str(package),
+                            "--certificate-fingerprint", env["SIGNER_SHA256"]],
+                           env=env, check=True, timeout=120)
         subprocess.run([sys.executable, str(Path(__file__).with_name("verify-nuget-consumer.py")),
                         str(restored)], env=env, check=True)

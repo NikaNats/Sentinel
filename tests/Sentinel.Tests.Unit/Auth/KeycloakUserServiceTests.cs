@@ -219,4 +219,57 @@ public sealed class KeycloakUserServiceTests
             return Task.FromResult(response);
         }
     }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, true)]
+    [InlineData(HttpStatusCode.Forbidden, false)]
+    public async Task UserOperationsUseExactLookupAndRespectHttpFailures(HttpStatusCode status, bool success)
+    {
+        var paths = new List<string>();
+        using var handler = new StubHttpMessageHandler(request =>
+        {
+            paths.Add($"{request.Method} {request.RequestUri!.PathAndQuery}");
+            return new HttpResponseMessage(status)
+            {
+                Content = new StringContent("""[{"id":"uid","email":"alice@example.com","username":"alice"}]""",
+                    System.Text.Encoding.UTF8, "application/json")
+            };
+        });
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("https://idp/admin/realms/test/") };
+        var sut = new KeycloakUserService(client, PrivacyHasherMock.Object, NullLogger);
+        var ct = TestContext.Current.CancellationToken;
+        (await sut.SetEmailVerifiedAsync("uid", true, ct)).Should().Be(success);
+        (await sut.UpdatePasswordAsync("alice@example.com", "test-only", ct)).Should().Be(success);
+        (await sut.DeleteUserAsync("uid", ct)).Should().Be(success);
+        paths.Should().HaveCount(success ? 4 : 3);
+        paths[0].Should().Be("PUT /admin/realms/test/users/uid");
+        paths[1].Should().Be("GET /admin/realms/test/users?email=alice%40example.com&exact=true");
+        if (success)
+        {
+            paths[2].Should().Be("PUT /admin/realms/test/users/uid/reset-password");
+        }
+
+        paths[^1].Should().Be("DELETE /admin/realms/test/users/uid");
+    }
+
+    [Theory]
+    [InlineData(" ", "secret", 0)]
+    [InlineData("alice@example.com", "", 0)]
+    [InlineData("alice@example.com", "secret", 1)]
+    public async Task InvalidOrUnknownUserNeverReceivesPasswordUpdate(string email, string password, int lookups)
+    {
+        var methods = new List<HttpMethod>();
+        using var handler = new StubHttpMessageHandler(request =>
+        {
+            methods.Add(request.Method);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]", System.Text.Encoding.UTF8, "application/json")
+            };
+        });
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("https://idp/admin/realms/test/") };
+        var sut = new KeycloakUserService(client, PrivacyHasherMock.Object, NullLogger);
+        (await sut.UpdatePasswordAsync(email, password, TestContext.Current.CancellationToken)).Should().BeFalse();
+        methods.Should().Equal(Enumerable.Repeat(HttpMethod.Get, lookups));
+    }
 }

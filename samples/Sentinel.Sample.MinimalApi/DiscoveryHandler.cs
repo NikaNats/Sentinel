@@ -5,7 +5,7 @@ namespace Sentinel.Sample.MinimalApi;
 /// translate this into a signing-key miss, losing the original transport exception.
 /// A refresh failure after startup cannot invalidate working cached keys.
 /// </summary>
-internal sealed class DiscoveryHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+internal sealed class DiscoveryHandler(HttpMessageHandler inner, TimeSpan? budget = null) : DelegatingHandler(inner)
 {
     private const int Failed = -1;
     private const int Available = 1;
@@ -16,12 +16,19 @@ internal sealed class DiscoveryHandler(HttpMessageHandler inner) : DelegatingHan
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
+        using var deadline = budget.HasValue ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
+        deadline?.CancelAfter(budget.GetValueOrDefault());
         try
         {
-            var response = await base.SendAsync(request, cancellationToken);
+            var response = await base.SendAsync(request, deadline?.Token ?? cancellationToken);
             if (response.IsSuccessStatusCode)
                 Interlocked.Exchange(ref _state, Available);
             return response;
+        }
+        catch (OperationCanceledException ex) when (deadline?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
+        {
+            Interlocked.CompareExchange(ref _state, Failed, 0);
+            throw new HttpRequestException("Discovery exceeded the configured timeout.", ex);
         }
         catch (HttpRequestException)
         {

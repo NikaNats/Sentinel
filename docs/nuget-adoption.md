@@ -98,3 +98,32 @@ On 2026-12-17 the unsigned local 1.0.0 packages built with SDK 10.0.302 produced
 | Linux container with the built-in Redis provider | 3.00 ms | 8.73 ms | 20.22 ms |
 
 Add `--linux` to the probe command to run the consumer in the ASP.NET 10 container. These numbers describe one local run. They exclude token issuance, remote discovery and concurrent traffic. Measure sustained load, tail latency and failure recovery on the destination infrastructure before setting an SLO.
+
+## Individual examples and migration
+
+Each example runs in a new .NET 10 project with one direct package reference. Use the version approved for your environment. The [host example](../src/README.nuget.md) exercises the HTTPS resource server. The smaller examples check individual contracts and do not provision external services.
+
+* [Application](../src/nuget/Sentinel.Application.md)
+* [Domain](../src/nuget/Sentinel.Domain.md)
+* [DPoP](../src/nuget/Sentinel.DPoP.md)
+* [EntityFrameworkCore](../src/nuget/Sentinel.EntityFrameworkCore.md)
+* [Infrastructure](../src/nuget/Sentinel.Infrastructure.md)
+* [Keycloak](../src/nuget/Sentinel.Keycloak.md)
+* [Providers.Vault](../src/nuget/Sentinel.Providers.Vault.md)
+* [Rar](../src/nuget/Sentinel.Rar.md)
+* [Redis](../src/nuget/Sentinel.Redis.md)
+* [SdJwt](../src/nuget/Sentinel.SdJwt.md)
+* [Security.Abstractions](../src/nuget/Sentinel.Security.Abstractions.md)
+* [Security.Diagnostics](../src/nuget/Sentinel.Security.Diagnostics.md)
+* [Session](../src/nuget/Sentinel.Session.md)
+* [SSF](../src/nuget/Sentinel.SSF.md)
+
+When migrating from project references, remove the corresponding ProjectReference entries and align all direct package versions. Map NikaNats.Sentinel.* to the selected registry, restore into an empty cache and review transitive dependencies before committing packages.lock.json. Rebuild with locked restore. Check both a valid proof and a replay against the candidate, then compare authorization results with the previous deployment. Keep the previous binaries and configuration together for rollback. Never roll back replay state or discard keys still needed by active sessions.
+
+Standalone DI users should supply the intended configuration to AddSentinelCore. Cryptography now binds the supplied section even when a different IConfiguration exists in the container. Verify the active key ID and test decryption of a pre-upgrade envelope before rollout.
+
+## Release owner checklist
+
+Protect the GitHub environment `nuget-release` with required review and restrict it to protected release branches and version tags. Keep signing material out of pull request jobs. Provision the strong-name secret SENTINEL_SNK_BASE64, the author certificate secrets NUGET_SIGNING_PFX_BASE64 and NUGET_SIGNING_PASSWORD, and variables NUGET_SIGNER_SHA256 (64 hex characters), NUGET_TIMESTAMP_URL (trusted HTTPS RFC 3161 service) and NUGET_USER (individual account). Use an ephemeral hosted runner. Register the public signing certificate with NuGet.org. Configure [Trusted Publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing) for NikaNats/Sentinel, security-pipeline.yml and the exact environment name. The workflow exchanges OIDC identity for a temporary publishing key on tags.
+
+Use stable major.minor.patch versions. Increment major for incompatible contracts, minor for compatible features and patch for compatible fixes. Compare public APIs and validate migrations before promotion. The release commit needs successful push runs on a release branch for migration, contracts, distributed chaos, SRE load, pentest evidence, FAPI and DAST. The release branch publishes to GitHub Packages after checks. Tag the same reviewed commit with the matching v-prefixed version to publish to NuGet.org. If either registry already has that version, verify the downloaded payload and signer. Stop on mismatch and issue a new version. Keep the SPDX file, provenance and matching symbol packages with the release record.
