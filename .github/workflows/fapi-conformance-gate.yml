@@ -47,7 +47,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Test FAPI transport and result policy
         run: bash tests/scripts/test-fapi-policy.sh
@@ -127,7 +127,7 @@ jobs:
 
       - name: Archive Conformance Evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: fapi2-conformance-evidence-${{ github.sha }}
           # Full suite exports can include protocol traces. Keep those in the protected suite.
@@ -143,7 +143,7 @@ jobs:
     needs: fapi-conformance
     if: needs.fapi-conformance.result == 'success' && startsWith(github.ref, 'refs/heads/release/')
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.fapi-conformance.outputs.evidence }}
           fetch-depth: 2

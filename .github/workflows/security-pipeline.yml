@@ -41,12 +41,12 @@ jobs:
           cache-dependency-path: 'Directory.Packages.props'
 
       - name: Gate 1 - Secret Scanning (TruffleHog)
-        uses: trufflesecurity/trufflehog@v3.95.9
+        uses: trufflesecurity/trufflehog@27b0417c16317ca9a472a9a8092acce143b49c55 # v3.95.9
         with:
           extra_args: --only-verified
 
       - name: Gate 2 - SAST (Semgrep)
-        uses: semgrep/semgrep-action@v1
+        uses: semgrep/semgrep-action@713efdd345f3035192eaa63f56867b88e63e4e5d # v1
         with:
           config: p/csharp
 
@@ -62,7 +62,7 @@ jobs:
           fi
 
       - name: Setup NodeJS (for OpenAPI Audit)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
@@ -117,7 +117,7 @@ jobs:
           path: docs/sentinel-sbom.spdx.json
 
       - name: Gate 8 - IaC Security Scan (Checkov)
-        uses: bridgecrewio/checkov-action@v12.2882.0
+        uses: bridgecrewio/checkov-action@241876ea3d5fabb323aa396efc2bd215c7553820 # v12.2882.0
         with:
           framework: kubernetes,dockerfile
           output_format: cli
@@ -135,6 +135,7 @@ jobs:
           bash tests/scripts/test-fapi-policy.sh
           python3 tests/scripts/verify_symbols.py ./artifacts/packages
           python3 tests/scripts/verify-nuget-consumer.py ./artifacts/packages
+          python3 samples/demo/run.py ./artifacts/packages
 
       - name: Gate 10 - Cryptographic Lifecycle & Rotation Tests
         # NOTE: dotnet test --filter executes ZERO tests for xunit.v3 under the
@@ -321,7 +322,7 @@ jobs:
           cache-dependency-path: 'Directory.Packages.props'
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
 
@@ -489,7 +490,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup NodeJS (mint + proof signing)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
@@ -643,6 +644,7 @@ jobs:
           python3 tests/scripts/release_packages.py ./artifacts/nuget "$GITHUB_REF"
           python3 tests/scripts/verify_symbols.py ./artifacts/nuget
           python3 tests/scripts/verify-nuget-consumer.py ./artifacts/nuget
+          python3 samples/demo/run.py ./artifacts/nuget
 
       - name: Generate SPDX SBOM for Packages
         uses: anchore/sbom-action@df80a981bc6edbc4e220a492d3cbe9f5547a6e75 # v0.17.9
@@ -658,6 +660,16 @@ jobs:
             ./artifacts/nuget/*.nupkg
             ./artifacts/nuget/*.snupkg
             ./artifacts/nuget/sentinel-libraries.spdx.json
+
+      - name: Retain signed packages and matching SPDX inventory
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-release-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ./artifacts/nuget/*.nupkg
+            ./artifacts/nuget/*.snupkg
+            ./artifacts/nuget/sentinel-libraries.spdx.json
+          if-no-files-found: error
 
       - name: Authenticate NuGet.org release using Trusted Publishing
         if: startsWith(github.ref, 'refs/tags/v')

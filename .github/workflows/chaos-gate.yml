@@ -68,12 +68,12 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
           cache: true
@@ -85,7 +85,7 @@ jobs:
           dotnet ef --version
 
       - name: Setup Go (xk6 builder)
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: tests/load/xk6-dpop/go.mod
           cache-dependency-path: tests/load/xk6-dpop/go.sum
@@ -104,7 +104,7 @@ jobs:
           /tmp/k6-dpop/k6 version
 
       - name: Setup Kubernetes (KinD)
-        uses: helm/kind-action@v1.14.0
+        uses: helm/kind-action@ef37e7f390d99f746eb8b610417061a60e82a6cc # v1.14.0
         with:
           version: v0.24.0
           cluster_name: sentinel-chaos
@@ -267,7 +267,7 @@ jobs:
 
       - name: Upload chaos summary artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: chaos-summary-${{ matrix.scenario }}
           path: tests/load/chaos-summary-${{ matrix.scenario }}.json

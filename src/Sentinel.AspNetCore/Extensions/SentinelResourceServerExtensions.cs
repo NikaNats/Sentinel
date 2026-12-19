@@ -38,6 +38,11 @@ public static class SentinelResourceServerExtensions
         }
 
         var audience = Required(section, "Audience");
+        if (audience.Any(char.IsWhiteSpace) || audience.Any(char.IsControl))
+        {
+            throw new InvalidOperationException("Sentinel:Audience must be one exact resource identifier without whitespace or control characters.");
+        }
+
         var redis = section.GetSection("Redis");
         if (Required(redis, "EndPoint").Split(',').Any(endpoint =>
                 endpoint.Any(char.IsWhiteSpace) || endpoint.EndsWith(':') ||

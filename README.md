@@ -11,6 +11,9 @@
   <p>Aligned with FAPI 2.0 Baseline and Advanced hardening goals.</p>
 </div>
 
+**Try a protected API with a real Keycloak issuer** from the repository root with `python samples/demo/run.py`.
+See the [demo prerequisites, .NET template and migration profiles](samples/demo/README.md).
+
 Sentinel is a Sentinel Security Framework for ASP.NET Core that enforces sender-constrained token validation patterns aligned with FAPI 2.0 Baseline and Advanced hardening goals.
 
 Sentinel ships purely as versioned, deterministic, strong-name signed NuGet packages (`.nupkg` / `.snupkg`). The reference host (`samples/Sentinel.Sample.MinimalApi`) is strictly a developer demonstration and testing harness — not a production server. Downstream enterprise applications consume the libraries and provide their own host composition root.

@@ -1,0 +1,12 @@
+{
+  "author": "NikaNats",
+  "identity": "NikaNats.Sentinel.Api",
+  "name": "Sentinel DPoP API",
+  "shortName": "sentinel-api",
+  "sourceName": "SentinelStarter",
+  "classifications": ["Web", "Security"],
+  "tags": { "language": "C#", "type": "project" },
+  "symbols": {
+    "packageVersion": { "type": "parameter", "datatype": "string", "defaultValue": "1.0.0", "replaces": "1.0.0" }
+  }
+}
