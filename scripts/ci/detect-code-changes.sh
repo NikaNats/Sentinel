@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Reads changed paths (one per line) on stdin and prints "false" only when no
+# build, test, package or release gate consumes any of them. Anything
+# unrecognised, or an empty list, prints "true" so the full pipeline runs.
+set -euo pipefail
+
+code=false
+seen=false
+while IFS= read -r path || [[ -n "$path" ]]; do
+  [[ -n "$path" ]] || continue
+  seen=true
+  # In these patterns * also matches "/".
+  case "$path" in
+    Logo/icon.png) code=true ;; # packed into every NuGet package
+    AGENTS.md | CHANGELOG.md | README.md | SECURITY.md | LICENSE) ;;
+    docs/*.md | docs/archive/* | docs/diagrams/* | samples/*.md) ;;
+    Logo/* | .specify/*) ;;
+    .claude/* | .codex/* | .agents/* | .github/agents/* | .github/prompts/*) ;;
+    *) code=true ;;
+  esac
+done
+[[ "$seen" == true ]] || code=true
+echo "$code"
