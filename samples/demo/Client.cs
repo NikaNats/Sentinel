@@ -10,6 +10,12 @@ using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = fals
 const string issuer = "https://issuer:8443/realms/demo";
 const string tokenUrl = issuer + "/protocol/openid-connect/token";
 var resource = new Uri("https://api:8443/private");
+if (args is ["--check-api"])
+{
+    using var health = await http.GetAsync(resource, ct);
+    Environment.ExitCode = health.StatusCode == System.Net.HttpStatusCode.Unauthorized ? 0 : 1;
+    return;
+}
 while (true)
 {
     try

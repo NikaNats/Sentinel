@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as tmp:
       </packageSourceMapping></configuration>""")
     compose = ["docker", "compose", "-p", "starter" + secrets.token_hex(6)]
     try:
-        run(*compose, "up", "--build", "-d", "api", "issuer", cwd=app)
+        run(*compose, "up", "--build", "--wait", "--wait-timeout", "120", "api", "issuer", cwd=app)
         run(*compose, "run", "--build", "--rm", "--no-deps", "client", cwd=app)
     finally:
         run(*compose, "down", "-v", "--rmi", "local", cwd=app)

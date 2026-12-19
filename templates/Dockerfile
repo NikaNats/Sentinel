@@ -7,3 +7,4 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:bfd912c83295ce66d4b706ebb8541b9
 COPY --from=build /app /app
 COPY --from=build /probe /probe
 USER 1654
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 CMD ["dotnet", "/probe/Probe.dll", "--check-api"]
