@@ -12,7 +12,7 @@
 | `jwk` public key in header; private material rejected | checks #6–#10 (`missing_jwk`, `private_jwk_rejected`, `invalid_jwk`); middleware `oct`-confusion block (event 2002) | `WeakKeyTests`, `AlgorithmResilienceTests` |
 | `htm`/`htu` binding to request | checks #13–#14; htu normalization (query/fragment stripped, default port dropped, trailing slash trimmed) | `DpopProofValidatorTests`, `ProtocolFuzzTests` |
 | `iat` freshness + single-use `jti` | checks #16–#17 (`ProofLifetimeSeconds=60`, skew 10 default), #21 atomic replay mark with TTL = lifetime+skew | `TemporalBoundaryTests`, `JtiSetNxContractTests` |
-| Server nonce challenge–response (`use_dpop_nonce`, `DPoP-Nonce` header) | Middleware challenge/rotation flow; Lua CAS-delete consumption (`RedisDpopNonceStore.ConsumeNonceScript`) | `NonceLuaScriptContractTests`, `DpopValidationMiddlewareTests`, E2E `dpop-dance.sh` |
+| Server nonce challenge–response (`use_dpop_nonce`, `DPoP-Nonce` header) | Middleware challenge/rotation flow; Lua CAS-delete consumption (`RedisDpopNonceStore.ConsumeNonceScript`) | `NonceLuaScriptContractTests`, `DpopValidationMiddlewareTests`, E2E `scripts/dpop-dance.sh` |
 | `ath` binding for refresh with DPoP | The factory supports an optional `ath` argument, but the current outbound `DpopProofDelegatingHandler` uses the two-argument proof factory path, so generated refresh proofs omit `ath` | `KeycloakDpopProofFactoryTests` proves the factory option; live end-to-end refresh binding remains unverified |
 | `cnf.jkt` access-token binding | checks #19–#20 (`missing_cnf_jkt`, `jkt_mismatch`) | `DpopProofValidatorTests`, `RealParPkceDpopFlowTests` |
 | Error/challenge grammar | §2.3 of [03](./03-SECURITY-AND-CRYPTOGRAPHY.md) (exact `WWW-Authenticate` strings, `algs=` parameter) | `SecuritySchemeContractTests`, nuclei `sentinel-dpop-*` templates |
@@ -95,7 +95,7 @@ All error bodies are `application/problem+json` with the type-URI catalog in [04
 | IaC scanning | Gate 8 Checkov |
 | Image scanning | No container-image scan step in the current `security-pipeline.yml`; any local image scan is an unverified documentation procedure |
 | Image provenance | No container-image signing job in the current `security-pipeline.yml`; `publish-nuget` uses `actions/attest-build-provenance` for NuGet packages |
-| Assembly integrity | Strong-name hybrid model (`SignSentinelRelease`, `Sentinel.snk` from CI secret; PublicSign fallback with committed `Sentinel.public.snk`) |
+| Assembly integrity | Strong-name hybrid model (`SignSentinelRelease`, `Sentinel.snk` from CI secret; PublicSign fallback with committed `build/signing/Sentinel.public.snk`) |
 | Contract integrity | OpenAPI generated from the running host (Gate 4), drift-audited against committed baseline (Gate 5), compatibility contract tests |
 | Minimal runtime | Chiseled/distroless image, non-root UID 1654, diagnostics IPC disabled, invariant globalization |
 
@@ -125,7 +125,7 @@ Severity scale: **Info** (documented trade-off), **Low** (hardening opportunity)
 | F-04 | Info | `docs/02-ARCHITECTURE.md` §4.1 states the failure floor as "e.g. 100ms"; the code constant is `TargetFailureFloorMs = 120` | `DpopValidationMiddleware.cs` vs `docs/02-ARCHITECTURE.md` | Update the repo doc to 120 ms (this suite documents the code value) |
 | F-05 | Info | Code-coverage thresholds (>80%/>90%) are targets, **not** CI-enforced gates — explicitly disclosed by the repository | `docs/CODE_COVERAGE_GUIDE.md` §"Coverage is not currently enforced as a CI gate" | Roadmap item per the guide; add `CollectCoverage`/`Threshold` step when ready |
 | F-06 | Info | `DPoPOptions.RequireNonce` defaults to `false` (nonce enforced on challenge rather than always-required) | `DPoPOptions.cs` | For FAPI Advanced deployments consider `true`; Helm prod currently ships defaults + algorithm pins only |
-| F-07 | Info | Local compose stack ships well-known dev credentials (`postgres/postgres`, Keycloak `admin/admin`) and the DAST dance script embeds a DAST-realm client secret | `docker-compose.yml`, `dpop-dance.sh` (`sentinel-dast-scanner` secret) | Dev/DAST-only by design (ephemeral realms, isolated stack); never reuse in shared environments — TruffleHog gate covers source hygiene |
+| F-07 | Info | Local compose stack ships well-known dev credentials (`postgres/postgres`, Keycloak `admin/admin`) and the DAST dance script embeds a DAST-realm client secret | `docker-compose.yml`, `scripts/dpop-dance.sh` (`sentinel-dast-scanner` secret) | Dev/DAST-only by design (ephemeral realms, isolated stack); never reuse in shared environments — TruffleHog gate covers source hygiene |
 | F-08 | Info | `Makefile` content was not machine-readable in the provided snapshot (recorded binary); make-target documentation derives from README | Snapshot artifact | Re-export `Makefile` as UTF-8 text in the next snapshot |
 
 ## 5. Compliance Framework Cross-Reference (repository artifact map)

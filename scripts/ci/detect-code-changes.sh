@@ -11,10 +11,12 @@ while IFS= read -r path || [[ -n "$path" ]]; do
   seen=true
   # In these patterns * also matches "/".
   case "$path" in
-    Logo/icon.png) code=true ;; # packed into every NuGet package
+    docs/assets/brand/icon.png) code=true ;; # packed into every NuGet package
     AGENTS.md | CHANGELOG.md | README.md | SECURITY.md | LICENSE) ;;
+    CODE_OF_CONDUCT.md | CONTRIBUTING.md | SUPPORT.md) ;;
+    .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE.md) ;;
     docs/*.md | docs/archive/* | docs/diagrams/* | samples/*.md) ;;
-    Logo/* | .specify/*) ;;
+    docs/assets/brand/* | .specify/*) ;;
     .claude/* | .codex/* | .agents/* | .github/agents/* | .github/prompts/*) ;;
     *) code=true ;;
   esac

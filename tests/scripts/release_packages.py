@@ -45,7 +45,7 @@ def verify(feed, ref, src, *, sn=None):
             if bundle.namelist().count(dll) != 1:
                 raise ValueError(f"Missing assembly for {project}")
             if sn:
-                check_signature(sn, bundle.read(dll), (src.parent / "Sentinel.public.snk").read_bytes())
+                check_signature(sn, bundle.read(dll), (src.parent / "build/signing/Sentinel.public.snk").read_bytes())
             expected.remove(project)
             versions.add(version)
     if expected or len(versions) != 1:

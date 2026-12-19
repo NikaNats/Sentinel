@@ -121,7 +121,7 @@ Rotation is IdP-side. The inspected reference-host `OnAuthenticationFailed` call
 | Observability drill | `bash tests/scripts/validate-observability.sh` |
 | TLS posture audit | `bash tests/infrastructure-tls-audit.sh` |
 | OpenAPI drift audit | `bash tests/infrastructure-openapi-audit.sh` |
-| DPoP E2E dance (in-cluster) | `dpop-dance.sh` / `dpop-e2e.sh` (Node-based proof signing against the running stack) |
+| DPoP E2E dance (in-cluster) | `scripts/dpop-dance.sh` / `scripts/dpop-e2e.sh` (Node-based proof signing against the running stack) |
 | Session blacklist GC | Automatic: Redis TTL; EF path swept by `SecurityCacheCleanupService` every 15 minutes |
 | Scale | HPA 2→6 replicas (CPU 70% / memory 80% targets); PDB `minAvailable: 1` |
 | Incident procedures & escalation | `docs/08-OPERATIONS-RUNBOOK.md` (monitoring, IR procedures, troubleshooting guides, maintenance checklists with bash/PowerShell commands) |

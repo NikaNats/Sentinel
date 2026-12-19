@@ -161,7 +161,7 @@ fix the invocation, not the `.csproj`, and not the tests.
   key from `SENTINEL_SNK_BASE64` secret). Test assemblies use unsigned
   `InternalsVisibleTo`; signed builds omit them (`CS1726` public-key rule in
   `Directory.Build.props`). Keep the private key out of the repo;
-  `Sentinel.public.snk` is the only key file tracked. The central IVT list in
+  `build/signing/Sentinel.public.snk` is the only key file tracked. The central IVT list in
   `Directory.Build.props` covers the suite projects but omits
   `Sentinel.Tests.Shared`, `Sentinel.Tests.Acceptance` and `Sentinel.Contracts` —
   add the assembly name there before using `src/` internals from those projects.

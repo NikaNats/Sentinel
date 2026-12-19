@@ -1,5 +1,5 @@
 <h1 align="center">
-  <a href="Logo/sentinel-mark.png"><img src="Logo/banner.svg" alt="Sentinel — Security libraries for ASP.NET Core" width="100%"></a>
+  <a href="docs/assets/brand/sentinel-mark.png"><img src="docs/assets/brand/banner.svg" alt="Sentinel — Security libraries for ASP.NET Core" width="100%"></a>
 </h1>
 
 <p align="center">
@@ -11,7 +11,7 @@
 
 **Sentinel is a set of .NET 10 security libraries for ASP.NET Core APIs.** Your identity provider signs users in and issues tokens. Sentinel runs inside your API and checks requests before they reach your endpoints.
 
-![The client gets a token from its identity provider. Sentinel checks each request inside ASP.NET Core and shares state across API replicas through Redis.](Logo/request-flow.svg)
+![The client gets a token from its identity provider. Sentinel checks each request inside ASP.NET Core and shares state across API replicas through Redis.](docs/assets/brand/request-flow.svg)
 
 - **Protect access tokens.** By default, clients sign each request with the key bound to their token (DPoP). Redis helps API replicas detect reused proofs.
 - **Control sessions.** Reject revoked sessions and require stronger authentication for sensitive actions such as approving a transfer.
@@ -80,7 +80,7 @@ A client can reuse a valid access token under the default policy. It must sign a
 <details>
 <summary>Local measurements for 100 protected requests per environment</summary>
 
-![Client latency in milliseconds at p50, p95 and p99. Windows recorded 3.45, 5.51 and 7.78. The Linux container recorded 3.00, 8.73 and 20.22.](Logo/local-latency.svg)
+![Client latency in milliseconds at p50, p95 and p99. Windows recorded 3.45, 5.51 and 7.78. The Linux container recorded 3.00, 8.73 and 20.22.](docs/assets/brand/local-latency.svg)
 
 Each run used one warm connection and 100 sequential GETs after the initial challenge. Timing includes proof signing and reading the response body. The Redis configurations differed between runs. [Measurement setup and limits](docs/nuget-adoption.md#local-latency-sample)
 
@@ -97,4 +97,4 @@ Each run used one warm connection and 100 sequential GETs after the initial chal
 
 Sentinel targets FAPI 2.0. It has no OpenID Foundation certification. Review the [conformance procedure](docs/OIDF_FAPI_CONFORMANCE_RUNBOOK.md) for your deployment profile.
 
-[All documentation](docs/README.md) · [Report a vulnerability privately](SECURITY.md) · [Apache 2.0 license](LICENSE)
+[All documentation](docs/README.md) · [Support](SUPPORT.md) · [Contributing](CONTRIBUTING.md) · [Report a vulnerability privately](SECURITY.md) · [Apache 2.0 license](LICENSE)
