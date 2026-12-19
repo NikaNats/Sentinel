@@ -39,9 +39,15 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Changed Paths
+    uses: ./.github/workflows/changed-paths.yml
+
   sre-gate:
     name: SRE Gate (${{ matrix.mode }})
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     timeout-minutes: 45
     strategy:
       fail-fast: false

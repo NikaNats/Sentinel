@@ -17,9 +17,29 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Changed Paths
+    uses: ./.github/workflows/changed-paths.yml
+
+  # build-scan holds the regular secret scan; keep one for changes that skip it.
+  secret-scan:
+    name: Secret Scan (no code changes)
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+        with:
+          extra_args: --only-verified
+
   build-scan:
     name: Build & Core Security
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -317,6 +337,26 @@ jobs:
             --configuration Release -p:RunCoyoteRewrite=true --no-restore --nologo
           dotnet vstest tests/Sentinel.Tests.Concurrency/bin/Release/net10.0/Sentinel.Tests.Concurrency.dll --Settings:tests/ci.runsettings \
             --logger:"console;verbosity=detailed"
+
+  # A skipped matrix job never reports its per-entry check names, so this stand-in
+  # reports them when nothing the suites consume has changed.
+  test-suites-not-required:
+    name: Test (${{ matrix.test-project }})
+    runs-on: ubuntu-latest
+    needs: [changes, secret-scan]
+    if: needs.changes.outputs.code == 'false'
+    strategy:
+      matrix:
+        test-project:
+          - tests/Sentinel.Tests.Unit/Sentinel.Tests.Unit.csproj
+          - tests/Sentinel.Tests.Integration/Sentinel.Tests.Integration.csproj
+          - tests/Sentinel.Tests.Security/Sentinel.Tests.Security.csproj
+          - tests/Sentinel.Tests.DPoP/Sentinel.Tests.DPoP.csproj
+          - tests/Sentinel.Tests.Session/Sentinel.Tests.Session.csproj
+          - tests/Sentinel.Tests.SSF/Sentinel.Tests.SSF.csproj
+          - tests/Sentinel.Tests.Concurrency/Sentinel.Tests.Concurrency.csproj
+    steps:
+      - run: echo "No code changes; suite not required."
 
   schemathesis-fuzzing:
     name: Dynamic OpenAPI Schema Fuzzing
