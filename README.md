@@ -97,4 +97,4 @@ Each run used one warm connection and 100 sequential GETs after the initial chal
 
 Sentinel targets FAPI 2.0. It has no OpenID Foundation certification. Review the [conformance procedure](docs/OIDF_FAPI_CONFORMANCE_RUNBOOK.md) for your deployment profile.
 
-[All documentation](docs/README.md) · [Report a vulnerability privately](SECURITY.md) · [Apache 2.0 license](LICENSE)
+[All documentation](docs/README.md) · [Support](SUPPORT.md) · [Contributing](CONTRIBUTING.md) · [Report a vulnerability privately](SECURITY.md) · [Apache 2.0 license](LICENSE)

@@ -1,0 +1,97 @@
+name: Bug report
+description: Something in Sentinel does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** If it might be a vulnerability, such as a bypass, token replay or leaked secret, [report it privately](https://github.com/NikaNats/Sentinel/security/advisories/new) instead.
+        Remove tokens, DPoP proofs, keys, passwords and personal data before you post.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Package or area
+      multiple: true
+      options:
+        - Not sure
+        - AspNetCore
+        - Application
+        - Domain
+        - DPoP
+        - EntityFrameworkCore
+        - Infrastructure
+        - Keycloak
+        - Providers.Vault
+        - Rar
+        - Redis
+        - SdJwt
+        - Security.Abstractions
+        - Security.Diagnostics
+        - Session
+        - SSF
+        - Samples, templates or docs
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Sentinel version or commit
+      description: Run `dotnet package list --include-transitive` in your application.
+      placeholder: 1.0.0 or a commit SHA
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Include the HTTP status, error code or exception message.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: Link the guide or specification section if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: A minimal project or code sample is best.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, .NET SDK, identity provider, Redis version, and any reverse proxy.
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: Only the relevant `Sentinel` settings, with secrets removed.
+      render: json
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant output only, with tokens and proofs removed.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the existing issues.
+          required: true
+        - label: This is not a vulnerability, and I removed secrets and personal data.
+          required: true
+        - label: I agree to follow the [Code of Conduct](https://github.com/NikaNats/Sentinel/blob/main/CODE_OF_CONDUCT.md).
+          required: true

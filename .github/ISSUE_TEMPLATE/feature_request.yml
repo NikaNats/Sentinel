@@ -1,0 +1,71 @@
+name: Feature request
+description: Suggest a new capability or a change to an existing one.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** If it might be a vulnerability, such as a bypass, token replay or leaked secret, [report it privately](https://github.com/NikaNats/Sentinel/security/advisories/new) instead.
+        Remove tokens, DPoP proofs, keys, passwords and personal data before you post.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Package or area
+      multiple: true
+      options:
+        - Not sure
+        - AspNetCore
+        - Application
+        - Domain
+        - DPoP
+        - EntityFrameworkCore
+        - Infrastructure
+        - Keycloak
+        - Providers.Vault
+        - Rar
+        - Redis
+        - SdJwt
+        - Security.Abstractions
+        - Security.Diagnostics
+        - Session
+        - SSF
+        - Samples, templates or docs
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what stops you today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Include the API or configuration you would like to use.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Workarounds or other designs you considered.
+    validations:
+      required: false
+  - type: textarea
+    id: impact
+    attributes:
+      label: Security and compatibility
+      description: Effects on defaults, existing users or the specifications involved, such as an RFC or FAPI 2.0.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the existing issues.
+          required: true
+        - label: I agree to follow the [Code of Conduct](https://github.com/NikaNats/Sentinel/blob/main/CODE_OF_CONDUCT.md).
+          required: true

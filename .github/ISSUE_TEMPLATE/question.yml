@@ -1,0 +1,41 @@
+name: Question or documentation
+description: Ask how to use Sentinel, or report unclear or wrong documentation.
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** If it might be a vulnerability, such as a bypass, token replay or leaked secret, [report it privately](https://github.com/NikaNats/Sentinel/security/advisories/new) instead.
+        Remove tokens, DPoP proofs, keys, passwords and personal data before you post.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question or problem
+      description: For documentation, say what is wrong or missing.
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Related page
+      description: Link the guide or file you were reading.
+    validations:
+      required: false
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you tried
+      description: Include relevant code or configuration, with secrets removed.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I checked [SUPPORT.md](https://github.com/NikaNats/Sentinel/blob/main/SUPPORT.md) and the existing issues.
+          required: true
+        - label: This is not a vulnerability, and I removed secrets and personal data.
+          required: true
+        - label: I agree to follow the [Code of Conduct](https://github.com/NikaNats/Sentinel/blob/main/CODE_OF_CONDUCT.md).
+          required: true

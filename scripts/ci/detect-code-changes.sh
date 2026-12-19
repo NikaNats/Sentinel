@@ -13,6 +13,8 @@ while IFS= read -r path || [[ -n "$path" ]]; do
   case "$path" in
     docs/assets/brand/icon.png) code=true ;; # packed into every NuGet package
     AGENTS.md | CHANGELOG.md | README.md | SECURITY.md | LICENSE) ;;
+    CODE_OF_CONDUCT.md | CONTRIBUTING.md | SUPPORT.md) ;;
+    .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE.md) ;;
     docs/*.md | docs/archive/* | docs/diagrams/* | samples/*.md) ;;
     docs/assets/brand/* | .specify/*) ;;
     .claude/* | .codex/* | .agents/* | .github/agents/* | .github/prompts/*) ;;
