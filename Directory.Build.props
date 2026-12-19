@@ -3,6 +3,8 @@
         <TargetFramework>net10.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
+        <!-- Keep test builds from installing agent instructions in the checkout. -->
+        <FluentAssertionsSkill>false</FluentAssertionsSkill>
 
         <!-- Security Enforcement -->
         <AnalysisMode>All</AnalysisMode>
