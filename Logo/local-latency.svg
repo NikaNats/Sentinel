@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-labelledby="title desc">
+  <title id="title">Protected GET latency in milliseconds</title>
+  <desc id="desc">Windows p50 3.45, p95 5.51, p99 7.78. Linux container p50 3.00, p95 8.73, p99 20.22.</desc>
+  <rect width="1200" height="360" rx="18" fill="#081529"/>
+  <g font-family="Segoe UI,Arial,sans-serif" font-size="24" fill="#e6f1ff">
+    <text x="46" y="55" font-size="30" font-weight="600">Protected GET latency (ms)</text>
+    <rect x="660" y="36" width="22" height="18" fill="#5494ff"/>
+    <text x="696" y="55">Windows</text>
+    <rect x="875" y="36" width="22" height="18" fill="#74dded"/>
+    <text x="911" y="55">Linux container</text>
+    <path d="M145 83V332M365 83V332M585 83V332M805 83V332M1025 83V332" stroke="#28466c"/>
+    <g transform="translate(145 90)">
+      <text x="-96" y="40">p50</text>
+      <rect width="151.8" height="22" fill="#5494ff"/>
+      <text x="165.8" y="20">3.45</text>
+      <rect y="32" width="132" height="22" fill="#74dded"/>
+      <text x="146" y="52">3.00</text>
+    </g>
+    <g transform="translate(145 176)">
+      <text x="-96" y="40">p95</text>
+      <rect width="242.44" height="22" fill="#5494ff"/>
+      <text x="256.44" y="20">5.51</text>
+      <rect y="32" width="384.12" height="22" fill="#74dded"/>
+      <text x="398.12" y="52">8.73</text>
+    </g>
+    <g transform="translate(145 262)">
+      <text x="-96" y="40">p99</text>
+      <rect width="342.32" height="22" fill="#5494ff"/>
+      <text x="356.32" y="20">7.78</text>
+      <rect y="32" width="889.68" height="22" fill="#74dded"/>
+      <text x="903.68" y="52">20.22</text>
+    </g>
+  </g>
+</svg>
