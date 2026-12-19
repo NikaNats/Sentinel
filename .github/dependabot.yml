@@ -1,0 +1,23 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types: [minor, patch]
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      nuget-patches:
+        update-types: [patch]
+  - package-ecosystem: gomod
+    directory: /tests/load/xk6-dpop
+    schedule:
+      interval: weekly
+    groups:
+      load-tools:
+        update-types: [minor, patch]
