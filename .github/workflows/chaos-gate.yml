@@ -98,7 +98,8 @@ jobs:
         run: |
           go install go.k6.io/xk6/cmd/xk6@v1.4.9
           mkdir -p /tmp/k6-dpop
-          "$(go env GOPATH)/bin/xk6" build v1.8.2 \
+          k6_version=$(go -C tests/load/xk6-dpop list -mod=readonly -m -f '{{.Version}}' go.k6.io/k6)
+          "$(go env GOPATH)/bin/xk6" build "${k6_version:?}" \
             --with github.com/sentinel/xk6-dpop=./tests/load/xk6-dpop \
             --output /tmp/k6-dpop/k6
           /tmp/k6-dpop/k6 version
@@ -238,11 +239,13 @@ jobs:
             grep -Eo '[a-zA-Z0-9_.]+Exception|IDX[0-9]+|[a-zA-Z0-9_.]+Failure' | sort -u || true
           cpu_stats
           trap cpu_stats EXIT
-          # Reserve workers before the measured window. At 5k/s a 480 ms
-          # backlog can exhaust 2400 workers. Keep zero drops and full rate.
+          # Cover 1.12 s of concurrent work at the configured rate. The old
+          # 3200 slots exhausted after 640 ms at 5k/s during outage spikes.
+          rate=${{ matrix.k6-rate }}
+          workers=$(( (rate * 112 + 99) / 100 ))
           time run_k6 --log-output=file=/tmp/chaos-k6.log \
             --summary-export tests/load/chaos-summary-${{ matrix.scenario }}.json \
-            -e CHAOS_VUS=3200 -e CHAOS_RATE=${{ matrix.k6-rate }} \
+            -e CHAOS_VUS="$workers" -e CHAOS_RATE="$rate" \
             -e CHAOS_DURATION=${{ matrix.k6-duration }}
 
       - name: Remove Chaos — ${{ matrix.scenario }}

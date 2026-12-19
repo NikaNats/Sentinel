@@ -67,12 +67,19 @@ export const options = {
     },
     constant_request_rate: {
       startTime: `${warmupSeconds + 5}s`,
-      executor: 'constant-arrival-rate',
-      rate: RATE,
+      // In k6 1.8.3 constant-arrival-rate catches up from before VU activation.
+      // The staged scheduler starts its ticks after activation. Let the pool
+      // settle, then step directly to full rate with no gradual ramp.
+      executor: 'ramping-arrival-rate',
+      startRate: 0,
       timeUnit: '1s',
-      // The arrival scheduler can stop just before its last tick. Keep the full
-      // minimum count and rate, and exercise an additional second under fault.
-      duration: `${parseInt(DURATION, 10) + 1}s`,
+      // The scenario deadline includes activation. Reserve extra time at full
+      // rate and still require the complete transfer count and zero drops.
+      stages: [
+        { target: 0, duration: '5s' },
+        { target: RATE, duration: '0s' },
+        { target: RATE, duration: `${parseInt(DURATION, 10) + 1}s` },
+      ],
       preAllocatedVUs: Number(__ENV.CHAOS_VUS || 120),
       maxVUs: Number(__ENV.CHAOS_VUS || 120),
     },
