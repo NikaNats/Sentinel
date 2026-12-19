@@ -110,7 +110,7 @@ jobs:
           output-file: 'docs/sentinel-sbom.spdx.json'
 
       - name: Gate 7 - Upload SBOM Artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sentinel-sbom
           path: docs/sentinel-sbom.spdx.json
@@ -202,7 +202,7 @@ jobs:
         # the default MTP runner (exit 5); VSTest executes uniformly.
         run: python3 tests/scripts/collect_coverage.py tests/Sentinel.Contracts/bin/Release/net10.0/Sentinel.Contracts.dll coverage/Contracts
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-Contracts
           path: coverage/
@@ -283,7 +283,7 @@ jobs:
           echo "SUITE=${suite##*.}" >> "$GITHUB_ENV"
           python3 tests/scripts/collect_coverage.py "$DLL" "coverage/${suite##*.}"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.test-project != 'tests/Sentinel.Tests.Concurrency/Sentinel.Tests.Concurrency.csproj'
         with:
           name: coverage-${{ env.SUITE }}
@@ -376,7 +376,7 @@ jobs:
 
       - name: Upload Schemathesis Fuzzing Results
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: schemathesis-fuzz-results
           path: artifacts/fuzz-results.xml
@@ -428,7 +428,7 @@ jobs:
 
       - name: Upload host log on failure
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-aot-host-log
           path: artifacts/aot/host.log
@@ -661,7 +661,7 @@ jobs:
             ./artifacts/nuget/sentinel-libraries.spdx.json
 
       - name: Retain signed packages and matching SPDX inventory
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-release-${{ github.sha }}-${{ github.run_attempt }}
           path: |
@@ -710,7 +710,7 @@ jobs:
         run: python3 tests/scripts/verify_registry.py ./artifacts/nuget nuget
 
       - name: Archive Released Packages
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sentinel-nuget-packages-${{ github.sha }}
           path: ./artifacts/nuget/
