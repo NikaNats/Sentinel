@@ -181,23 +181,3 @@ fix the invocation, not the `.csproj`, and not the tests.
   skips configuration binding — `SecurityLevelOptions`/`AcrRankingOptions`
   stay at defaults there, unlike the sibling registrations that pass
   `builder.Configuration`.
-
-## Existing agent configs (pointers, not source of truth)
-
-- `.codex/AGENTS.md` + `.codex/config.toml` — Codex baseline (explorer/
-  reviewer/docs-researcher agents; credentials belong in `~/.codex/`, never
-  in the repo). Tool-schema diet (2026-12-14): `multi_agent = false` and all
-  six MCP servers commented out in the repo config — local search is
-  codegraph + rg; uncomment a server only when a task needs it. (The global
-  `~/.codex/config.toml` likewise has the coding-irrelevant plugins
-  disabled; backup at `~/.codex/config.toml.bak-20261214-pre-diet`.)
-- `.agents/skills/Sentinel/SKILL.md` is the canonical repo skill;
-  `.claude/skills/Sentinel/SKILL.md` is a pointer stub (they were exact
-  duplicates with stale "Framework: Unknown" text and nonexistent slash
-  commands until the 2026-12-13 cleanup). Same for
-  `.claude/homunculus/instincts/inherited/Sentinel-instincts.yaml`: curated
-  the same day — JS-template rules contradicting `.editorconfig` (camelCase
-  functions, SCREAMING_SNAKE_CASE constants, relative imports, named
-  exports) removed. ECC regeneration overwrites all of these — re-check
-  after running ecc-tools, and prefer this file + workflows over generated
-  material.
