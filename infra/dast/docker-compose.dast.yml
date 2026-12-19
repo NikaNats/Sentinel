@@ -5,6 +5,9 @@
 # sentinel-dast realm (synthetic identities only).
 #
 # Usage (from the repository root, matching the base project name):
+#   export DAST_CRL_DIR="$(mktemp -d)"; chmod 755 "$DAST_CRL_DIR"
+#   CHAOS_CRL_PATH="$DAST_CRL_DIR/ca.crl" bash infra/certs/generate-certs.sh
+#   chmod 644 "$DAST_CRL_DIR/ca.crl"
 #   docker compose -f docker-compose.yml -f infra/dast/docker-compose.dast.yml \
 #     --profile dast up -d --build
 #
@@ -20,8 +23,26 @@ services:
   keycloak:
     volumes:
       - ${DAST_REALMS:-./infra/keycloak/realms}:/opt/keycloak/data/import:ro
+  # Publishes the fixture CA's CRL at the URL generate-certs.sh writes into the
+  # Keycloak certificate, so the API's online revocation check can succeed.
+  dast-crl:
+    profiles: ["dast"]
+    image: busybox:1.37.0
+    command: ["httpd", "-f", "-p", "8080", "-h", "/public"]
+    user: "65534"
+    read_only: true
+    cap_drop: ["ALL"]
+    volumes:
+      - ${DAST_CRL_DIR:-./infra/certs/dast-crl}:/public:ro
+    networks:
+      default:
+        aliases: ["fixture-crl.keycloak.svc.cluster.local"]
+
   sentinel-api:
     profiles: ["dast"]
+    depends_on:
+      dast-crl:
+        condition: service_started
     build:
       context: .
       dockerfile: infra/dast/sentinel-api.Dockerfile

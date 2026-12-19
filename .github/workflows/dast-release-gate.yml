@@ -49,8 +49,17 @@ jobs:
         env:
           DAST_CLIENT_SECRET: ${{ secrets.DAST_CLIENT_SECRET }}
         run: |
-          : "${DAST_CLIENT_SECRET:?Missing DAST client secret}"
-          bash infra/certs/generate-certs.sh
+          # The realm and proxy live only for this run, so a random secret is
+          # enough; a staging-dast environment secret still takes precedence.
+          DAST_CLIENT_SECRET="${DAST_CLIENT_SECRET:-$(openssl rand -hex 32)}"
+          echo "::add-mask::$DAST_CLIENT_SECRET"
+          export DAST_CLIENT_SECRET
+          # The API checks certificate revocation outside Development, so the
+          # fixture CA needs a CRL; the compose "dast-crl" service publishes it.
+          export DAST_CRL_DIR="$(mktemp -d "$RUNNER_TEMP/crl.XXXXXXXX")"
+          CHAOS_CRL_PATH="$DAST_CRL_DIR/ca.crl" bash infra/certs/generate-certs.sh
+          chmod 755 "$DAST_CRL_DIR"
+          chmod 644 "$DAST_CRL_DIR/ca.crl"
           # Keep the environment credential outside the checkout and build context.
           export DAST_REALMS="$(mktemp -d "$RUNNER_TEMP/dast.XXXXXXXX")/realms"
           mkdir -m 755 "$DAST_REALMS"
@@ -69,13 +78,15 @@ jobs:
         shell: bash
         run: |
           mkdir -p artifacts
+          chmod 777 artifacts # the ZAP image writes reports as its own user
           docker run --rm --network sentinel-fapi2-stack_default \
             -v "$PWD/infra/dast/zap:/zap/wrk/zap:ro" \
             -v "$PWD/docs:/zap/wrk/docs:ro" \
             -v "$PWD/artifacts:/zap/wrk/artifacts" \
             ghcr.io/zaproxy/zaproxy:stable \
             zap.sh -cmd \
-              -autorun /zap/wrk/zap/zap-automation-plan.yaml
+              -autorun /zap/wrk/zap/zap-automation-plan.yaml \
+            || [ "$?" -eq 2 ] # 2 = plan warnings only; findings are judged by Gate 5
 
       - name: Nuclei (unauthenticated surface)
         shell: bash
@@ -110,7 +121,7 @@ jobs:
         run: bash infra/dast/scripts/evaluate-gates.sh
 
       - name: Upload SARIF to GitHub code scanning
-        if: always()
+        if: always() && hashFiles('artifacts/*.sarif') != ''
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           sarif_file: artifacts
