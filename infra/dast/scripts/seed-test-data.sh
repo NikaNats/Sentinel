@@ -30,6 +30,8 @@ seed_document() {
     -H "Idempotency-Key: $(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen)" \
     -d "$body")
   echo "[seed] document '$name' -> HTTP $code"
+  # A rejected write means the scanners would only ever see the 401 surface.
+  [[ "$code" == 2* ]] || { echo "[fatal] authenticated seeding failed" >&2; exit 1; }
 }
 
 seed_document "dast-fixture-public" "public"
