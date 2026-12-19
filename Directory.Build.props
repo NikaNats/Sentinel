@@ -45,13 +45,13 @@
 
         <!-- Strong-Name Signing Configuration -->
         <SignSentinelRelease Condition="'$(SignSentinelRelease)' == ''">false</SignSentinelRelease>
-        <HasSentinelKeys Condition="Exists('$(MSBuildThisFileDirectory)Sentinel.snk') or Exists('$(MSBuildThisFileDirectory)Sentinel.public.snk')">true</HasSentinelKeys>
+        <HasSentinelKeys Condition="Exists('$(MSBuildThisFileDirectory)Sentinel.snk') or Exists('$(MSBuildThisFileDirectory)build/signing/Sentinel.public.snk')">true</HasSentinelKeys>
         <SignAssembly Condition="'$(SignSentinelRelease)' == 'true' and '$(HasSentinelKeys)' == 'true'">true</SignAssembly>
         <SignAssembly Condition="'$(SignAssembly)' == ''">false</SignAssembly>
         <AssemblyOriginatorKeyFile Condition="Exists('$(MSBuildThisFileDirectory)Sentinel.snk')">$(MSBuildThisFileDirectory)Sentinel.snk</AssemblyOriginatorKeyFile>
-        <AssemblyOriginatorKeyFile Condition="!Exists('$(MSBuildThisFileDirectory)Sentinel.snk') and Exists('$(MSBuildThisFileDirectory)Sentinel.public.snk')">$(MSBuildThisFileDirectory)Sentinel.public.snk</AssemblyOriginatorKeyFile>
+        <AssemblyOriginatorKeyFile Condition="!Exists('$(MSBuildThisFileDirectory)Sentinel.snk') and Exists('$(MSBuildThisFileDirectory)build/signing/Sentinel.public.snk')">$(MSBuildThisFileDirectory)build/signing/Sentinel.public.snk</AssemblyOriginatorKeyFile>
         <DelaySign>false</DelaySign>
-        <!-- Public key of Sentinel.snk / Sentinel.public.snk (identical). Required on InternalsVisibleTo
+        <!-- Public key of Sentinel.snk / build/signing/Sentinel.public.snk (identical). Required on InternalsVisibleTo
              entries of strong-name signed assemblies (CS1726); verified equal for both key files. -->
         <SentinelPublicKey>0024000004800000940000000602000000240000525341310004000001000100256c442d456cdc883d42ff7f8d4e4e232ae4419b563be94b2bacc0b313356aee4a52d11405b556cfc8b18339c2d8a2768539eb924d952ce6f485a7e437a7bb54c4d38c8a22e4807a22a266c247f74940f5560dfe81a21cf40a1551629741a9040a20459f269c345234215579d2b6367c6cd4c0938cd3bb1967457512801a2dc8</SentinelPublicKey>
         <PublicSign Condition="'$(SignAssembly)' == 'true' and !Exists('$(MSBuildThisFileDirectory)Sentinel.snk')">true</PublicSign>
@@ -122,7 +122,7 @@
               Pack="true"
               PackagePath="README.md"
               Visible="false" />
-        <None Include="$(MSBuildThisFileDirectory)Logo/icon.png"
+        <None Include="$(MSBuildThisFileDirectory)docs/assets/brand/icon.png"
               Pack="true"
               PackagePath="icon.png"
               Visible="false" />
