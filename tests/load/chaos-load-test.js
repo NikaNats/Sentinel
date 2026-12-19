@@ -47,6 +47,9 @@ const failClosed503 = new Counter('sentinel_http_fail_closed_503');
 const authErrors401 = new Counter('sentinel_http_auth_401');
 const successes200 = new Counter('sentinel_http_success_200');
 
+// Budget 80 TLS handshakes/s on shared runners before starting the full
+// arrival rate. Keep every health check and the original request deadlines.
+const warmupSeconds = Math.max(10, Math.ceil(Number(__ENV.CHAOS_VUS || 120) / 80));
 export const options = {
   // Preserve the TLS authority and proof URI while connecting directly inside KinD.
   systemTags: ['method', 'name', 'status', 'scenario', 'check', 'expected_response', 'error_code'],
@@ -59,11 +62,11 @@ export const options = {
       vus: Number(__ENV.CHAOS_VUS || 120),
       iterations: 1,
       exec: 'connect',
-      maxDuration: '14s',
+      maxDuration: `${warmupSeconds + 4}s`,
       gracefulStop: '0s',
     },
     constant_request_rate: {
-      startTime: '15s',
+      startTime: `${warmupSeconds + 5}s`,
       executor: 'constant-arrival-rate',
       rate: RATE,
       timeUnit: '1s',
@@ -132,7 +135,7 @@ async function doTransfer(entry, token, nonce) {
 // Spread TLS handshakes across a dedicated phase before the full-rate window.
 export function connect() {
   entry = getPoolEntry(__VU);
-  sleep(10 * (__VU - 1) / Number(__ENV.CHAOS_VUS || 120));
+  sleep(warmupSeconds * (__VU - 1) / Number(__ENV.CHAOS_VUS || 120));
   const health = http.get(`${BASE_URL}/healthz`, { timeout: '2s' });
   check(health, { 'TLS warmup healthz is 200': (r) => r.status === 200 });
 }

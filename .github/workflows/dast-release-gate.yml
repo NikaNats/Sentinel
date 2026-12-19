@@ -31,10 +31,12 @@ on:
 
 permissions:
   contents: read
-  security-events: write
 
 jobs:
   dast:
+    permissions:
+      contents: read
+      security-events: write
     name: DAST vs live stack (Gate 5)
     runs-on: ubuntu-latest
     environment: staging-dast
