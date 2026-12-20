@@ -9,7 +9,7 @@ dll, output = map(Path, sys.argv[1:])
 versions = ElementTree.parse("Directory.Packages.props")
 version = versions.find(".//PackageVersion[@Include='coverlet.collector']").attrib["Version"]
 cache = Path(os.environ.get("NUGET_PACKAGES", Path.home() / ".nuget/packages"))
-adapter = cache / "coverlet.collector" / version / "build/net11.0"
+adapter = cache / "coverlet.collector" / version / "build/net10.0"
 if not (adapter / "coverlet.collector.dll").is_file():
     subprocess.run(["dotnet", "restore", "tests/Sentinel.Tests.Unit", "--locked-mode"], check=True)
 if not (adapter / "coverlet.collector.dll").is_file() or output.exists():
