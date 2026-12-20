@@ -299,3 +299,11 @@ jobs:
         with:
           name: chaos-summary-${{ matrix.scenario }}
           path: tests/load/chaos-summary-${{ matrix.scenario }}.json
+
+      - name: Collect pod health identifiers only
+        if: failure()
+        run: |
+          kubectl -n sentinel-prod get pod -l app.kubernetes.io/name=sentinel-api \
+            -o custom-columns=NAME:.metadata.name,RESTARTS:.status.containerStatuses[*].restartCount,REASON:.status.containerStatuses[*].lastState.terminated.reason,EXIT:.status.containerStatuses[*].lastState.terminated.exitCode || true
+          kubectl -n sentinel-prod logs -l app.kubernetes.io/name=sentinel-api --previous --tail=2000 2>/dev/null |
+            grep -Eo 'IDX[0-9]+|[A-Za-z.]+Exception|Stack overflow|OutOfMemory|Unhandled exception' | sort | uniq -c | head -40 || true
