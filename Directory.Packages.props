@@ -60,7 +60,7 @@
     <PackageVersion Include="xunit.v3.core" Version="4.0.4" />
     <PackageVersion Include="xunit.v3.assert" Version="4.0.4" />
     <PackageVersion Include="xunit.v3.extensibility.core" Version="4.0.4" />
-    <PackageVersion Include="FsCheck" Version="3.4.0" />
+    <PackageVersion Include="FsCheck" Version="3.6.0" />
     <PackageVersion Include="Testcontainers.Toxiproxy" Version="4.15.0" />
     <!-- Transitively pinned: Testcontainers 4.13 pulls SSH.NET 2025.1.0 which is
          vulnerable (CVE-2026-48798, SCP path traversal). Force 2026.0.0. -->
