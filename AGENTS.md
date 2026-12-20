@@ -1,6 +1,6 @@
 # Sentinel — notes for coding agents
 
-Sentinel is a .NET 10 security/identity library suite (FAPI 2.0, DPoP, SD-JWT,
+Sentinel is a .NET 11 security/identity library suite (FAPI 2.0, DPoP, SD-JWT,
 RAR, SSF, sessions) shipped as NuGet packages. Solution: `Sentinel.slnx`
 (15 packable `src/` libraries, test suites under `tests/`, one sample app).
 
@@ -10,7 +10,7 @@ Trust order when sources conflict: `.github/workflows/*.yml`, `Makefile`,
 
 ## Build
 
-- SDK is pinned exactly (`global.json`: 10.0.302, `rollForward: disable`) —
+- SDK is pinned exactly (`global.json`: 11.0.101, `rollForward: disable`) —
   without that exact SDK, every `dotnet` command in the repo fails with
   "A compatible .NET SDK was not found".
 - Release/CI builds treat warnings as errors (`Directory.Build.props`), so
@@ -61,7 +61,7 @@ ran** (runner problem, not a test failure):
 - `global.json` forces the Microsoft.Testing.Platform runner. Exe-output
   test projects reference full xunit.v3 (brings `xunit.v3.mtp-v2` /
   Microsoft.Testing.Platform 2.4.0); behavior under MTP is
-  invocation-dependent, not uniformly broken (verified on SDK 10.0.302):
+  invocation-dependent, not uniformly broken (verified on SDK 11.0.101):
   plain `--no-build` and `--filter` runs pass on Exe suites (Session 28/28,
   SSF 9/9, DPoP 35/35, Unit `AesGcmEncryptionService` 9/9, Contracts.OpenApi
   12/12), while `--logger trx` runs zero tests and exits 5, and the
@@ -82,9 +82,9 @@ Always build first, then run the DLL through VSTest (the CI/Makefile/ps1 pattern
 
 ```powershell
 # one suite
-dotnet vstest tests/Sentinel.Tests.Unit/bin/Release/net10.0/Sentinel.Tests.Unit.dll --logger:"console;verbosity=detailed"
+dotnet vstest tests/Sentinel.Tests.Unit/bin/Release/net11.0/Sentinel.Tests.Unit.dll --logger:"console;verbosity=detailed"
 # one test class
-dotnet vstest tests/Sentinel.Tests.Unit/bin/Release/net10.0/Sentinel.Tests.Unit.dll --TestCaseFilter:"FullyQualifiedName~AesGcmEncryptionService"
+dotnet vstest tests/Sentinel.Tests.Unit/bin/Release/net11.0/Sentinel.Tests.Unit.dll --TestCaseFilter:"FullyQualifiedName~AesGcmEncryptionService"
 ```
 
 Done = vstest summary with `total > 0` and exit 0. Exit 5 = zero tests ran;

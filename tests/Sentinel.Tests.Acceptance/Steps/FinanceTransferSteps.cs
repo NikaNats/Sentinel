@@ -302,7 +302,7 @@ public sealed class FinanceTransferSteps(ScenarioContext scenarioContext) : IDis
         var parts = token.Split('.');
         var payload = Base64UrlEncoder.Decode(parts[1]);
 
-        var payloadJson = JsonDocument.Parse(payload).RootElement.Clone();
+        var payloadJson = JsonElement.Parse(payload);
         var mutablePayload = JsonSerializer.Deserialize<Dictionary<string, object>>(
             payloadJson.GetRawText(), AcceptanceJsonContext.Default.DictionaryStringObject)!;
 

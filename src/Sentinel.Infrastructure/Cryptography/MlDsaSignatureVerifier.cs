@@ -70,7 +70,7 @@ public sealed class MlDsaSignatureVerifier(ILogger<MlDsaSignatureVerifier> logge
 
         try
         {
-            // Delegate key validation, size limits, and format verification to the native .NET 10 layer
+            // Delegate key validation, size limits, and format verification to the native .NET 11 layer
             using var mldsa = MLDsa.ImportMLDsaPublicKey(mlDsaAlgorithm, publicKey);
 
             var isValid = mldsa.VerifyData(input, signature);

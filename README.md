@@ -5,11 +5,11 @@
 <p align="center">
   <a href="https://github.com/NikaNats/Sentinel/actions/workflows/security-pipeline.yml"><img src="https://github.com/NikaNats/Sentinel/actions/workflows/security-pipeline.yml/badge.svg?branch=main" alt="Sentinel Core CI on main"></a>
   <a href="https://github.com/NikaNats/Sentinel/actions/workflows/contract-validation.yml"><img src="https://github.com/NikaNats/Sentinel/actions/workflows/contract-validation.yml/badge.svg?branch=main" alt="Contract validation on main"></a>
-  <a href="global.json"><img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10"></a>
+  <a href="global.json"><img src="https://img.shields.io/badge/.NET-11-512BD4" alt=".NET 11"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2675f9" alt="Apache License 2.0"></a>
 </p>
 
-**Sentinel is a set of .NET 10 security libraries for ASP.NET Core APIs.** Your identity provider signs users in and issues tokens. Sentinel runs inside your API and checks requests before they reach your endpoints.
+**Sentinel is a set of .NET 11 security libraries for ASP.NET Core APIs.** Your identity provider signs users in and issues tokens. Sentinel runs inside your API and checks requests before they reach your endpoints.
 
 ![The client gets a token from its identity provider. Sentinel checks each request inside ASP.NET Core and shares state across API replicas through Redis.](docs/assets/brand/request-flow.svg)
 
@@ -19,7 +19,7 @@
 
 ## Quick start
 
-From the repository root, run the demo with [.NET SDK 10.0.302](global.json), Docker Compose v2 (Linux containers), Python 3.10+, OpenSSL and access to NuGet.org.
+From the repository root, run the demo with [.NET SDK 11.0.101](global.json), Docker Compose v2 (Linux containers), Python 3.10+, OpenSSL and access to NuGet.org.
 
 ```sh
 python samples/demo/run.py

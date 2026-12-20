@@ -59,7 +59,7 @@ Sentinel protects API access using high-performance, sender-constrained tokens, 
 
 ### 5.1 DPoP, Replay, and Post-Quantum Protection
 - **DPoP Proof Validation:** Strict signature, type (`dpop+jwt`), `htm`, `htu`, and `iat` window (±60s) validation in `DpopProofValidator.cs`.
-- **Post-Quantum Cryptography (FIPS 204):** Native .NET 10 `MLDsa` lattice-based signature verification (`MlDsaSignatureVerifier.cs`) with platform-level `IsSupported` safety gates; repository tests provide implementation evidence, but this review did not rerun them or establish live cryptographic proof.
+- **Post-Quantum Cryptography (FIPS 204):** Native .NET 11 `MLDsa` lattice-based signature verification (`MlDsaSignatureVerifier.cs`) with platform-level `IsSupported` safety gates; repository tests provide implementation evidence, but this review did not rerun them or establish live cryptographic proof.
 - **Constant-Time Failure Padding:** Failed requests in `DpopValidationMiddleware` are padded and randomized; the intended mitigation is to reduce timing variance, while the repository's historical timing test is not current execution evidence.
 - **Exception Shielding:** Localized `try-catch` blocks on JSON/JWT parsing entries (specifically `TryExtractProofDetails`) catch `ArgumentException` and `SecurityTokenException` and return `null`, preventing process-crashing DoS exploits on malformed headers.
 

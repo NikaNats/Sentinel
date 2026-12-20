@@ -3,7 +3,7 @@
 # TEST-ONLY DAST component. See infra/dast/docker-compose.dast.yml.
 # NOTE: this is the one component that is allowed NOT to be distroless-chiseled
 # (it is never near production traffic); it still runs as a non-root user.
-FROM mcr.microsoft.com/dotnet/sdk:10.0.302-noble AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute AS build
 WORKDIR /src
 
 COPY Directory.Build.props ./
@@ -22,7 +22,7 @@ RUN dotnet publish infra/dast/auth-proxy/Sentinel.Dast.AuthProxy.csproj \
     --no-restore \
     /p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.10-noble-chiseled AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled AS runtime
 WORKDIR /app
 
 ENV ASPNETCORE_URLS=http://+:8080

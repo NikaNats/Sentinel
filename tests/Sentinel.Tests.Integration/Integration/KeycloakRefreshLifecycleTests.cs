@@ -52,7 +52,7 @@ public sealed class KeycloakRefreshLifecycleTests
             """;
         await using var container = new ContainerBuilder("quay.io/keycloak/keycloak:26.6.4")
             .WithPortBinding(8080, true)
-            .WithResourceMapping(Encoding.UTF8.GetBytes(realm), "/opt/keycloak/data/import/verify.json")
+            .WithResourceMapping(Encoding.UTF8.GetBytes(realm), DotNet.Testcontainers.Builders.FilePath.Of("/opt/keycloak/data/import/verify.json"), 0, 0, DotNet.Testcontainers.Configurations.UnixFileModes.UserRead | DotNet.Testcontainers.Configurations.UnixFileModes.GroupRead | DotNet.Testcontainers.Configurations.UnixFileModes.OtherRead)
             .WithCommand("start-dev", "--import-realm", "--features=dpop")
             .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r =>
                 r.ForPort(8080).ForPath("/realms/verify/.well-known/openid-configuration")))

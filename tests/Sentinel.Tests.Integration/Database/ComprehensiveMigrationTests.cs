@@ -593,7 +593,7 @@ public sealed class ComprehensiveMigrationTests(MigrationTestFixture fixture, IT
         }
 
         migrations.Should().NotBeEmpty("migration history must be recorded");
-        migrations.All(m => m.ProductVersion.StartsWith("10.")).Should().BeTrue("all migrations should be EF Core 10.x");
+        migrations.All(m => m.ProductVersion.StartsWith("11.")).Should().BeTrue("all migrations should be EF Core 11.x");
 
         _output.WriteLine($"Migration history: {string.Join(", ", migrations.Select(m => $"{m.MigrationId} ({m.ProductVersion})"))}");
     }

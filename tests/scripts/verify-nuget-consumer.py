@@ -1,4 +1,4 @@
-"""Build and start the packaged quick start in an isolated .NET 10 consumer."""
+"""Build and start the packaged quick start in an isolated .NET 11 consumer."""
 import base64
 import hashlib
 import json
@@ -58,7 +58,7 @@ def verify_consumers(work, env):
             for dep in dependencies)
         (folder / f"{name}.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <AssemblyName>Consumer.{name}</AssemblyName>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -89,7 +89,7 @@ foreach (string name in args)
         if cached.read_bytes() != (feed / filename).read_bytes():
             raise ValueError(f"Unexpected package contents for {name}")
     for name in [*names, "Combined"]:
-        dll = work / name / "bin/Release/net10.0" / f"Consumer.{name}.dll"
+        dll = work / name / "bin/Release/net11.0" / f"Consumer.{name}.dll"
         dependencies = names if name == "Combined" else [name]
         subprocess.run(["dotnet", str(dll), *dependencies], cwd=dll.parent, env=env,
                        check=True, timeout=30)
@@ -121,7 +121,7 @@ with tempfile.TemporaryDirectory(prefix="sentinel-consumer-") as directory:
     verify_consumers(work, env)
     (root / "Consumer.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -177,12 +177,12 @@ with tempfile.TemporaryDirectory(prefix="sentinel-consumer-") as directory:
             keys = ["Sentinel__Redis__EndPoint", "Sentinel__Redis__Password", "Sentinel__PrivacyPepper",
                     "SSL_CERT_FILE", "Logging__LogLevel__Default"]
             subprocess.run(["docker", "run", "--rm", "--network", f"container:{container}",
-                            "-v", f"{root / 'bin/Release/net10.0'}:/app:ro", "-w", "/app",
+                            "-v", f"{root / 'bin/Release/net11.0'}:/app:ro", "-w", "/app",
                             "-v", f"{cert}:/cert.pem:ro", *[f"--env={k}" for k in keys],
-                            "mcr.microsoft.com/dotnet/aspnet:10.0", "dotnet", "Consumer.dll"],
+                            "mcr.microsoft.com/dotnet/aspnet:11.0", "dotnet", "Consumer.dll"],
                            env=env, check=True, timeout=120)
         else:
-            run("bin/Release/net10.0/Consumer.dll")
+            run("bin/Release/net11.0/Consumer.dll")
     finally:
         subprocess.run(["docker", "rm", "-f", container], check=True)
     print(f"Verified {package} {version} from {feed}")

@@ -34,7 +34,7 @@ public static class SentinelAspNetCoreExtensions
             // UnsafeRelaxedJsonEscaping (raw <, >, &, ', " in output). When a
             // consumer renders the JSON in an HTML context (innerHTML, v-html,
             // ...), stored attacker markup would execute. Force the strict
-            // encoder so < becomes \u003C. Verified: .NET 10 Minimal APIs do
+            // encoder so < becomes \u003C. Verified: .NET 11 Minimal APIs do
             // NOT escape by default (JavaScriptEncoder.Default is NOT applied).
             options.SerializerOptions.Encoder = JavaScriptEncoder.Default;
             options.SerializerOptions.TypeInfoResolverChain.Insert(0, AspNetCoreJsonContext.Default);

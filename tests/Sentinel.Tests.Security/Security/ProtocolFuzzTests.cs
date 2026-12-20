@@ -13,7 +13,7 @@ namespace Sentinel.Tests.Security;
 ///     Negative Protocol Fuzzing Tests
 ///     These tests ensure that security validators fail CLOSED (return failure results)
 ///     rather than throwing unhandled exceptions when presented with malformed input.
-///     In .NET 10 Native AOT environments with microsecond performance targets,
+///     In .NET 11 Native AOT environments with microsecond performance targets,
 ///     an uncaught NullReferenceException or IndexOutOfRangeException in a SIMD-optimized
 ///     JSON parser doesn't just log an error—it can crash the entire high-performance pipeline.
 ///     This test suite applies deterministic mutations (not random fuzzing) to cryptographic

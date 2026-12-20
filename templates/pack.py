@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (api / "NuGet.Config").write_text('<configuration><packageSources><clear/><add key="public" value="https://api.nuget.org/v3/index.json"/></packageSources></configuration>')
     (root / "Templates.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
       <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <NoDefaultExcludes>true</NoDefaultExcludes>
         <PackageType>Template</PackageType>
         <PackageId>NikaNats.Sentinel.Templates</PackageId>

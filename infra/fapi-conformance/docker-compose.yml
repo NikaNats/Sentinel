@@ -55,7 +55,7 @@ services:
 
   sentinel-api:
     profiles: ["resource"]
-    image: mcr.microsoft.com/dotnet/aspnet:10.0
+    image: mcr.microsoft.com/dotnet/aspnet:11.0
     working_dir: /app
     command: ["dotnet", "Sentinel.Sample.MinimalApi.dll"]
     networks: [fapi-net]

@@ -205,12 +205,12 @@ public sealed class SessionRevocationSteps(ScenarioContext scenarioContext) : ID
         var handler = new JsonWebTokenHandler();
 
         // The unique session ID is interpolated securely into the CAEP payload
-        var eventPayload = JsonDocument.Parse($$"""
+        var eventPayload = JsonElement.Parse($$"""
                                                 {
                                                     "sid": "{{sid}}",
                                                     "sub": "user-secure-123"
                                                 }
-                                                """).RootElement;
+                                                """);
 
         var claims = new Dictionary<string, object>
         {

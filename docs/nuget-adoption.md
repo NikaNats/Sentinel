@@ -1,10 +1,10 @@
-# Adopt Sentinel in a .NET 10 API
+# Adopt Sentinel in a .NET 11 API
 
 Use this profile for one HTTPS issuer and clients that can sign a proof per request. The API validates access tokens. Keep login, enrollment, account recovery, identity records and token issuance with your identity provider. The application owns permissions, tenant isolation and business transactions. Compliance also needs deployment evidence and organizational controls.
 
 ## Five-minute check with built packages
 
-With .NET 10, Python 3, Docker, OpenSSL and an existing directory of all 15 matching packages, run this from the checkout for that version. The test starts a disposable Redis container, creates local keys and uses temporary credentials. It needs access to NuGet.org for third-party dependencies.
+With .NET 11, Python 3, Docker, OpenSSL and an existing directory of all 15 matching packages, run this from the checkout for that version. The test starts a disposable Redis container, creates local keys and uses temporary credentials. It needs access to NuGet.org for third-party dependencies.
 
 ```sh
 python tests/scripts/verify-nuget-consumer.py ./artifacts/nuget
@@ -36,7 +36,7 @@ Inject `NuGetPackageSourceCredentials_sentinel` from a credential store with val
 `Username=YOUR_LOGIN;Password=YOUR_READ_TOKEN;ValidAuthenticationTypes=Basic`.
 Use a [GitHub Packages credential](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-nuget-registry) with package read access. Use an empty package cache for the initial verification.
 
-In a .NET 10 web project set SENTINEL_VERSION to the verified version without a leading v. For a shell supporting POSIX parameter expansion run
+In a .NET 11 web project set SENTINEL_VERSION to the verified version without a leading v. For a shell supporting POSIX parameter expansion run
 
 ```sh
 dotnet add package NikaNats.Sentinel.AspNetCore --version "[${SENTINEL_VERSION:?Set the verified release version}]"
@@ -97,11 +97,11 @@ On 2026-12-17 the unsigned local 1.0.0 packages built with SDK 10.0.302 produced
 | Windows with a test-only pinned Redis certificate | 3.45 ms | 5.51 ms | 7.78 ms |
 | Linux container with the built-in Redis provider | 3.00 ms | 8.73 ms | 20.22 ms |
 
-Add `--linux` to the probe command to run the consumer in the ASP.NET 10 container. These numbers describe one local run. They exclude token issuance, remote discovery and concurrent traffic. Measure sustained load, tail latency and failure recovery on the destination infrastructure before setting an SLO.
+Add `--linux` to the probe command to run the consumer in the ASP.NET 11 container. These numbers describe one local run. They exclude token issuance, remote discovery and concurrent traffic. Measure sustained load, tail latency and failure recovery on the destination infrastructure before setting an SLO.
 
 ## Individual examples and migration
 
-Each example runs in a new .NET 10 project with one direct package reference. Use the version approved for your environment. The [host example](../src/README.nuget.md) exercises the HTTPS resource server. The smaller examples check individual contracts and do not provision external services.
+Each example runs in a new .NET 11 project with one direct package reference. Use the version approved for your environment. The [host example](../src/README.nuget.md) exercises the HTTPS resource server. The smaller examples check individual contracts and do not provision external services.
 
 * [Application](../src/nuget/Sentinel.Application.md)
 * [Domain](../src/nuget/Sentinel.Domain.md)

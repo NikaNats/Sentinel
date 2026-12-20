@@ -13,8 +13,8 @@ The Sentinel repository contains a hardened, rootless multi-stage Dockerfile for
 
 ## 2. Baseline Inputs
 
-- **Runtime Target:** .NET 10.0 ASP.NET Runtime (`mcr.microsoft.com/dotnet/aspnet:10.0.11-noble-chiseled`)
-- **SDK Target:** .NET 10.0 SDK (`mcr.microsoft.com/dotnet/sdk:10.0.302-noble`)
+- **Runtime Target:** .NET 10.0 ASP.NET Runtime (`mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled`)
+- **SDK Target:** .NET 10.0 SDK (`mcr.microsoft.com/dotnet/sdk:11.0.101-resolute`)
 - **Compose Services:** postgres (v17-alpine), keycloak (v26.6.4), redis (v7.4-alpine), sentinel-api (net10.0)
 
 
@@ -51,7 +51,7 @@ This is the repository's reference test-harness Dockerfile, not a shipping produ
 # ==========================================
 # Stage 1: Compilation and Certificate Assembly
 # ==========================================
-FROM mcr.microsoft.com/dotnet/sdk:10.0.302-noble AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute AS build
 WORKDIR /src
 
 # Install CA certificate tools during the build stage
@@ -84,7 +84,7 @@ RUN dotnet publish samples/Sentinel.Sample.MinimalApi/Sentinel.Sample.MinimalApi
 # ==========================================
 # Stage 2: High-Assurance Secure Runtime (Chiseled)
 # ==========================================
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.11-noble-chiseled AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled AS runtime
 WORKDIR /app
 
 ENV ASPNETCORE_URLS=http://+:8080

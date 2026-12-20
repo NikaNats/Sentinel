@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -16,9 +16,7 @@
 
   <ItemGroup>
     <!-- ZERO production dependencies. Everything here is built-in. -->
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.IdentityModel.Tokens" />
-    <PackageReference Include="System.ComponentModel.Annotations" />
   </ItemGroup>
 
 </Project>

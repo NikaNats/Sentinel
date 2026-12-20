@@ -118,29 +118,29 @@ public sealed class WebAuthnAal3Fixture : IAsyncLifetime
                 .UntilMessageIsLogged("Keycloak .* started in .*"))
             .WithRealm(Path.Combine(_artifactsDir, "sentinel-dast-aal3.json"))
             .WithResourceMapping(
-                new FileInfo(Path.Combine(_artifactsDir, "sentinel-dast-mds3.json")),
-                "/opt/keycloak/data/import/",
+                DotNet.Testcontainers.Builders.FilePath.Of(Path.Combine(_artifactsDir, "sentinel-dast-mds3.json")),
+                DotNet.Testcontainers.Builders.DirectoryPath.Of("/opt/keycloak/data/import/"),
                 0, 0,
                 DotNet.Testcontainers.Configurations.UnixFileModes.UserRead
                 | DotNet.Testcontainers.Configurations.UnixFileModes.GroupRead
                 | DotNet.Testcontainers.Configurations.UnixFileModes.OtherRead)
             .WithResourceMapping(
-                new FileInfo(Path.Combine(repoRoot, "infra", "certs", "keycloak.crt")),
-                "/etc/x509/certs/",
+                DotNet.Testcontainers.Builders.FilePath.Of(Path.Combine(repoRoot, "infra", "certs", "keycloak.crt")),
+                DotNet.Testcontainers.Builders.DirectoryPath.Of("/etc/x509/certs/"),
                 0, 0,
                 DotNet.Testcontainers.Configurations.UnixFileModes.UserRead
                 | DotNet.Testcontainers.Configurations.UnixFileModes.GroupRead
                 | DotNet.Testcontainers.Configurations.UnixFileModes.OtherRead)
             .WithResourceMapping(
-                new FileInfo(Path.Combine(repoRoot, "infra", "certs", "keycloak.key")),
-                "/etc/x509/keys/",
+                DotNet.Testcontainers.Builders.FilePath.Of(Path.Combine(repoRoot, "infra", "certs", "keycloak.key")),
+                DotNet.Testcontainers.Builders.DirectoryPath.Of("/etc/x509/keys/"),
                 0, 0,
                 DotNet.Testcontainers.Configurations.UnixFileModes.UserRead
                 | DotNet.Testcontainers.Configurations.UnixFileModes.GroupRead
                 | DotNet.Testcontainers.Configurations.UnixFileModes.OtherRead)
             .WithResourceMapping(
-                new FileInfo(Path.Combine(_artifactsDir, "mds3-truststore.p12")),
-                "/opt/keycloak/mds3/",
+                DotNet.Testcontainers.Builders.FilePath.Of(Path.Combine(_artifactsDir, "mds3-truststore.p12")),
+                DotNet.Testcontainers.Builders.DirectoryPath.Of("/opt/keycloak/mds3/"),
                 0, 0,
                 DotNet.Testcontainers.Configurations.UnixFileModes.UserRead
                 | DotNet.Testcontainers.Configurations.UnixFileModes.GroupRead
