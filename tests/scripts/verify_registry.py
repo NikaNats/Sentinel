@@ -45,7 +45,7 @@ def download(feed, root, version, env, source):
     packages["NikaNats.Sentinel.Templates"] = template
     items = "".join(f'<PackageDownload Include="{name}" Version="[{version}]" />' for name in packages)
     (root / "Download.csproj").write_text(
-        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework>'
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>'
         f'</PropertyGroup><ItemGroup>{items}</ItemGroup></Project>', encoding="utf-8")
     for attempt in range(11):
         result = subprocess.run(["dotnet", "restore", "--configfile", "NuGet.Config", "--no-http-cache"],

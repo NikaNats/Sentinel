@@ -113,15 +113,15 @@ public sealed class KeycloakContractFixture : IAsyncLifetime
             // basename inside), so mount into separate directories and point
             // the KC_HTTPS_* variables at the actual paths.
             .WithResourceMapping(
-                new FileInfo(Path.Combine(repoRoot, "infra", "certs", "keycloak.crt")),
-                "/etc/x509/certs/",
+                DotNet.Testcontainers.Builders.FilePath.Of(Path.Combine(repoRoot, "infra", "certs", "keycloak.crt")),
+                DotNet.Testcontainers.Builders.DirectoryPath.Of("/etc/x509/certs/"),
                 0, 0,
                 DotNet.Testcontainers.Configurations.UnixFileModes.UserRead
                 | DotNet.Testcontainers.Configurations.UnixFileModes.GroupRead
                 | DotNet.Testcontainers.Configurations.UnixFileModes.OtherRead)
             .WithResourceMapping(
-                new FileInfo(Path.Combine(repoRoot, "infra", "certs", "keycloak.key")),
-                "/etc/x509/keys/",
+                DotNet.Testcontainers.Builders.FilePath.Of(Path.Combine(repoRoot, "infra", "certs", "keycloak.key")),
+                DotNet.Testcontainers.Builders.DirectoryPath.Of("/etc/x509/keys/"),
                 0, 0,
                 DotNet.Testcontainers.Configurations.UnixFileModes.UserRead
                 | DotNet.Testcontainers.Configurations.UnixFileModes.GroupRead

@@ -17,7 +17,7 @@ test:
 		tests/Sentinel.Contracts/Sentinel.Contracts \
 		tests/Sentinel.Tests.Acceptance/Sentinel.Tests.Acceptance \
 	; do \
-		dotnet vstest "$$proj/bin/Release/net10.0/$$(basename $$proj).dll" --Settings:tests/ci.runsettings --logger:"console;verbosity=detailed" || exit 1; \
+		dotnet vstest "$$proj/bin/Release/net11.0/$$(basename $$proj).dll" --Settings:tests/ci.runsettings --logger:"console;verbosity=detailed" || exit 1; \
 	done
 
 mutation:
@@ -221,19 +221,19 @@ all: build lint test sec-scan infra-audit
 
 migration-test:
 	dotnet build tests/Sentinel.Tests.Integration/Sentinel.Tests.Integration.csproj -c Release --nologo
-	dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
+	dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net11.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
 		--logger:"console;verbosity=detailed" \
 		--TestCaseFilter:"FullyQualifiedName~Sentinel.Tests.Integration.Database.ComprehensiveMigrationTests"
 
 migration-chaos:
 	dotnet build tests/Sentinel.Tests.Integration/Sentinel.Tests.Integration.csproj -c Release --nologo
-	dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
+	dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net11.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
 		--logger:"console;verbosity=detailed" \
 		--TestCaseFilter:"FullyQualifiedName~Sentinel.Tests.Integration.Database.MigrationChaosTests"
 
 migration-cross-version:
 	dotnet build tests/Sentinel.Tests.Integration/Sentinel.Tests.Integration.csproj -c Release --nologo
-	dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
+	dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net11.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
 		--logger:"console;verbosity=detailed" \
 		--TestCaseFilter:"FullyQualifiedName~Sentinel.Tests.Integration.Database.CrossVersionCompatibilityTests"
 
@@ -243,6 +243,6 @@ migration-all: migration-test migration-chaos migration-cross-version
 # ─── Contract Tests (PostgreSQL schema pinning) ────────────────────────────────
 contract-test:
 	dotnet build tests/Sentinel.Contracts/Sentinel.Contracts.csproj -c Release --nologo
-	dotnet vstest tests/Sentinel.Contracts/bin/Release/net10.0/Sentinel.Contracts.dll --Settings:tests/ci.runsettings \
+	dotnet vstest tests/Sentinel.Contracts/bin/Release/net11.0/Sentinel.Contracts.dll --Settings:tests/ci.runsettings \
 		--logger:"console;verbosity=detailed" \
 		--TestCaseFilter:"FullyQualifiedName~Sentinel.Contracts.Postgres"

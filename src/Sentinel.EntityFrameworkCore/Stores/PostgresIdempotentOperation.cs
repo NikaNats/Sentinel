@@ -27,7 +27,7 @@ public static class PostgresIdempotentOperation
         ArgumentNullException.ThrowIfNull(execute);
         if (db.ChangeTracker.HasChanges()) throw new InvalidOperationException("Expected a fresh context.");
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
-        var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
+        var inserted = await db.Database.ExecuteSqlAsync($"""
             INSERT INTO sentinel_operation (operation_key, fingerprint)
             VALUES ({lease.Key}, {lease.Fingerprint}) ON CONFLICT (operation_key) DO NOTHING
             """, ct);
@@ -42,7 +42,7 @@ public static class PostgresIdempotentOperation
 
         var result = await execute(db, ct) ?? throw new InvalidOperationException("Operation result is required.");
         await db.SaveChangesAsync(ct);
-        var saved = await db.Database.ExecuteSqlInterpolatedAsync($"""
+        var saved = await db.Database.ExecuteSqlAsync($"""
             UPDATE sentinel_operation SET result = {result} WHERE operation_key = {lease.Key}
             """, ct);
         if (saved != 1) throw new InvalidOperationException("Operation record was lost.");

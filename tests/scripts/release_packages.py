@@ -41,7 +41,7 @@ def verify(feed, ref, src, *, sn=None):
                 raise ValueError(f"Filename disagrees with manifest in {archive.name}")
             if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version):
                 raise ValueError(f"Expected stable major.minor.patch version, got {version}")
-            dll = f"lib/net10.0/{project}.dll"
+            dll = f"lib/net11.0/{project}.dll"
             if bundle.namelist().count(dll) != 1:
                 raise ValueError(f"Missing assembly for {project}")
             if sn:

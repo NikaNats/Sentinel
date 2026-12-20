@@ -27,7 +27,7 @@ public sealed class WebAuthnBruteForceTests(WebAuthnAal3Fixture fixture)
             var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
             response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-            JsonDocument.Parse(body).RootElement.GetProperty("error").GetString()
+            JsonElement.Parse(body).GetProperty("error").GetString()
                 .Should().Be("invalid_grant");
 
             // Spacing must exceed quickLoginCheckMilliSeconds (1000ms)
@@ -42,7 +42,7 @@ public sealed class WebAuthnBruteForceTests(WebAuthnAal3Fixture fixture)
         locked.StatusCode.Should().Be(HttpStatusCode.BadRequest,
             "Keycloak must refuse authentication for locked accounts even with the correct password.");
 
-        var error = JsonDocument.Parse(lockedBody).RootElement;
+        var error = JsonElement.Parse(lockedBody);
         error.GetProperty("error").GetString().Should().Be("invalid_grant",
             "Locked account must be rejected with invalid_grant.");
     }

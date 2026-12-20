@@ -4,7 +4,7 @@
 
 Use typed authorization details after authenticating the issuer. Enforce the actions against the actual operation.
 
-Create a .NET 10 console project, install the package and replace `Program.cs` with the example below.
+Create a .NET 11 console project, install the package and replace `Program.cs` with the example below.
 
 ```sh
 dotnet add package NikaNats.Sentinel.Domain

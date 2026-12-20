@@ -1,6 +1,6 @@
 dotnet build -c Release
 
-$binPath = Resolve-Path "bin/Release/net10.0"
+$binPath = Resolve-Path "bin/Release/net11.0"
 $corpusDir = New-Item -ItemType Directory -Path "./corpus" -Force
 
 if (-not (Test-Path (Join-Path $corpusDir "seed.txt"))) {

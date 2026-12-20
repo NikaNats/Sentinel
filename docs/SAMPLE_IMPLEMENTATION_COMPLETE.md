@@ -135,8 +135,8 @@ From `Directory.Packages.props` (Central Package Management, `ManagePackageVersi
 | Keycloak (container) | `quay.io/keycloak/keycloak:26.6.4` | `docker-compose.yml` |
 | Redis (container) | `redis:7.4-alpine`, started with `--save "" --appendonly no` | `docker-compose.yml` |
 | PostgreSQL (container) | `postgres:17-alpine` | `docker-compose.yml` |
-| Runtime base image | `mcr.microsoft.com/dotnet/aspnet:10.0.11-noble-chiseled` | `samples/Sentinel.Sample.MinimalApi/Dockerfile` |
-| Build base image | `mcr.microsoft.com/dotnet/sdk:10.0.302-noble` | `samples/Sentinel.Sample.MinimalApi/Dockerfile` |
+| Runtime base image | `mcr.microsoft.com/dotnet/aspnet:11.0-noble-chiseled` | `samples/Sentinel.Sample.MinimalApi/Dockerfile` |
+| Build base image | `mcr.microsoft.com/dotnet/sdk:11.0.101-noble` | `samples/Sentinel.Sample.MinimalApi/Dockerfile` |
 | xUnit | `xunit.v3` 3.2.2 | `Directory.Packages.props` |
 | Testcontainers | 4.13.0 (Keycloak, PostgreSql, Redis, Toxiproxy) | `Directory.Packages.props` |
 | Property-based testing | FsCheck 3.3.3 | `Directory.Packages.props` |

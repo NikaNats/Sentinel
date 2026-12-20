@@ -108,7 +108,7 @@ jobs:
         # matches none -> exit 5), so run the VSTest console path where
         # --TestCaseFilter is honored (verified 12/12 locally).
         run: >
-          dotnet vstest tests/Sentinel.Contracts/bin/Release/net10.0/Sentinel.Contracts.dll --Settings:tests/ci.runsettings
+          dotnet vstest tests/Sentinel.Contracts/bin/Release/net11.0/Sentinel.Contracts.dll --Settings:tests/ci.runsettings
           --TestCaseFilter:"FullyQualifiedName~Sentinel.Contracts.${{ matrix.suite }}"
           --ResultsDirectory:tests/Sentinel.Contracts/TestResults
           --logger:"console;verbosity=detailed"

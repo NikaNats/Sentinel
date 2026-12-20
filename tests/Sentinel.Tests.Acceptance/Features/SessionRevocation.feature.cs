@@ -24,9 +24,9 @@ namespace Sentinel.Tests.Acceptance.Features
         
         private static string[] featureTags = ((string[])(null));
         
-        private static global::Reqnroll.FeatureInfo featureInfo = new global::Reqnroll.FeatureInfo(new global::System.Globalization.CultureInfo("en-US"), "Features", "Continuous Access Evaluation (CAEP) Session Revocation over SSF", "  As an enterprise security administrator\r\n  I want to propagate session revocati" +
-                "on events via Shared Signals Framework (SSF)\r\n  So that compromised user session" +
-                "s are terminated instantly across all gateway endpoints", global::Reqnroll.ProgrammingLanguage.CSharp, featureTags, InitializeCucumberMessages());
+        private static global::Reqnroll.FeatureInfo featureInfo = new global::Reqnroll.FeatureInfo(new global::System.Globalization.CultureInfo("en-US"), "Features", "Continuous Access Evaluation (CAEP) Session Revocation over SSF", "  As an enterprise security administrator\n  I want to propagate session revocatio" +
+                "n events via Shared Signals Framework (SSF)\n  So that compromised user sessions " +
+                "are terminated instantly across all gateway endpoints", global::Reqnroll.ProgrammingLanguage.CSharp, featureTags, InitializeCucumberMessages());
         
         private global::Xunit.Abstractions.ITestOutputHelper _testOutputHelper;
         

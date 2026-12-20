@@ -72,7 +72,7 @@ class ReleasePackagesTests(unittest.TestCase):
             bundle.writestr(f"{package}.nuspec", f'<package xmlns="urn:test"><metadata>'
                             f"<id>{package}</id><version>{version}</version></metadata></package>")
             if assembly:
-                bundle.writestr(f"lib/net10.0/{project}.dll", b"fixture")
+                bundle.writestr(f"lib/net11.0/{project}.dll", b"fixture")
         return path
 
     def test_complete_branch_and_tag(self):

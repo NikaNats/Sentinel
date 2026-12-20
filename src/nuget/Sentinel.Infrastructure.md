@@ -4,7 +4,7 @@
 
 The example generates a disposable key for one process. Store versioned keys in a secret manager and retain old keys for decryption during rotation.
 
-Create a .NET 10 console project, install the package and replace `Program.cs` with the example below.
+Create a .NET 11 console project, install the package and replace `Program.cs` with the example below.
 
 ```sh
 dotnet add package NikaNats.Sentinel.Infrastructure

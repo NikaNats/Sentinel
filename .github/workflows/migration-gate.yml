@@ -72,25 +72,25 @@ jobs:
 
       - name: Run Migration Contract Tests
         run: |
-          dotnet vstest tests/Sentinel.Contracts/bin/Release/net10.0/Sentinel.Contracts.dll --Settings:tests/ci.runsettings \
+          dotnet vstest tests/Sentinel.Contracts/bin/Release/net11.0/Sentinel.Contracts.dll --Settings:tests/ci.runsettings \
             --TestCaseFilter:"FullyQualifiedName~Sentinel.Contracts.Postgres.MigrationCompatibilityContractTests" \
             --logger:"console;verbosity=detailed"
 
       - name: Run Comprehensive Migration Tests
         run: |
-          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
+          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net11.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
             --TestCaseFilter:"FullyQualifiedName~Sentinel.Tests.Integration.Database.ComprehensiveMigrationTests" \
             --logger:"console;verbosity=detailed"
 
       - name: Run Migration Chaos Tests
         run: |
-          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
+          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net11.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
             --TestCaseFilter:"FullyQualifiedName~Sentinel.Tests.Integration.Database.MigrationChaosTests" \
             --logger:"console;verbosity=detailed"
 
       - name: Run Cross-Version Compatibility Tests
         run: |
-          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
+          dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net11.0/Sentinel.Tests.Integration.dll --Settings:tests/ci.runsettings \
             --TestCaseFilter:"FullyQualifiedName~Sentinel.Tests.Integration.Database.CrossVersionCompatibilityTests" \
             --logger:"console;verbosity=detailed"
 

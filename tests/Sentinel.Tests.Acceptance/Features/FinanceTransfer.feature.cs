@@ -24,9 +24,9 @@ namespace Sentinel.Tests.Acceptance.Features
         
         private static string[] featureTags = ((string[])(null));
         
-        private static global::Reqnroll.FeatureInfo featureInfo = new global::Reqnroll.FeatureInfo(new global::System.Globalization.CultureInfo("en-US"), "Features", "High-Value Financial Wire Transfer under FAPI 2.0 Constraints", "  As an authorized corporate officer\r\n  I want to execute a high-value financial " +
-                "transfer\r\n  So that funds are securely moved to a destination account only withi" +
-                "n my cryptographically signed bounds", global::Reqnroll.ProgrammingLanguage.CSharp, featureTags, InitializeCucumberMessages());
+        private static global::Reqnroll.FeatureInfo featureInfo = new global::Reqnroll.FeatureInfo(new global::System.Globalization.CultureInfo("en-US"), "Features", "High-Value Financial Wire Transfer under FAPI 2.0 Constraints", "  As an authorized corporate officer\n  I want to execute a high-value financial t" +
+                "ransfer\n  So that funds are securely moved to a destination account only within " +
+                "my cryptographically signed bounds", global::Reqnroll.ProgrammingLanguage.CSharp, featureTags, InitializeCucumberMessages());
         
         private global::Xunit.Abstractions.ITestOutputHelper _testOutputHelper;
         

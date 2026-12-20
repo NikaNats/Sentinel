@@ -34,7 +34,7 @@ Build in Release. It treats warnings as errors, as CI does.
 Build first, then run the compiled suite with `dotnet vstest`:
 
 ```sh
-dotnet vstest tests/Sentinel.Tests.Unit/bin/Release/net10.0/Sentinel.Tests.Unit.dll
+dotnet vstest tests/Sentinel.Tests.Unit/bin/Release/net11.0/Sentinel.Tests.Unit.dll
 ```
 
 To run one class, add `--TestCaseFilter:"FullyQualifiedName~ClassName"`.
