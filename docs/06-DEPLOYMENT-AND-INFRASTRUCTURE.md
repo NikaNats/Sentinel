@@ -6,13 +6,13 @@
 
 `samples/Sentinel.Sample.MinimalApi/Dockerfile` (syntax `docker/dockerfile:1.7`), the local/test-harness image used by Compose; the file explicitly says it is not a shipping product artifact. It has two stages:
 
-**Stage 1 — build** (`mcr.microsoft.com/dotnet/sdk:11.0.101-noble`):
+**Stage 1 — build** (`mcr.microsoft.com/dotnet/sdk:11.0.101-resolute`):
 1. Installs `ca-certificates`, copies `infra/certs/ca.crt` into `/usr/local/share/ca-certificates/sentinel-ca.crt`, runs `update-ca-certificates` — the CA bundle is *assembled at build time* because the chiseled runtime has no shell.
 2. Copies only `Directory.Build.props`, `Directory.Packages.props`, `global.json`, `.editorconfig`, `src/`, `samples/` (layer-cache friendly).
 3. `dotnet restore --locked-mode samples/Sentinel.Sample.MinimalApi/...` — lock-file enforced (supply-chain reproducibility).
 4. `dotnet publish -c Release --no-restore /p:PublishAot=false /p:UseAppHost=false`.
 
-**Stage 2 — runtime** (`mcr.microsoft.com/dotnet/aspnet:11.0-noble-chiseled`):
+**Stage 2 — runtime** (`mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled`):
 - `ASPNETCORE_URLS=http://+:8080`, `DOTNET_EnableDiagnostics=0`, `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`.
 - Copies the assembled `/etc/ssl/certs/ca-certificates.crt` from the build stage.
 - Runs as the pre-configured non-privileged user **`app` (UID 1654)**; no root operations; `EXPOSE 8080`; `ENTRYPOINT ["dotnet", "Sentinel.Sample.MinimalApi.dll"]`.

@@ -7,7 +7,7 @@
 # ==========================================
 # Stage 1: Compilation and Certificate Assembly
 # ==========================================
-FROM mcr.microsoft.com/dotnet/sdk:11.0.101-noble AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute AS build
 WORKDIR /src
 
 # Install CA certificate tools during the build stage
@@ -41,7 +41,7 @@ RUN dotnet publish samples/Sentinel.Sample.MinimalApi/Sentinel.Sample.MinimalApi
 # ==========================================
 # Stage 2: Standard Runtime (not chiseled) for DAST
 # ==========================================
-FROM mcr.microsoft.com/dotnet/aspnet:11.0-noble AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute AS runtime
 WORKDIR /app
 
 ENV ASPNETCORE_URLS=http://+:8080
