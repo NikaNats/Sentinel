@@ -10,26 +10,26 @@
       },
       "Microsoft.Coyote": {
         "type": "Direct",
-        "requested": "[1.7.11, )",
-        "resolved": "1.7.11",
-        "contentHash": "5nCR6EGlOHG//xD+TlMOlyPwmDXr91AwwenFSdGzhb9tTP1cJIJurCM53aNCLIRf9v0cSSof03/Sf8h0r5B4kQ==",
+        "requested": "[1.8.0, )",
+        "resolved": "1.8.0",
+        "contentHash": "wV571cDj6wGAGH0qeaNdp+/uvHIFRR2ES7i/GTxaVERTKoDAifD88zD5Q5SgFAsOLypvehNkOIagJaxRtHwH3Q==",
         "dependencies": {
-          "Microsoft.Coyote.Actors": "1.7.11",
-          "Microsoft.Coyote.Core": "1.7.11",
-          "Microsoft.Coyote.Test": "1.7.11"
+          "Microsoft.Coyote.Actors": "1.8.0",
+          "Microsoft.Coyote.Core": "1.8.0",
+          "Microsoft.Coyote.Test": "1.8.0"
         }
       },
       "Microsoft.Coyote.Test": {
         "type": "Direct",
-        "requested": "[1.7.11, )",
-        "resolved": "1.7.11",
-        "contentHash": "C/OQquiMnCm7Jsgy/VVVNZ3AsSsu0VbGJIgu89ZqvbDGcgJC13aDgRrX129W0S42fYe8dxl/+ss5GPDwblgTbA==",
+        "requested": "[1.8.0, )",
+        "resolved": "1.8.0",
+        "contentHash": "9Qg86FsPuG/Pg/91YkVdwZj6RkXPBM7rcW5tkj28EbIxjflGv2z7U8xy7ak6E/r9DkIy9D0whlQzEUstCU2zsQ==",
         "dependencies": {
           "Microsoft.ApplicationInsights": "2.20.0",
           "Microsoft.AspNetCore.Http.Abstractions": "2.2.0",
-          "Microsoft.Coyote.Actors": "1.7.11",
-          "Microsoft.Coyote.Core": "1.7.11",
-          "Microsoft.Extensions.DependencyModel": "8.0.0",
+          "Microsoft.Coyote.Actors": "1.8.0",
+          "Microsoft.Coyote.Core": "1.8.0",
+          "Microsoft.Extensions.DependencyModel": "10.0.0",
           "Mono.Cecil": "0.11.4",
           "xunit.abstractions": "2.0.3"
         }
@@ -98,16 +98,16 @@
       },
       "Microsoft.Coyote.Actors": {
         "type": "Transitive",
-        "resolved": "1.7.11",
-        "contentHash": "/24AFFlnc1I+e3WeHfrnJ9PV2kabkPPyZ6vW0LvlImWSrquS7z6i86Y9+pPBsukv6CNkvmjd3qimxyLWRbEijA==",
+        "resolved": "1.8.0",
+        "contentHash": "lJjSY12e10B/eLC2yvyXy2DYoOrRzp2lM9BQJmv8JVdxsDNeLxMQtRhvs4J/z4hUY3T0PVucW6TgQibvCmSHPQ==",
         "dependencies": {
-          "Microsoft.Coyote.Core": "1.7.11"
+          "Microsoft.Coyote.Core": "1.8.0"
         }
       },
       "Microsoft.Coyote.Core": {
         "type": "Transitive",
-        "resolved": "1.7.11",
-        "contentHash": "qIP26Hn+J05pf+a5giP/ljakMFcCi94AuE3A678KrmsVsWkVB+M/3DRq3Zv13rTDclxcJF/WyuTTycKv1BC9Zg=="
+        "resolved": "1.8.0",
+        "contentHash": "0TUxeLATls01DAShJhTOL7V+HgI2uL+rNHZHeaGtAjjOexZPwwMdhNMsOgJv/U6FtNpac3JhkX9CvkQrnojK0A=="
       },
       "Microsoft.EntityFrameworkCore.Analyzers": {
         "type": "Transitive",
@@ -133,8 +133,8 @@
       },
       "Microsoft.Extensions.DependencyModel": {
         "type": "Transitive",
-        "resolved": "8.0.0",
-        "contentHash": "NSmDw3K0ozNDgShSIpsZcbFIzBX4w28nDag+TfaQujkXGazBm+lid5onlWoCBy4VsLxqnnKjEBbGSJVWJMf43g=="
+        "resolved": "10.0.0",
+        "contentHash": "RFYJR7APio/BiqdQunRq6DB+nDB6nc2qhHr77mlvZ0q0BT8PubMXN7XicmfzCbrDE/dzhBnUKBRXLTcqUiZDGg=="
       },
       "Microsoft.Extensions.Diagnostics": {
         "type": "Transitive",

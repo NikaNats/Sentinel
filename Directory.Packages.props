@@ -68,8 +68,8 @@
     <!-- Security & Fuzzing Tools -->
     <PackageVersion Include="SharpFuzz" Version="2.3.0" />
     <PackageVersion Include="SharpFuzz.CommandLine" Version="2.2.0" />
-    <PackageVersion Include="Microsoft.Coyote" Version="1.7.11" />
-    <PackageVersion Include="Microsoft.Coyote.Test" Version="1.7.11" />
+    <PackageVersion Include="Microsoft.Coyote" Version="1.8.0" />
+    <PackageVersion Include="Microsoft.Coyote.Test" Version="1.8.0" />
     <PackageVersion Include="Microsoft.Coyote.CLI" Version="1.7.9" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.12" />
     <PackageVersion Include="Microsoft.Extensions.Caching.Memory" Version="10.0.16" />
