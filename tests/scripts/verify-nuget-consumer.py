@@ -1,4 +1,4 @@
-"""Build and start the packaged quick start in an isolated .NET 10 consumer."""
+"""Build and start the packaged quick start in an isolated .NET 11 consumer."""
 import base64
 import hashlib
 import json

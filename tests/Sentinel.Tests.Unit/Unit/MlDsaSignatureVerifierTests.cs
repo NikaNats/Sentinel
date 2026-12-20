@@ -7,7 +7,7 @@ namespace Sentinel.Tests.Unit.Unit;
 
 /// <summary>
 ///     High-assurance cryptographic unit tests for MlDsaSignatureVerifier.
-///     Validates FIPS 204 ML-DSA signature verification using native .NET 10 APIs.
+///     Validates FIPS 204 ML-DSA signature verification using native .NET 11 APIs.
 /// </summary>
 public sealed class MlDsaSignatureVerifierTests
 {
@@ -21,7 +21,7 @@ public sealed class MlDsaSignatureVerifierTests
             return;
         }
 
-        // Arrange: Generate a real, native .NET 10 ML-DSA-65 key pair (NIST Level 3)
+        // Arrange: Generate a real, native .NET 11 ML-DSA-65 key pair (NIST Level 3)
         using var mldsa = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
         var publicKey = mldsa.ExportMLDsaPublicKey();
 

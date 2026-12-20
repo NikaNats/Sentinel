@@ -12,10 +12,10 @@ for the exact version you deploy.
 
 | Version | Runtime | Status |
 |---------|---------|--------|
-| `1.0.x` | .NET 10 LTS | Supported after publication |
+| `1.0.x` | .NET 11 | Supported after publication |
 | `< 1.0` / older | — | Unsupported |
 
-Only the latest `1.0.x` release line on .NET 10 LTS receives security fixes.
+Only the latest `1.0.x` release line on .NET 11 receives security fixes.
 Older versions are unsupported and should be upgraded. If you are unsure
 which version you are running, run `dotnet package list --include-transitive` in the consuming application.
 
