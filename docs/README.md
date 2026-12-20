@@ -13,9 +13,8 @@ conformance status and production promotion require separate evidence.
 
 The **canonical suite is the numbered series** (`02-…` … `09-…` below).
 Unnumbered topic documents that have no numbered counterpart remain active
-and are listed after it. Superseded predecessors of numbered documents live
-in [`archive/`](archive/) for traceability — do not cite them as current
-guidance. The code is the single source of truth where any document here
+and are listed after it. Superseded predecessors were removed and remain
+available in git history. The code is the single source of truth where any document here
 disagrees with it (see Governance).
 
 ---
@@ -74,21 +73,6 @@ data-flow sections. The committed artifacts are the documented sources
 
 ---
 
-## Archive (superseded — do not cite as current guidance)
-
-`archive/` retains historical artifacts for end-to-end traceability:
-
-| Archived file | Superseded by |
-|---|---|
-| `archive/ARCHITECTURE.md` | [02-ARCHITECTURE.md](./02-ARCHITECTURE.md) |
-| `archive/BUILD_CONFIGURATION_GUIDE.md` | [05-CONFIGURATION-REFERENCE.md](./05-CONFIGURATION-REFERENCE.md) |
-| `archive/COMPLIANCE_AUDIT_MATRIX.md` | [09-COMPLIANCE-AND-TRACEABILITY.md](./09-COMPLIANCE-AND-TRACEABILITY.md) |
-| `archive/SRE_SOC_RUNBOOKS.md` | [08-OPERATIONS-RUNBOOK.md](./08-OPERATIONS-RUNBOOK.md) |
-| `archive/DAST_AND_PENTEST_PROGRAM.md` | [PENTEST_PROGRAM.md](./PENTEST_PROGRAM.md) |
-| `archive/DOCUMENTATION_UPDATE_SUMMARY.md`, `archive/GATE_5_*.md`, `archive/SAMPLE_IMPLEMENTATION_COMPLETE.md` | historical delivery/audit artifacts |
-
----
-
 ## Scope Definition
 
 Sentinel consists of reusable, stateless security modules under `src/` and a reference host under `samples/`:
@@ -116,7 +100,7 @@ Documentation quality rules (same rigor as production code):
 2. **Operationally Actionable:** include copy-pasteable commands and triage steps, not just design theory.
 3. **Transparency on Risks:** be explicit about trade-offs, security bounds, and residual risks.
 4. **Traceability:** maintain exact cross-referencing between specifications, compliance documents, and execution tests.
-5. **Clean History:** keep obsolete materials strictly in `archive/` (see Archive above).
+5. **Clean History:** delete obsolete materials; git history keeps them.
 
 ### Snapshot caveats (disclosed, not guessed)
 

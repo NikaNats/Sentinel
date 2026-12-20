@@ -137,7 +137,7 @@ fix the invocation, not the `.csproj`, and not the tests.
   generate the OpenAPI contract (`/healthz`, `/openapi/v1.json` on :5000).
 - `tests/Sentinel.Tests.Shared` — shared fixtures/helpers for the suites.
 - `docs/` — the numbered series (`02-ARCHITECTURE.md` … `09-…`) is canonical;
-  superseded unnumbered guides live in `docs/archive/` (do not cite them).
+  superseded guides were removed (see git history).
   Diagram HTML under `docs/diagrams/` is generated (gitignored); the
   committed sources are the `*.source.*.json` files.
 
