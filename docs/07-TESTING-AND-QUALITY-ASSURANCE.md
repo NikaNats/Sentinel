@@ -97,7 +97,7 @@ dotnet stryker --config-file ../../stryker-config.json --project Sentinel.DPoP.c
 
 ## 4. Coverage Policy (as documented by the repository)
 
-`docs/CODE_COVERAGE_GUIDE.md`: compliance targets **>80% global line coverage and >90% on critical paths** (NIST SP 800-53 / FAPI 2.0 Advanced / FedRAMP High framing), collected locally with coverlet (`coverlet.collector` 10.0.1) + ReportGenerator, excluding generated artifacts. The guide explicitly states coverage is **not currently enforced as a CI gate** (no `CollectCoverage`/`Threshold` steps in workflows) and marks CI gating as a roadmap item — reproduced here verbatim in spirit to avoid overclaiming.
+`docs/CODE_COVERAGE_GUIDE.md`: compliance targets **>80% global line coverage and >90% on critical paths** (NIST SP 800-53 / FAPI 2.0 Advanced / FedRAMP High framing), collected locally with coverlet (`coverlet.collector` 10.0.1) + ReportGenerator, excluding generated artifacts. Coverage is enforced in CI: each suite uploads Cobertura reports and the `coverage` job in `security-pipeline.yml` runs `tests/scripts/coverage_gate.py reports --enforce`, which fails the build below 80% merged line coverage globally or below 90% on the critical files listed in that script.
 
 ## 5. Security-Test Methodology Highlights
 
@@ -137,7 +137,7 @@ Stack and templates described in [06 §7](./06-DEPLOYMENT-AND-INFRASTRUCTURE.md)
 | Benchmarks | BenchmarkDotNet 0.15.8 |
 | Architecture | TngTech.ArchUnitNET 0.13.3 |
 | Browser E2E | Microsoft.Playwright 1.52.0 |
-| Coverage | coverlet.collector 10.0.1 + ReportGenerator (local; CI gate is roadmap per coverage guide) |
+| Coverage | coverlet.collector 10.0.1 + ReportGenerator; CI gate `tests/scripts/coverage_gate.py --enforce` (80% global, 90% critical files) |
 | Load | k6 + xk6 (custom DPoP extension), k6-operator CRDs |
 | Chaos | LitmusChaos (PodChaos/NetworkChaos/DNSChaos/Workflow), Toxiproxy |
 | DAST | OWASP ZAP (automation plan + policies), Nuclei (10 templates) |

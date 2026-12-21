@@ -416,7 +416,7 @@ The following are implementation/design claims from the repository sample text, 
 ## 🔗 Related Files
 
 - [Sentinel Framework Overview](../../docs/02-ARCHITECTURE.md)
-- [Sample Implementation Report](../../docs/SAMPLE_IMPLEMENTATION_COMPLETE.md)
+- [System Overview](../../docs/01-SYSTEM-OVERVIEW.md)
 - [Security Tests](../../tests/Sentinel.Tests.Unit/)
 - [Endpoint Implementations](../../src/Sentinel.AspNetCore/Endpoints/)
 

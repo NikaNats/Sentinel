@@ -5,6 +5,16 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 
 ## [Unreleased]
 
+### Added
+- `docs/why-sentinel.md`: the RFC 9449 checks Sentinel performs, alternatives, when not to use Sentinel and how to remove it.
+- `GOVERNANCE.md` and `ROADMAP.md`.
+- Startup error codes SNT001–SNT008 documented in the consumer guide's troubleshooting section.
+- Package metadata: copyright, release-notes link and `EnablePackageValidation` for all packages; DPoP/FAPI tags and a clearer description for `NikaNats.Sentinel.AspNetCore`.
+
+### Changed
+- Documentation now states the .NET 11 baseline (SDK 11.0.101) throughout. The system overview moved to `docs/01-SYSTEM-OVERVIEW.md`.
+- Findings F-04, F-05 and F-08 are recorded as resolved; coverage is enforced in CI.
+
 ### Security
 - Logout-all, change password, account deletion and SSF subject revocation no longer log the user out at Keycloak
   when the session list cannot be read; the operation fails so it can be retried, instead of leaving the access

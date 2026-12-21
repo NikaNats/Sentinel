@@ -10,8 +10,8 @@
     <!-- NuGet Package Metadata -->
     <IsPackable>true</IsPackable>
     <PackageId>NikaNats.Sentinel.AspNetCore</PackageId>
-    <Description>ASP.NET Core middleware and extensions for integrating Sentinel OAuth 2.0 &amp; OpenID Connect authentication and authorization into web applications.</Description>
-    <PackageTags>sentinel;aspnetcore;middleware;oauth2;openid;authentication;authorization;</PackageTags>
+    <Description>DPoP (RFC 9449) sender-constrained token validation for ASP.NET Core APIs: proof and replay checks shared through Redis, session revocation, ACR step-up and FAPI 2.0-oriented defaults. Start here.</Description>
+    <PackageTags>sentinel;aspnetcore;middleware;oauth2;openid;authentication;authorization;dpop;rfc9449;fapi;fapi2;sender-constrained;jwt;</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>

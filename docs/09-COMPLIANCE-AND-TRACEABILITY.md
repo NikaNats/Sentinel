@@ -84,7 +84,7 @@ All error bodies are `application/problem+json` with the type-URI catalog in [04
 
 | Control | Evidence |
 |---|---|
-| Pinned toolchain | `global.json` SDK 10.0.302, `rollForward: disable` |
+| Pinned toolchain | `global.json` SDK 11.0.101, `rollForward: disable` |
 | Deterministic, reproducible builds | `ContinuousIntegrationBuild`, `Deterministic` (README build table), `EmbedUntrackedSources` |
 | Locked dependencies | `RestorePackagesWithLockFile=true`; all CI restores `--locked-mode`; single NuGet source with mapping (`nuget.config`) |
 | Transitive CVE pinning | `SSH.NET` forced to 2026.0.0 (CVE-2026-48798 note in `Directory.Packages.props`) |
@@ -122,11 +122,11 @@ Severity scale: **Info** (documented trade-off), **Low** (hardening opportunity)
 | F-01 | Resolved | The sample requires an external pepper outside Development | `SampleSecrets.Create` | Supply 32 random bytes as Base64 in `Sentinel:PrivacyPepper` through a secret provider |
 | F-02 | Resolved | EdDSA is excluded from the DPoP algorithm list | `DpopProofValidator.GloballyAllowedAlgorithms` | Remove EdDSA from existing configurations before upgrading |
 | F-03 | Info | MFA/TOTP + recovery-code endpoints are mapped but return 501 | `AuthEndpoints.cs` (`Produces(StatusCodes.Status501NotImplemented)` ×5) | Documented as stubs; gate client expectations (OpenAPI marks them 501) |
-| F-04 | Info | `docs/02-ARCHITECTURE.md` §4.1 states the failure floor as "e.g. 100ms"; the code constant is `TargetFailureFloorMs = 120` | `DpopValidationMiddleware.cs` vs `docs/02-ARCHITECTURE.md` | Update the repo doc to 120 ms (this suite documents the code value) |
-| F-05 | Info | Code-coverage thresholds (>80%/>90%) are targets, **not** CI-enforced gates — explicitly disclosed by the repository | `docs/CODE_COVERAGE_GUIDE.md` §"Coverage is not currently enforced as a CI gate" | Roadmap item per the guide; add `CollectCoverage`/`Threshold` step when ready |
+| F-04 | Resolved | `docs/02-ARCHITECTURE.md` now states the 120 ms failure floor that matches `TargetFailureFloorMs = 120` | `DpopValidationMiddleware.cs`, `docs/02-ARCHITECTURE.md` | None |
+| F-05 | Resolved | Code-coverage thresholds (80% global, 90% critical files) are enforced in CI | `security-pipeline.yml` job `coverage` → `tests/scripts/coverage_gate.py --enforce` | None; raise thresholds as coverage grows |
 | F-06 | Info | `DPoPOptions.RequireNonce` defaults to `false` (nonce enforced on challenge rather than always-required) | `DPoPOptions.cs` | For FAPI Advanced deployments consider `true`; Helm prod currently ships defaults + algorithm pins only |
 | F-07 | Info | Local compose stack ships well-known dev credentials (`postgres/postgres`, Keycloak `admin/admin`) and the DAST dance script embeds a DAST-realm client secret | `docker-compose.yml`, `scripts/dpop-dance.sh` (`sentinel-dast-scanner` secret) | Dev/DAST-only by design (ephemeral realms, isolated stack); never reuse in shared environments — TruffleHog gate covers source hygiene |
-| F-08 | Info | `Makefile` content was not machine-readable in the provided snapshot (recorded binary); make-target documentation derives from README | Snapshot artifact | Re-export `Makefile` as UTF-8 text in the next snapshot |
+| F-08 | Resolved | `Makefile` is plain UTF-8 text and documents the make targets | `Makefile` | None |
 
 ## 5. Compliance Framework Cross-Reference (repository artifact map)
 
