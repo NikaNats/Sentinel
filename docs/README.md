@@ -3,7 +3,7 @@
 [Install the NuGet packages and migrate an existing API](nuget-adoption.md)
 
 > **Document ID**: DOC-0001
-> **Code Baseline**: .NET 11.0 (SDK 11.0.101)
+> **Code Baseline**: .NET 10 (LTS) and .NET 11 libraries, built with SDK 11.0.101
 > **Architecture**: Modular security platform with decoupled Hexagonal (Ports & Adapters) integration surface
 
 This folder is the documentation suite for Sentinel's runtime behavior,

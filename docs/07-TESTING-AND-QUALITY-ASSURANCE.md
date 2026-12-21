@@ -87,11 +87,11 @@ Local pipeline replay: `tests/scripts/run-pipeline-locally.ps1`.
 
 ## 3. Mutation Testing Gate (Stryker.NET)
 
-Five packages decide whether a request is accepted, and each has its own Stryker config with the same settings: test-runner **MTP**, `mutation-level: Advanced`, coverage-analysis off, reporters dots/html/cleartext/markdown, and **thresholds high 95 / low 90 / break 90** — a score below 90 fails. Mutators exclude logging/trace/exception-ctor/`WipeKey`/diagnostics methods and non-logic files (`*Extensions.cs`, `*Options.cs`, `GlobalUsings.cs`, `*.g.cs`, `*JsonContext.cs`).
+Five packages decide whether a request is accepted, and each has its own Stryker config with the same settings: test-runner **MTP**, `mutation-level: Advanced`, `coverage-analysis: perTestInIsolation` (with `off`, a full DPoP run reported mutants as killed that survive when tested on their own, so it showed 99.64% instead of 91%), target framework `net11.0`, reporters dots/html/cleartext/markdown, and **thresholds high 95 / low 90 / break 90** — a score below 90 fails. Mutators exclude logging/trace/exception-ctor/`WipeKey`/diagnostics methods and non-logic files (`*Extensions.cs`, `*Options.cs`, `GlobalUsings.cs`, `*.g.cs`, `*JsonContext.cs`).
 
 | Package | Config | Run from | Score (2026-12-21, SDK 11.0.101) |
 | --- | --- | --- | ---: |
-| `Sentinel.DPoP` | `stryker-config.json` | `tests/Sentinel.Tests.DPoP/` | 99.64% |
+| `Sentinel.DPoP` | `stryker-config.json` | `tests/Sentinel.Tests.DPoP/` | 97.86% |
 | `Sentinel.Session` | `build/stryker/stryker-session.json` | `tests/Sentinel.Tests.Session/` | 100% |
 | `Sentinel.SSF` | `build/stryker/stryker-ssf.json` | `tests/Sentinel.Tests.SSF/` | 99.09% |
 | `Sentinel.SdJwt` | `build/stryker/stryker-sdjwt.json` | `tests/Sentinel.Tests.Unit/` (filter `SdJwt`) | 96.05% |

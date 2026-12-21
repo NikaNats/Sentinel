@@ -12,7 +12,7 @@
 #
 # For EKS/AKS: push to a registry (e.g. ghcr.io/<org>/k6-dpop) and point the
 # CRD runner.image + imagePullPolicy: Always at it.
-FROM golang:1.27 AS builder
+FROM golang:1.27@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS builder
 
 ARG XK6_VERSION=v1.4.9
 
@@ -27,7 +27,7 @@ RUN go mod download
 RUN k6_version=$(go list -mod=readonly -m -f '{{.Version}}' go.k6.io/k6) && \
     xk6 build "${k6_version:?}" --with github.com/sentinel/xk6-dpop=/src/xk6-dpop --output /k6
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 # k6 verifies TLS chains with the system CA bundle; distroless-static ships
 # none, so carry it over from the builder image.
 # checkov:skip=CKV_DOCKER_2:Ephemeral k6 load-test runner; health verified by k6 CLI exit code, not HTTP endpoint.

@@ -1,6 +1,6 @@
 # Sentinel
 
-Sender-constrained token validation for ASP.NET Core (.NET 11): DPoP (RFC 9449) proof validation with nonces
+Sender-constrained token validation for ASP.NET Core on .NET 10 (LTS) and .NET 11: DPoP (RFC 9449) proof validation with nonces
 and replay detection, mTLS certificate binding (RFC 8705), session revocation, ACR step-up, idempotency and
 Shared Signals (SSF/CAEP) receivers. Keycloak is the reference authorization server; Redis holds replay and
 nonce state. The resource server requires Redis for proof replay checks.
@@ -28,7 +28,7 @@ with the key that was used to obtain the token. Disable automatic redirects.
 
 ## Minimal host
 
-Use a new .NET 11 ASP.NET Core API with one HTTPS OIDC issuer and a TLS-enabled Redis instance.
+Use a new .NET 10 or .NET 11 ASP.NET Core API with one HTTPS OIDC issuer and a TLS-enabled Redis instance.
 
 ```bash
 dotnet add package NikaNats.Sentinel.AspNetCore

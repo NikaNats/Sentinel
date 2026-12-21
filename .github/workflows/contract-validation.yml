@@ -40,7 +40,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install PyYAML (baseline generator dependency)
-        run: pip install PyYAML
+        run: pip install --require-hashes -r build/requirements/pyyaml.txt
 
       - name: Regenerate baseline (PREVIEWED generator pipeline)
         run: python3 scripts/generate_openapi_baseline.py
@@ -49,7 +49,7 @@ jobs:
         run: |
           git diff --exit-code tests/Sentinel.Contracts/OpenApi/Baselines/v1-baseline.json \
             && echo "baseline is in sync" \
-            || echo "::error::OPENAPI_3_1.yaml changed without regenerating v1-baseline.json (run scripts/generate_openapi_baseline.py)"
+            || { echo "::error::OPENAPI_3_1.yaml changed without regenerating v1-baseline.json (run scripts/generate_openapi_baseline.py)"; exit 1; }
 
   contract-tests:
     name: Contract Tests (${{ matrix.suite }})

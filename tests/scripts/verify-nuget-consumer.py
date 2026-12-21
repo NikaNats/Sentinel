@@ -1,4 +1,4 @@
-"""Build and start the packaged quick start in an isolated .NET 11 consumer."""
+"""Build and start the packaged quick start in isolated .NET 10 and .NET 11 consumers."""
 import base64
 import hashlib
 import json
@@ -15,6 +15,7 @@ from xml.sax.saxutils import escape
 from zipfile import ZipFile
 
 feed = Path(sys.argv[1]).resolve(strict=True)
+frameworks = ("net10.0", "net11.0")
 package = "NikaNats.Sentinel.AspNetCore"
 archive, = feed.glob(f"{package}.*.nupkg")
 version = archive.name[len(package) + 1:-len(".nupkg")]
@@ -58,7 +59,7 @@ def verify_consumers(work, env):
             for dep in dependencies)
         (folder / f"{name}.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
+    <TargetFrameworks>{";".join(frameworks)}</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <AssemblyName>Consumer.{name}</AssemblyName>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -88,11 +89,12 @@ foreach (string name in args)
         cached = work / "packages" / f"nikanats.{name.lower()}" / version.lower() / filename.lower()
         if cached.read_bytes() != (feed / filename).read_bytes():
             raise ValueError(f"Unexpected package contents for {name}")
-    for name in [*names, "Combined"]:
-        dll = work / name / "bin/Release/net11.0" / f"Consumer.{name}.dll"
-        dependencies = names if name == "Combined" else [name]
-        subprocess.run(["dotnet", str(dll), *dependencies], cwd=dll.parent, env=env,
-                       check=True, timeout=30)
+    for framework in frameworks:
+        for name in [*names, "Combined"]:
+            dll = work / name / "bin/Release" / framework / f"Consumer.{name}.dll"
+            dependencies = names if name == "Combined" else [name]
+            subprocess.run(["dotnet", str(dll), *dependencies], cwd=dll.parent, env=env,
+                           check=True, timeout=30)
 
 
 with tempfile.TemporaryDirectory(prefix="sentinel-consumer-") as directory:
@@ -121,7 +123,7 @@ with tempfile.TemporaryDirectory(prefix="sentinel-consumer-") as directory:
     verify_consumers(work, env)
     (root / "Consumer.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
+    <TargetFrameworks>{";".join(frameworks)}</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -176,13 +178,15 @@ with tempfile.TemporaryDirectory(prefix="sentinel-consumer-") as directory:
             env["SSL_CERT_FILE"] = "/cert.pem"
             keys = ["Sentinel__Redis__EndPoint", "Sentinel__Redis__Password", "Sentinel__PrivacyPepper",
                     "SSL_CERT_FILE", "Logging__LogLevel__Default"]
-            subprocess.run(["docker", "run", "--rm", "--network", f"container:{container}",
-                            "-v", f"{root / 'bin/Release/net11.0'}:/app:ro", "-w", "/app",
-                            "-v", f"{cert}:/cert.pem:ro", *[f"--env={k}" for k in keys],
-                            "mcr.microsoft.com/dotnet/aspnet:11.0", "dotnet", "Consumer.dll"],
-                           env=env, check=True, timeout=120)
+            for framework in frameworks:
+                subprocess.run(["docker", "run", "--rm", "--network", f"container:{container}",
+                                "-v", f"{root / 'bin/Release' / framework}:/app:ro", "-w", "/app",
+                                "-v", f"{cert}:/cert.pem:ro", *[f"--env={k}" for k in keys],
+                                f"mcr.microsoft.com/dotnet/aspnet:{framework.removeprefix('net')}",
+                                "dotnet", "Consumer.dll"], env=env, check=True, timeout=120)
         else:
-            run("bin/Release/net11.0/Consumer.dll")
+            for framework in frameworks:
+                run(f"bin/Release/{framework}/Consumer.dll")
     finally:
         subprocess.run(["docker", "rm", "-f", container], check=True)
-    print(f"Verified {package} {version} from {feed}")
+    print(f"Verified {package} {version} on {' and '.join(frameworks)} from {feed}")

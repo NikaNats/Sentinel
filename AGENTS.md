@@ -1,6 +1,6 @@
 # Sentinel — notes for coding agents
 
-Sentinel is a .NET 11 security/identity library suite (FAPI 2.0, DPoP, SD-JWT,
+Sentinel is a .NET 10 (LTS) and .NET 11 security/identity library suite (FAPI 2.0, DPoP, SD-JWT,
 RAR, SSF, sessions) shipped as NuGet packages. Solution: `Sentinel.slnx`
 (15 packable `src/` libraries, test suites under `tests/`, one sample app).
 

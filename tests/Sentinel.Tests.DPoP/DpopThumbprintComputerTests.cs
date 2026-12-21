@@ -1,3 +1,4 @@
+using System.Text;
 using Xunit;
 
 namespace Sentinel.Tests.DPoP;
@@ -144,5 +145,56 @@ public class DpopThumbprintComputerTests
 
         // Assert
         thumbprint1.Should().Be(thumbprint2);
+    }
+
+    /// <summary>
+    ///     A thumbprint is the token's key binding, so its exact value matters. RSA is the RFC 7638 §3.1 vector; the EC
+    ///     value was computed with the jose library and the ML-DSA value from its canonical JSON.
+    /// </summary>
+    [Theory]
+    [InlineData(
+        """{"kty":"RSA","n":"0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw","e":"AQAB","alg":"RS256","kid":"2011-04-29"}""",
+        "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs")]
+    [InlineData(
+        """{"y":"y77t-RvAHRKTsSGdIYUfweuOvwrvDD-Q3Hv5J0fSKbE","x":"WKn-ZIGevcwGIyyrzFoZNBdaq9_TsqzGl96oc0CWuis","kty":"EC","crv":"P-256","use":"sig"}""",
+        "qT5yKRo0isoECLGe0-hJJux4iMROawVfs8LFcQ2Aveo")]
+    [InlineData(
+        """{"x":"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrst","kty":"ML-DSA","alg":"ML-DSA-65"}""",
+        "91XjjXATgKXGTo8JdCITd_F--13FOHr7uQSSml6T-E4")]
+    public void Compute_ReturnsTheExactThumbprint(string jwk, string expected)
+    {
+        using var doc = JsonDocument.Parse(jwk);
+
+        _computer.Compute(doc.RootElement).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("""{"kty":"EC","crv":null,"x":null,"y":null}""", """{"crv":"","kty":"EC","x":"","y":""}""")]
+    [InlineData("""{"kty":"RSA","e":null,"n":null}""", """{"e":"","kty":"RSA","n":""}""")]
+    [InlineData("""{"kty":"ML-DSA","x":null}""", """{"kty":"ML-DSA","x":""}""")]
+    public void Compute_TreatsNullMembersAsEmpty(string jwk, string canonical)
+    {
+        using var doc = JsonDocument.Parse(jwk);
+
+        _computer.Compute(doc.RootElement).Should()
+            .Be(Base64UrlEncoder.Encode(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))));
+    }
+
+    [Theory]
+    [InlineData("""{"kty":"OKP","crv":"Ed25519","x":"a","y":"b"}""")]
+    [InlineData("""{"kty":"oct","e":"AQAB","n":"a"}""")]
+    [InlineData("""{"kty":"oct","x":"a"}""")]
+    [InlineData("""{"crv":"P-256","x":"a","y":"b"}""")]
+    [InlineData("""{"kty":"EC","x":"a","y":"b"}""")]
+    [InlineData("""{"kty":"EC","crv":"P-256","y":"b"}""")]
+    [InlineData("""{"kty":"EC","crv":"P-256","x":"a"}""")]
+    [InlineData("""{"kty":"RSA","n":"a"}""")]
+    [InlineData("""{"kty":"RSA","e":"AQAB"}""")]
+    [InlineData("""{"kty":"ML-DSA"}""")]
+    public void Compute_ReturnsEmpty_WhenTheKeyTypeAndItsMembersDoNotMatch(string jwk)
+    {
+        using var doc = JsonDocument.Parse(jwk);
+
+        _computer.Compute(doc.RootElement).Should().BeEmpty();
     }
 }

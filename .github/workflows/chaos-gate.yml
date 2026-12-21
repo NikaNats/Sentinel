@@ -144,7 +144,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/chaos"
           source "$RUNNER_TEMP/chaos/bin/activate"
-          pip install PyYAML==6.0.3
+          pip install --require-hashes -r build/requirements/pyyaml.txt
           CHAOS_CRL_PATH="$RUNNER_TEMP/ca.crl" MODE=stack SENTINEL_API_IMAGE=sentinel-api:chaos \
             bash tests/scripts/chaos-provision.sh
 

@@ -125,7 +125,7 @@ From `Directory.Packages.props` (Central Package Management, `ManagePackageVersi
 | Component | Pinned version | Evidence |
 |---|---|---|
 | .NET SDK | 11.0.101 (`rollForward: disable`) | `global.json` |
-| Target framework | `net11.0` (all projects) | `Directory.Build.props` |
+| Target framework | `net10.0` and `net11.0` (all `src/` libraries); `net11.0` (hosts and most tests) | each `.csproj` |
 | ASP.NET Core platform packages | 10.0.10 (`Microsoft.AspNetCore.Authentication.JwtBearer`, `.Certificate`, `Microsoft.AspNetCore.OpenApi`, `Mvc.Testing`) | `Directory.Packages.props` |
 | Microsoft.IdentityModel.* | 8.19.2 (`Tokens`, `JsonWebTokens`, `Protocols`, `Protocols.OpenIdConnect`, `System.IdentityModel.Tokens.Jwt`) | `Directory.Packages.props` |
 | EF Core + Npgsql | 10.0.10 / Npgsql 10.0.3 (`Npgsql.EntityFrameworkCore.PostgreSQL`) | `Directory.Packages.props` |

@@ -1,10 +1,10 @@
-# Adopt Sentinel in a .NET 11 API
+# Adopt Sentinel in a .NET 10 or .NET 11 API
 
 Use this profile for one HTTPS issuer and clients that can sign a proof per request. The API validates access tokens. Keep login, enrollment, account recovery, identity records and token issuance with your identity provider. The application owns permissions, tenant isolation and business transactions. Compliance also needs deployment evidence and organizational controls.
 
 ## Five-minute check with built packages
 
-With .NET 11, Python 3, Docker, OpenSSL and an existing directory of all 15 matching packages, run this from the checkout for that version. The test starts a disposable Redis container, creates local keys and uses temporary credentials. It needs access to NuGet.org for third-party dependencies.
+With the .NET 11 SDK, the .NET 10 runtime, Python 3, Docker, OpenSSL and an existing directory of all 15 matching packages, run this from the checkout for that version. The test starts a disposable Redis container, creates local keys and uses temporary credentials. It needs access to NuGet.org for third-party dependencies.
 
 ```sh
 python tests/scripts/verify-nuget-consumer.py ./artifacts/nuget
@@ -36,7 +36,7 @@ Inject `NuGetPackageSourceCredentials_sentinel` from a credential store with val
 `Username=YOUR_LOGIN;Password=YOUR_READ_TOKEN;ValidAuthenticationTypes=Basic`.
 Use a [GitHub Packages credential](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-nuget-registry) with package read access. Use an empty package cache for the initial verification.
 
-In a .NET 11 web project set SENTINEL_VERSION to the verified version without a leading v. For a shell supporting POSIX parameter expansion run
+In a .NET 10 or .NET 11 web project set SENTINEL_VERSION to the verified version without a leading v. For a shell supporting POSIX parameter expansion run
 
 ```sh
 dotnet add package NikaNats.Sentinel.AspNetCore --version "[${SENTINEL_VERSION:?Set the verified release version}]"
@@ -51,6 +51,7 @@ Commit packages.lock.json. Copy the [minimal host and settings](../src/README.nu
 | Provider or token profile | Evidence and decision |
 | --- | --- |
 | Keycloak 26.6.4 | Reference deployment. Exercise the exact realm and client in staging. Check the access-token signing algorithm, DPoP binding and claim mappers. |
+| [node-oidc-provider](https://github.com/panva/node-oidc-provider) 9.16.2 | Sign-in with PKCE, DPoP binding, nonce rotation, replay, audience and signature checks run in CI against the unmodified Quick Start ([interop test](../tests/interop/README.md)). Logout, SSF and key rotation at the issuer are not covered. |
 | Other OIDC issuers, including Entra ID, Auth0 and Okta | No provider-specific qualification here. Check the actual tenant and grant against every requirement below before adoption. |
 | Opaque tokens, Bearer-only clients or RS256-only access tokens | Incompatible with the one-package profile. Plan a separate integration or change the issuer and client profile before cutover. |
 | Multiple issuers or existing custom authentication schemes | Use lower-level registrations and explicit policies. The Quick Start owns the Bearer scheme and default and fallback policies. |
@@ -116,7 +117,7 @@ Add `--linux` to the probe command to run the consumer in the ASP.NET 11 contain
 
 ## Individual examples and migration
 
-Each example runs in a new .NET 11 project with one direct package reference. Use the version approved for your environment. The [host example](../src/README.nuget.md) exercises the HTTPS resource server. The smaller examples check individual contracts and do not provision external services.
+Each example runs in a new .NET 10 or .NET 11 project with one direct package reference. Use the version approved for your environment. The [host example](../src/README.nuget.md) exercises the HTTPS resource server. The smaller examples check individual contracts and do not provision external services.
 
 * [Application](../src/nuget/Sentinel.Application.md)
 * [Domain](../src/nuget/Sentinel.Domain.md)

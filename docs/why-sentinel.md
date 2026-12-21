@@ -1,16 +1,16 @@
 # Why Sentinel, and when not to use it
 
-This page helps you decide whether Sentinel fits your API. It compares Sentinel with the realistic alternatives and lists the cases where you should pick something else.
+This page helps you decide whether Sentinel fits your API. It compares Sentinel with the realistic alternatives (checked on 2026-12-21) and lists the cases where you should pick something else.
 
 ## The problem
 
 A stolen bearer token works for anyone who holds it. DPoP ([RFC 9449](https://www.rfc-editor.org/rfc/rfc9449)) binds an access token to a key that the client holds, so the API can reject a token that arrives without a fresh signature from that key. FAPI 2.0 requires sender-constrained tokens for exactly this reason.
 
-ASP.NET Core's `JwtBearer` handler validates the token itself. It does not validate DPoP proofs out of the box (checked against .NET 10; check the release notes of the .NET version you run). A resource server therefore has to add the proof checks on its own.
+ASP.NET Core's `JwtBearer` handler validates the token itself. It does not validate DPoP proofs (checked against .NET 11; the request is [dotnet/aspnetcore#58016](https://github.com/dotnet/aspnetcore/issues/58016)). A resource server has to add the proof checks itself, build them on a validator such as `Microsoft.IdentityModel.Dpop`, or use a package that wires them into the pipeline.
 
 ## What a resource server must check
 
-RFC 9449 §4.3 and §7 require the API to check every request. A hand-written implementation must cover at least the following, and must share replay state across every replica of the API.
+RFC 9449 §4.3 and §7 require the API to check every request. Any implementation must cover at least the following, and must share replay state across every replica of the API.
 
 | Check | Sentinel |
 | --- | --- |
@@ -28,15 +28,37 @@ RFC 9449 §4.3 and §7 require the API to check every request. A hand-written im
 | Downgrade from `DPoP` to `Bearer` refused for bound tokens | Yes, DPoP is the default and fallback policy |
 | Fail closed when the replay store is unavailable | Yes (HTTP 503) |
 
-In this repository the DPoP validator, its middleware and the Redis stores take about 1,800 lines of C#, covered by about 1,300 lines of dedicated DPoP tests plus DPoP cases in the unit and security suites, a SharpFuzz target and Stryker mutation testing that fails CI below 90% (the DPoP package scores 99.6%). Full proof validation costs about 0.23 ms of CPU, 2.6 times a bare signature check (see [performance](performance.md)). A host adds four lines of code and one configuration section (see the [README](../README.md#add-sentinel-to-an-api)).
+A host adds four lines of code and one configuration section (see the [README](../README.md#add-sentinel-to-an-api)). The DPoP code has dedicated tests, a SharpFuzz target and Stryker mutation testing that fails CI below 90% (the DPoP package scores 97.9%).
+
+## Sentinel or Microsoft's validator?
+
+[Microsoft.IdentityModel.Dpop](https://www.nuget.org/packages/Microsoft.IdentityModel.Dpop) is a good, MIT-licensed proof validator from the team behind the ASP.NET Core token handlers. It covers the proof rows of the table above and fails closed when no replay protection is configured. It is a building block: it has no ASP.NET Core middleware, no shared replay store and no nonce issuance (checked in version 8.25.0).
+
+We built the missing part to see what it takes: [`HandBuiltDpop.cs`](../tests/Sentinel.Benchmarks/HandBuiltDpop.cs), about 60 lines of code without comments and braces. **If you only need proof validation and replay detection, those lines may be all you need, and Microsoft maintains the hard part.**
+
+| | JwtBearer + `Microsoft.IdentityModel.Dpop` + about 60 lines | Sentinel |
+| --- | --- | --- |
+| Proof, `ath` and `cnf.jkt` validation | Yes | Yes |
+| Replay detection across replicas | Yes, the Redis store is part of those lines | Included |
+| Server nonces, issued and rotated | You write them | Included, on by default |
+| 503 instead of 401 or 500 when Redis is down | You write it | Included |
+| Session and user revocation, logout | You write it | Included |
+| Step-up (`acr`), RAR, SD-JWT, SSF/CAEP | Not covered | Optional modules |
+| CPU per validated proof | 0.26 ms | 0.27 ms |
+| Whole request in memory, including the client's signature | 1.04 ms | 1.15 ms |
+| Maintainer | Microsoft | One person |
+
+The timings are from [performance](performance.md); the difference is within the noise for the validator and about 10% for the whole request. Choose Sentinel for the rows below the first two, not for speed.
 
 ## Alternatives
 
 | Option | Choose it when | Trade-off |
 | --- | --- | --- |
-| **Sentinel** | You need DPoP on ASP.NET Core under a permissive license, with replay state shared across replicas, session revocation and step-up in one place. | Young project with one maintainer. Keycloak is the only qualified issuer. Not FAPI-certified. Requires Redis with TLS. |
+| **Sentinel** | You need DPoP on ASP.NET Core under a permissive license, with replay state shared across replicas, session revocation and step-up in one place. | Young project with one maintainer. Tested issuers: Keycloak and node-oidc-provider. Not FAPI-certified. Requires Redis with TLS. |
+| [Microsoft.IdentityModel.Dpop](https://www.nuget.org/packages/Microsoft.IdentityModel.Dpop) | You need proof validation and are willing to own the pipeline code around it. | No middleware, shared replay store or nonce issuance. See the comparison above. |
 | [Duende.AspNetCore.Authentication.JwtBearer](https://www.nuget.org/packages/Duende.AspNetCore.Authentication.JwtBearer) | You already run Duende IdentityServer, or you want the most widely used .NET DPoP API package. | Source-available, not open source. Production use needs a Duende license (a free Community Edition exists for qualifying organizations). DPoP only, no session revocation or SSF receiver. |
-| An identity provider's own API SDK | You use one hosted provider and its SDK supports DPoP for APIs. | Ties the API to that provider. Check its maturity and DPoP coverage. |
+| [Auth0.AspNetCore.Authentication.Api](https://www.nuget.org/packages/Auth0.AspNetCore.Authentication.Api) | Auth0 is your issuer. Apache-2.0, with DPoP modes for gradual migration (allowed, required, disabled). | Ties the API to Auth0. |
+| [AspNet.KeyCloak.DPoP](https://www.nuget.org/packages/AspNet.KeyCloak.DPoP) | You use Keycloak on .NET 10 and want a small Apache-2.0 package. | Its documentation does not mention a replay store. Check that before you rely on it. |
 | Gateway enforcement | DPoP is enforced at an API gateway or service mesh that you already operate. | The API must trust the gateway hop. Step-up and revocation still need application context. |
 | Hand-written checks on top of `JwtBearer` | You need a narrow subset and can own the cryptographic review. | Every row of the table above, distributed replay state and long-term maintenance are yours. |
 | Bearer tokens only | Short-lived tokens, private network, low value. | Any leaked token can be replayed until it expires. |
@@ -48,8 +70,9 @@ In this repository the DPoP validator, its middleware and the Redis stores take 
 - You cannot run Redis with TLS. Replay and nonce state must be shared, so plain-text or in-process stores are refused.
 - You need a FAPI conformance certificate today. Sentinel targets FAPI 2.0 but has no OpenID Foundation certification.
 - You need a vendor support contract or a guaranteed response time. Support is best effort (see [SUPPORT.md](../SUPPORT.md)).
-- Your issuer is not Keycloak and you cannot test it yourself. Other issuers are not qualified here (see [provider compatibility](nuget-adoption.md#provider-compatibility)).
-- You need .NET versions older than .NET 11. Only `net11.0` is built.
+- You need only proof validation and replay detection. Microsoft's validator with a small Redis store is less to depend on.
+- Your issuer is neither Keycloak nor node-oidc-provider and you cannot test it yourself. Other issuers are not qualified here (see [provider compatibility](nuget-adoption.md#provider-compatibility)).
+- You need .NET 9 or older. Only `net10.0` and `net11.0` are built.
 
 ## Exit strategy
 

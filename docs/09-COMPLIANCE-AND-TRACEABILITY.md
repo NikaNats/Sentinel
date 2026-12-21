@@ -141,7 +141,7 @@ Severity scale: **Info** (documented trade-off), **Low** (hardening opportunity)
 | Pentest governance | `docs/PENTEST_PROGRAM.md`, `docs/PENTEST_ROE_SENTINEL.md`, `docs/PENTEST_ROE_TEMPLATE.md`, `pentest-gate.yml` |
 | DAST governance | `docs/PENTEST_PROGRAM.md`, `dast-release-gate.yml` |
 | Conformance evidence | `docs/OIDF_FAPI_CONFORMANCE_RUNBOOK.md`, `fapi-conformance-gate.yml` |
-| Packaging hardening history | `docs/archive/GATE_5_FINAL_REPORT.md`, `docs/archive/GATE_5_PACKAGING_HARDENING.md` |
+| Package verification | `tests/scripts/release_packages.py`, `tests/scripts/verify_symbols.py`, `tests/scripts/verify-nuget-consumer.py` |
 | Spec-driven delivery audit trail | `.specify/specs|plans|tasks/*`, `.specify/memory/constitution.md` |
 
 ## 6. Auditor's Verification Path (reproduce key claims locally)

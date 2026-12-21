@@ -6,6 +6,11 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 ## [Unreleased]
 
 ### Added
+- All packages now target .NET 10 (LTS) as well as .NET 11.
+- `samples/Sentinel.Sample.LocalDemo`: shows the DPoP checks with one `dotnet run`, without Docker, Redis or an identity provider.
+- CI signs in at node-oidc-provider and calls the unmodified quick start, as the second tested issuer after Keycloak.
+- Benchmarks against `Microsoft.IdentityModel.Dpop`, for the validator and for a whole ASP.NET Core request. `docs/why-sentinel.md` explains when Microsoft's validator is enough.
+- CodeQL analysis. CI base images and Python tools are pinned by hash and updated by Dependabot.
 - `docs/why-sentinel.md`: the RFC 9449 checks Sentinel performs, alternatives, when not to use Sentinel and how to remove it.
 - `GOVERNANCE.md` and `ROADMAP.md`.
 - `docs/performance.md` with BenchmarkDotNet results, including a signature-only baseline for DPoP validation.
@@ -18,6 +23,8 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 - SD-JWT key binding no longer lists EdDSA or OKP holder keys as accepted. They could never verify, because the token handler has no OKP key support; such presentations are now rejected with a clear message instead of a signature failure.
 - Benchmarks run in-process, so they work on .NET 11 (BenchmarkDotNet 0.15.8 could not build an out-of-process project for `net11.0`); the SD-JWT benchmark no longer crashes in setup.
 - Documentation now states the .NET 11 baseline (SDK 11.0.101) throughout. The system overview moved to `docs/01-SYSTEM-OVERVIEW.md`.
+- The mutation gate runs tests in isolation. It had overstated the DPoP score (99.6% reported, 91% real). New tests assert exact RFC 7638 thumbprints and bring the real score to 97.9%.
+- The OpenAPI baseline check now fails when the baseline is out of date. Before, it only printed an error.
 - Findings F-04, F-05 and F-08 are recorded as resolved; coverage is enforced in CI.
 
 ### Security
@@ -44,7 +51,9 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 - Back-channel logout without `sid` returns 400 when no `ISubjectRevocationStore` is registered, and 503 when the
   store is unavailable, so the identity provider retries.
 
-## [1.0.0] - 2026-10-20
+## [1.0.0] - 2026-10-20 (prepared, not published)
+
+This version was never tagged or published to NuGet.org. The first public release will include these entries and everything under Unreleased.
 
 ### Added
 - `AddSentinelJwtBearer(authority, audience, configure)` and `SentinelJwtBearerEvents.Create()`: strict JwtBearer

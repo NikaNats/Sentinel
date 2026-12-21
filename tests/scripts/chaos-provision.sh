@@ -148,9 +148,9 @@ EOF
   CONN="Host=localhost;Port=5432;Database=sentinel_dev;Username=postgres;Password=postgres"
   [ -f .config/dotnet-tools.json ] && dotnet tool restore >/dev/null
   dotnet restore Sentinel.slnx --locked-mode
-  dotnet ef database update --project src/Sentinel.EntityFrameworkCore \
+  dotnet ef database update --framework net11.0 --project src/Sentinel.EntityFrameworkCore \
     --context SentinelSecurityDbContext --connection "$CONN"
-  dotnet ef database update --project src/Sentinel.Infrastructure \
+  dotnet ef database update --framework net11.0 --project src/Sentinel.Infrastructure \
     --startup-project "$EF_STARTUP" --context SentinelDbContext --connection "$CONN"
 
   echo "==> [6/6] wait for sentinel-api readiness"

@@ -64,7 +64,7 @@ class ReleasePackagesTests(unittest.TestCase):
             if i:
                 self.pack(i)
 
-    def pack(self, index, version="1.0.0", assembly=True):
+    def pack(self, index, version="1.0.0", assembly=True, frameworks=("net10.0", "net11.0")):
         project = f"Sentinel.{index}"
         package = f"NikaNats.{project}"
         path = self.feed / f"{package}.{version}.nupkg"
@@ -72,7 +72,8 @@ class ReleasePackagesTests(unittest.TestCase):
             bundle.writestr(f"{package}.nuspec", f'<package xmlns="urn:test"><metadata>'
                             f"<id>{package}</id><version>{version}</version></metadata></package>")
             if assembly:
-                bundle.writestr(f"lib/net11.0/{project}.dll", b"fixture")
+                for framework in frameworks:
+                    bundle.writestr(f"lib/{framework}/{project}.dll", b"fixture")
         return path
 
     def test_complete_branch_and_tag(self):
@@ -89,6 +90,16 @@ class ReleasePackagesTests(unittest.TestCase):
         with ZipFile(archive, "a") as package:
             package.writestr("buildTransitive/Unexpected.targets", b"changed")
         self.assertNotEqual(original, payload(archive))
+
+    def test_every_target_framework_is_required(self):
+        self.pack(0, frameworks=("net11.0",))
+        with self.assertRaisesRegex(ValueError, "Missing assembly"):
+            verify(self.feed, "refs/tags/v1.0.0", self.src)
+
+    def test_unexpected_target_framework(self):
+        self.pack(0, frameworks=("net9.0", "net10.0", "net11.0"))
+        with self.assertRaisesRegex(ValueError, "Unexpected assembly"):
+            verify(self.feed, "refs/tags/v1.0.0", self.src)
 
     def test_wrong_tag(self):
         self.pack(0)

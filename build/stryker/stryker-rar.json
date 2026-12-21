@@ -2,9 +2,10 @@
   "$schema": "https://json.schemastore.org/stryker-config",
   "stryker-config": {
     "project": "Sentinel.Rar.csproj",
+    "target-framework": "net11.0",
     "test-runner": "MTP",
     "mutation-level": "Advanced",
-    "coverage-analysis": "off",
+    "coverage-analysis": "perTestInIsolation",
     "disable-bail": false,
     "disable-mix-mutants": false,
     "reporters": [

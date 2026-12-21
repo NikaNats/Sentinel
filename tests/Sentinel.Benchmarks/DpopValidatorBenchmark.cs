@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Order;
 using Microsoft.Extensions.Options;
@@ -9,6 +10,8 @@ using Sentinel.Security.Abstractions.DPoP;
 using Sentinel.Security.Abstractions.Options;
 using Sentinel.Security.Abstractions.Replay;
 using Sentinel.Security.Abstractions.Results;
+using MicrosoftOptions = Microsoft.IdentityModel.Dpop.DpopValidationOptions;
+using MicrosoftValidator = Microsoft.IdentityModel.Dpop.DpopProofValidator;
 
 namespace Sentinel.Benchmarks;
 
@@ -20,7 +23,11 @@ public class DpopValidatorBenchmark : IDisposable
     private bool _disposed;
     private ECDsa? _ecdsa;
     private readonly JsonWebTokenHandler _handler = new();
+    private string? _accessToken;
+    private readonly MicrosoftValidator _microsoftValidator = new();
+    private MicrosoftOptions? _microsoftOptions;
     private string? _proof;
+    private string? _thumbprint;
     private FastInMemoryJtiCache? _replayCache;
     private TokenValidationParameters? _signatureOnly;
     private DpopValidationRequest? _request;
@@ -62,7 +69,17 @@ public class DpopValidatorBenchmark : IDisposable
             ["y"] = jwk.Y!
         };
 
-        var proof = CreateDpopProof(securityKey, jwkObject);
+        _thumbprint = Base64UrlEncoder.Encode(securityKey.ComputeJwkThumbprint());
+        _accessToken = _handler.CreateToken(new SecurityTokenDescriptor
+        {
+            SigningCredentials = new SigningCredentials(securityKey, SecurityAlgorithms.EcdsaSha256),
+            Claims = new Dictionary<string, object>
+            {
+                ["sub"] = "alice",
+                ["cnf"] = new Dictionary<string, string> { ["jkt"] = _thumbprint }
+            }
+        });
+        var proof = CreateDpopProof(securityKey, jwkObject, _accessToken);
         _proof = proof;
         _signatureOnly = new TokenValidationParameters
         {
@@ -84,10 +101,18 @@ public class DpopValidatorBenchmark : IDisposable
         });
 
         _validator = new DpopProofValidator(_replayCache, options);
-        _request = new DpopValidationRequest(proof, "POST", new Uri("https://api.sentinel.io/v1/auth"));
+        _request = new DpopValidationRequest(proof, "POST", new Uri("https://api.sentinel.io/v1/auth"), _accessToken);
+        _microsoftOptions = new MicrosoftOptions
+        {
+            MaxLifetimeInSeconds = 300,
+            ClockSkewInSeconds = 60,
+            AllowedSigningAlgorithms = new HashSet<string> { SecurityAlgorithms.EcdsaSha256 },
+            JtiReplayCache = new AcceptAllMicrosoftReplayCache()
+        };
 
         // Fail fast if the fixture is wrong, so a rejected proof is never reported as a fast validation.
-        if (!_validator.ValidateAsync(_request, CancellationToken.None).GetAwaiter().GetResult().IsSuccess)
+        if (!_validator.ValidateAsync(_request, CancellationToken.None).GetAwaiter().GetResult().IsSuccess ||
+            !ValidateWithMicrosoft().GetAwaiter().GetResult())
         {
             throw new InvalidOperationException("The benchmark DPoP proof must validate successfully.");
         }
@@ -104,13 +129,23 @@ public class DpopValidatorBenchmark : IDisposable
         return result.IsValid;
     }
 
-    [Benchmark(Description = "DPoP Proof Cryptographic Validation")]
+    [Benchmark(Description = "Sentinel DPoP proof validation")]
     public async Task<SecurityResult<DpopValidationSuccess>> ValidateDpopProof()
     {
         return await _validator!.ValidateAsync(_request!, CancellationToken.None);
     }
 
-    private static string CreateDpopProof(ECDsaSecurityKey securityKey, Dictionary<string, object> jwkObject)
+    /// <summary>The same proof, token and window through Microsoft's validator, also with an accept-all replay store.</summary>
+    [Benchmark(Description = "Microsoft.IdentityModel.Dpop proof validation")]
+    public async Task<bool> ValidateWithMicrosoft()
+    {
+        var result = await _microsoftValidator.ValidateAsync(
+            _proof!, "POST", _request!.HttpUri, _accessToken!, _thumbprint, _microsoftOptions!, CancellationToken.None);
+        return result.IsValid;
+    }
+
+    private static string CreateDpopProof(ECDsaSecurityKey securityKey, Dictionary<string, object> jwkObject,
+        string accessToken)
     {
         var handler = new JsonWebTokenHandler();
         var descriptor = new SecurityTokenDescriptor
@@ -120,6 +155,7 @@ public class DpopValidatorBenchmark : IDisposable
                 ["jti"] = Guid.NewGuid().ToString("N"),
                 ["htm"] = "POST",
                 ["htu"] = "https://api.sentinel.io/v1/auth",
+                ["ath"] = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(accessToken))),
                 ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
             },
             SigningCredentials = new SigningCredentials(securityKey, SecurityAlgorithms.EcdsaSha256),
@@ -142,5 +178,11 @@ public class DpopValidatorBenchmark : IDisposable
             CancellationToken cancellationToken = default) => Task.FromResult(true);
 
         public Task CleanupExpiredAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class AcceptAllMicrosoftReplayCache : Microsoft.IdentityModel.Dpop.IJtiReplayCache
+    {
+        public Task<bool> TryAddAsync(string jti, DateTimeOffset expiration, CancellationToken cancellationToken) =>
+            Task.FromResult(true);
     }
 }

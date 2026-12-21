@@ -4,7 +4,7 @@
 
 Use the proof validator and shared replay storage for authentication. A thumbprint alone only identifies the public key.
 
-Create a .NET 11 console project, install the package and replace `Program.cs` with the example below.
+Create a .NET 10 or .NET 11 console project, install the package and replace `Program.cs` with the example below.
 
 ```sh
 dotnet add package NikaNats.Sentinel.DPoP

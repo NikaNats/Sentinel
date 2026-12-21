@@ -9,6 +9,9 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 
 
+FRAMEWORKS = ("net10.0", "net11.0")
+
+
 def check_signature(sn, assembly, public_key):
     # Strong-name tokens are the reversed low eight bytes of SHA-1 by definition.
     token = hashlib.sha1(public_key, usedforsecurity=False).digest()[-8:][::-1].hex()
@@ -41,11 +44,15 @@ def verify(feed, ref, src, *, sn=None):
                 raise ValueError(f"Filename disagrees with manifest in {archive.name}")
             if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version):
                 raise ValueError(f"Expected stable major.minor.patch version, got {version}")
-            dll = f"lib/net11.0/{project}.dll"
-            if bundle.namelist().count(dll) != 1:
+            assemblies = [f"lib/{framework}/{project}.dll" for framework in FRAMEWORKS]
+            packed = [name for name in bundle.namelist() if name.endswith(".dll")]
+            if any(packed.count(dll) != 1 for dll in assemblies):
                 raise ValueError(f"Missing assembly for {project}")
+            if len(packed) != len(assemblies):
+                raise ValueError(f"Unexpected assembly for {project}")
             if sn:
-                check_signature(sn, bundle.read(dll), (src.parent / "build/signing/Sentinel.public.snk").read_bytes())
+                for dll in assemblies:
+                    check_signature(sn, bundle.read(dll), (src.parent / "build/signing/Sentinel.public.snk").read_bytes())
             expected.remove(project)
             versions.add(version)
     if expected or len(versions) != 1:

@@ -4,7 +4,7 @@
 
 Install the privacy hasher and configure trusted forwarding proxies in the host. Never substitute a raw address in telemetry.
 
-Create a .NET 11 console project, install the package and replace `Program.cs` with the example below.
+Create a .NET 10 or .NET 11 console project, install the package and replace `Program.cs` with the example below.
 
 ```sh
 dotnet add package NikaNats.Sentinel.Security.Diagnostics
