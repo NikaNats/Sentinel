@@ -1,6 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using Sentinel.Application.Auth;
 using Sentinel.Application.Auth.Models;
+using Sentinel.Keycloak;
 using ApplicationRevocation = Sentinel.Application.Auth.Interfaces.IAuthRevocationService;
 using ApplicationSessionBlacklist = Sentinel.Application.Common.Abstractions.ISessionBlacklistCache;
 using ApplicationSsfProcessor = Sentinel.Application.Auth.Interfaces.ISsfEventProcessor;
@@ -43,11 +46,28 @@ public static class SentinelHostBridgeExtensions
 ///     failed is surfaced as an exception. Callers such as the SSF processor then fail closed and do not
 ///     acknowledge the event.
 /// </summary>
-internal sealed class FailClosedAuthRevocationBridge(ApplicationRevocation inner) : SecurityRevocation
+internal sealed class FailClosedAuthRevocationBridge(
+    ApplicationRevocation inner,
+    IServiceProvider services,
+    TimeProvider timeProvider) : SecurityRevocation
 {
     public async Task RevokeAllSessionsAsync(string subject, CancellationToken cancellationToken = default)
     {
-        if (!await inner.RevokeAllSessionsAsync(subject, cancellationToken))
+        // The identity provider only ends the sessions. Access tokens that were already issued stay valid until
+        // they expire unless their sid is blacklisted, so every listed session is blacklisted first.
+        var blacklist = services.GetService<SecuritySessionBlacklist>();
+        var expiresAt = timeProvider.GetUtcNow() +
+                        (services.GetService<IOptions<KeycloakOptions>>()?.Value ?? new KeycloakOptions())
+                        .ResolveSessionBlacklistTtl();
+
+        var revoked = blacklist is null
+            ? await inner.RevokeAllSessionsAsync(subject, cancellationToken)
+            : await inner.RevokeAllSessionsAndBlacklistAsync(
+                subject,
+                (sessionId, token) => blacklist.BlacklistSessionAsync(sessionId, expiresAt, token),
+                cancellationToken);
+
+        if (!revoked)
         {
             throw new InvalidOperationException("Identity provider reported that session revocation failed.");
         }

@@ -23,6 +23,15 @@ public interface IIdentityProvider
     Task<bool> UpdatePasswordAsync(string email, string newPassword, CancellationToken cancellationToken = default);
 
     /// <summary>
+    ///     Updates the password of the user with this provider-specific id (the token's <c>sub</c>).
+    ///     Authenticated self-service flows must use this overload: resolving the account from a mutable,
+    ///     user-influenced claim such as <c>preferred_username</c> or <c>email</c> can select another user.
+    ///     Providers that do not implement it keep this default and report failure.
+    /// </summary>
+    Task<bool> UpdatePasswordByUserIdAsync(string userId, string newPassword,
+        CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+    /// <summary>
     ///     Sets or clears the email verified flag for a user.
     /// </summary>
     Task<bool> SetEmailVerifiedAsync(string userId, bool verified, CancellationToken cancellationToken = default);

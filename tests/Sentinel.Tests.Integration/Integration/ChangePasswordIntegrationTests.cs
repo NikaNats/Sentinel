@@ -173,7 +173,7 @@ public sealed class ChangePasswordIntegrationTests : IClassFixture<SentinelApiFa
         var requestPayload = new ChangePasswordRequestPayload("Strong$SecurePass9513");
 
         _identityProviderMock
-            .Setup(x => x.UpdatePasswordAsync("enterprise_user", requestPayload.NewPassword,
+            .Setup(x => x.UpdatePasswordByUserIdAsync("user-secure-123", requestPayload.NewPassword,
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
@@ -201,7 +201,7 @@ public sealed class ChangePasswordIntegrationTests : IClassFixture<SentinelApiFa
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
         _identityProviderMock.Verify(
-            x => x.UpdatePasswordAsync("enterprise_user", requestPayload.NewPassword, It.IsAny<CancellationToken>()),
+            x => x.UpdatePasswordByUserIdAsync("user-secure-123", requestPayload.NewPassword, It.IsAny<CancellationToken>()),
             Times.Once);
         _revocationServiceMock.Verify(x => x.RevokeAllSessionsAsync("user-secure-123", It.IsAny<CancellationToken>()),
             Times.Once);
@@ -243,7 +243,7 @@ public sealed class ChangePasswordIntegrationTests : IClassFixture<SentinelApiFa
         Assert.Equal(ErrorCodes.WeakPassword, problem.Type);
 
         _identityProviderMock.Verify(
-            x => x.UpdatePasswordAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            x => x.UpdatePasswordByUserIdAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 }

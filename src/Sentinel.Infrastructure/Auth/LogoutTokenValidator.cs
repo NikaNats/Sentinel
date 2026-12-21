@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 using Sentinel.Application.Common.Abstractions;
 
 namespace Sentinel.Infrastructure.Auth;
@@ -22,6 +23,23 @@ internal sealed class LogoutTokenValidator(
         var validationParameters = jwtOptions.TokenValidationParameters.Clone();
         validationParameters.ValidateLifetime = true;
         validationParameters.ClockSkew = TimeSpan.Zero;
+
+        // Hosts that configure an Authority keep the issuer's signing keys in the JwtBearer configuration
+        // manager, not in TokenValidationParameters. JwtBearerHandler attaches them per request; do the same
+        // here, otherwise every logout token fails signature validation and no session is ever revoked.
+        if (validationParameters.ConfigurationManager is null && jwtOptions.ConfigurationManager is { } metadata)
+        {
+            if (metadata is BaseConfigurationManager baseManager)
+            {
+                validationParameters.ConfigurationManager = baseManager;
+            }
+            else
+            {
+                var configuration = await metadata.GetConfigurationAsync(ct);
+                validationParameters.IssuerSigningKeys =
+                    (validationParameters.IssuerSigningKeys ?? []).Concat(configuration.SigningKeys);
+            }
+        }
 
         var validationResult = await TokenHandler.ValidateTokenAsync(logoutToken, validationParameters);
         if (!validationResult.IsValid || validationResult.SecurityToken is not JsonWebToken jwt)

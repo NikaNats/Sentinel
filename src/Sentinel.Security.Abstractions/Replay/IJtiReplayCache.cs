@@ -27,4 +27,12 @@ public interface IJtiReplayCache
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <exception cref="Exceptions.ReplayCacheUnavailableException">Thrown if the cache backend is unreachable.</exception>
     Task CleanupExpiredAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Releases a reservation made by <see cref="TryMarkUsedAsync" /> so the same identifier can be accepted again.
+    ///     Used when work guarded by the reservation failed and must be retried (e.g. a revocation that could not be
+    ///     applied). Backends that cannot release a reservation keep this default and return false.
+    /// </summary>
+    /// <returns>True if the reservation was removed.</returns>
+    Task<bool> TryReleaseAsync(string jti, CancellationToken cancellationToken = default) => Task.FromResult(false);
 }

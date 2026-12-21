@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using Moq;
 using Sentinel.Infrastructure.Auth;
@@ -139,6 +141,39 @@ public sealed class LogoutTokenValidatorTests
         var result = await _sut.ValidateAndExtractSessionIdAsync(token, CancellationToken.None);
 
         result.Should().BeNull("Logout tokens MUST contain sid claim");
+    }
+
+    [Fact]
+    public async Task ValidateAndExtractSessionIdAsync_WhenKeysComeFromIssuerMetadata_ReturnsSid()
+    {
+        // Real hosts configure an Authority: signing keys live in the JwtBearer configuration manager,
+        // not in TokenValidationParameters. The validator must resolve them the way JwtBearer does.
+        var metadata = new OpenIdConnectConfiguration { Issuer = "https://issuer" };
+        metadata.SigningKeys.Add(_securityKey);
+        var options = new JwtBearerOptions
+        {
+            ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(metadata),
+            TokenValidationParameters = new TokenValidationParameters
+            {
+                ValidateIssuerSigningKey = true,
+                ValidIssuer = "https://issuer",
+                ValidAudience = "api"
+            }
+        };
+        var monitor = new Mock<IOptionsMonitor<JwtBearerOptions>>();
+        monitor.Setup(m => m.Get(JwtBearerDefaults.AuthenticationScheme)).Returns(options);
+        var sut = new LogoutTokenValidator(monitor.Object, NullLogger<LogoutTokenValidator>.Instance);
+
+        var token = CreateToken(new Dictionary<string, object>
+        {
+            ["sid"] = "session-from-metadata",
+            ["events"] = new Dictionary<string, object>
+            {
+                ["http://schemas.openid.net/event/backchannel-logout"] = true
+            }
+        });
+
+        (await sut.ValidateAndExtractSessionIdAsync(token, CancellationToken.None)).Should().Be("session-from-metadata");
     }
 
     private string CreateToken(Dictionary<string, object> customClaims)
