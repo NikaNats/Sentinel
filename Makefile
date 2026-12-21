@@ -25,6 +25,8 @@ mutation:
 	cd tests/Sentinel.Tests.DPoP && dotnet stryker --config-file ../../stryker-config.json
 	cd tests/Sentinel.Tests.Session && dotnet stryker --config-file ../../build/stryker/stryker-session.json
 	cd tests/Sentinel.Tests.SSF && dotnet stryker --config-file ../../build/stryker/stryker-ssf.json
+	cd tests/Sentinel.Tests.Unit && dotnet stryker --config-file ../../build/stryker/stryker-sdjwt.json
+	cd tests/Sentinel.Tests.Unit && dotnet stryker --config-file ../../build/stryker/stryker-rar.json
 
 lint:
 	dotnet format Sentinel.slnx --verify-no-changes

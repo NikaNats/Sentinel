@@ -113,7 +113,8 @@ fix the invocation, not the `.csproj`, and not the tests.
 - Pure suites (Unit, DPoP, Session, SSF, and most of Security) need no
   Docker; Security's chaos/Redis tests do.
 - Mutation testing: `make mutation` runs Stryker for DPoP (`stryker-config.json`),
-  Session and SSF (`build/stryker/*.json`), each from its test directory; CI
+  Session, SSF, SD-JWT and RAR (`build/stryker/*.json`), each from its test
+  directory (SD-JWT and RAR from `tests/Sentinel.Tests.Unit`); CI
   gate `.github/workflows/mutation-gate.yml` breaks below 90%.
 - Verified non-issues (do not chase reports of these as breaks): `WebAuthnAal3Fixture`
   exists at `tests/Sentinel.Tests.Integration/Integration/Federation/WebAuthnAal3Fixture.cs`

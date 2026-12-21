@@ -1,8 +1,8 @@
 name: Mutation Gate
 
 # Stryker.NET mutation testing for the packages whose logic decides whether a
-# request is accepted: DPoP proof validation, session revocation and SSF event
-# processing. Each run fails when a package's mutation score drops below the
+# request is accepted: DPoP proof validation, session revocation, SSF event
+# processing, SD-JWT presentation verification and RAR authorization matching. Each run fails when a package's mutation score drops below the
 # `break` threshold in its config (90%).
 
 on:
@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -45,6 +45,12 @@ jobs:
           - package: SSF
             tests: tests/Sentinel.Tests.SSF
             config: build/stryker/stryker-ssf.json
+          - package: SD-JWT
+            tests: tests/Sentinel.Tests.Unit
+            config: build/stryker/stryker-sdjwt.json
+          - package: RAR
+            tests: tests/Sentinel.Tests.Unit
+            config: build/stryker/stryker-rar.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

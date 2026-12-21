@@ -69,11 +69,6 @@ public sealed class FinancialAuthorizationMatcher : IAuthorizationDetailMatcher
     /// </remarks>
     public int GetSupportWeight(string detailType)
     {
-        if (string.IsNullOrWhiteSpace(detailType))
-        {
-            return 0;
-        }
-
         // ✅ FIX: Only support Sentinel's canonical type, reject RFC placeholders
         return detailType switch
         {
@@ -90,14 +85,9 @@ public sealed class FinancialAuthorizationMatcher : IAuthorizationDetailMatcher
         string propertyName,
         [NotNullWhen(true)] out string? value)
     {
-        value = null;
-
-        if (!payload.TryGetProperty(propertyName, out var element) || element.ValueKind != JsonValueKind.String)
-        {
-            return false;
-        }
-
-        value = element.GetString();
+        value = payload.TryGetProperty(propertyName, out var element) && element.ValueKind == JsonValueKind.String
+            ? element.GetString()
+            : null;
         return !string.IsNullOrWhiteSpace(value);
     }
 }

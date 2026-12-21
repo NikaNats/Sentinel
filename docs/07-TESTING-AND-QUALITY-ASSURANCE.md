@@ -87,15 +87,17 @@ Local pipeline replay: `tests/scripts/run-pipeline-locally.ps1`.
 
 ## 3. Mutation Testing Gate (Stryker.NET)
 
-Three packages decide whether a request is accepted, and each has its own Stryker config with the same settings: test-runner **MTP**, `mutation-level: Advanced`, coverage-analysis off, reporters dots/html/cleartext/markdown, and **thresholds high 95 / low 90 / break 90** — a score below 90 fails. Mutators exclude logging/trace/exception-ctor/`WipeKey`/diagnostics methods and non-logic files (`*Extensions.cs`, `*Options.cs`, `GlobalUsings.cs`, `*.g.cs`, `*JsonContext.cs`).
+Five packages decide whether a request is accepted, and each has its own Stryker config with the same settings: test-runner **MTP**, `mutation-level: Advanced`, coverage-analysis off, reporters dots/html/cleartext/markdown, and **thresholds high 95 / low 90 / break 90** — a score below 90 fails. Mutators exclude logging/trace/exception-ctor/`WipeKey`/diagnostics methods and non-logic files (`*Extensions.cs`, `*Options.cs`, `GlobalUsings.cs`, `*.g.cs`, `*JsonContext.cs`).
 
 | Package | Config | Run from | Score (2026-12-21, SDK 11.0.101) |
 | --- | --- | --- | ---: |
 | `Sentinel.DPoP` | `stryker-config.json` | `tests/Sentinel.Tests.DPoP/` | 99.64% |
 | `Sentinel.Session` | `build/stryker/stryker-session.json` | `tests/Sentinel.Tests.Session/` | 100% |
 | `Sentinel.SSF` | `build/stryker/stryker-ssf.json` | `tests/Sentinel.Tests.SSF/` | 99.09% |
+| `Sentinel.SdJwt` | `build/stryker/stryker-sdjwt.json` | `tests/Sentinel.Tests.Unit/` (filter `SdJwt`) | 96.05% |
+| `Sentinel.Rar` | `build/stryker/stryker-rar.json` | `tests/Sentinel.Tests.Unit/` (RAR and finance filter) | 98.02% |
 
-`.github/workflows/mutation-gate.yml` runs all three on pull requests, pushes to `main` and release branches, and weekly. Always execute from inside the test project directory to avoid test-scope leaks:
+`.github/workflows/mutation-gate.yml` runs all five on pull requests, pushes to `main` and release branches, and weekly. Always execute from inside the test project directory to avoid test-scope leaks:
 
 ```bash
 dotnet tool restore
@@ -103,7 +105,7 @@ cd tests/Sentinel.Tests.DPoP/
 dotnet stryker --config-file ../../stryker-config.json
 ```
 
-`make mutation` runs all three.
+`make mutation` runs all five. The SD-JWT and RAR configs set a `test-case-filter`, so Stryker runs only the matching tests of the shared unit project.
 
 ## 4. Coverage Policy (as documented by the repository)
 
@@ -143,7 +145,7 @@ Stack and templates described in [06 §7](./06-DEPLOYMENT-AND-INFRASTRUCTURE.md)
 | Property-based | FsCheck 3.3.3 |
 | Concurrency proof | Microsoft.Coyote 1.7.11 (1000-iteration CI run) |
 | Fuzzing | SharpFuzz 2.3.0; Schemathesis 4.23.0 |
-| Mutation | Stryker.NET (Advanced level; break 90 / low 90 / high 95) on DPoP, Session and SSF; CI `mutation-gate.yml` |
+| Mutation | Stryker.NET (Advanced level; break 90 / low 90 / high 95) on DPoP, Session, SSF, SD-JWT and RAR; CI `mutation-gate.yml` |
 | Benchmarks | BenchmarkDotNet 0.15.8 |
 | Architecture | TngTech.ArchUnitNET 0.13.3 |
 | Browser E2E | Microsoft.Playwright 1.52.0 |

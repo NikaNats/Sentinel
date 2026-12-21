@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json.schemastore.org/stryker-config",
+  "stryker-config": {
+    "project": "Sentinel.SdJwt.csproj",
+    "test-runner": "MTP",
+    "mutation-level": "Advanced",
+    "coverage-analysis": "off",
+    "disable-bail": false,
+    "disable-mix-mutants": false,
+    "reporters": [
+      "dots",
+      "html",
+      "cleartext",
+      "markdown"
+    ],
+    "thresholds": {
+      "high": 95,
+      "low": 90,
+      "break": 90
+    },
+    "additional-timeout": 3000,
+    "ignore-methods": [
+      "*Log*",
+      "Console.Write*",
+      "Emit*",
+      "WipeKey",
+      "*Exception.ctor",
+      "Diagnostics*",
+      "Trace*"
+    ],
+    "mutate": [
+      "**/*.cs",
+      "!**/*Extensions.cs",
+      "!**/*Options.cs",
+      "!**/GlobalUsings.cs",
+      "!**/*.g.cs",
+      "!**/*JsonContext.cs"
+    ],
+    "test-case-filter": "FullyQualifiedName~SdJwt"
+  }
+}
