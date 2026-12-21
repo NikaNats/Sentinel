@@ -1,5 +1,7 @@
 # NikaNats.Sentinel.Redis
 
+> Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
 ## Configure shared security caches
 
 Provision authenticated TLS and separate prefixes per deployment. Verify connectivity and replay rejection across replicas before admitting traffic.

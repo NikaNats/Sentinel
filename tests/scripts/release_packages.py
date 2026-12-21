@@ -10,6 +10,13 @@ from zipfile import ZipFile
 
 
 FRAMEWORKS = ("net10.0", "net11.0")
+STABLE = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
+PREVIEW = STABLE + r"-preview\.[1-9][0-9]*"
+PREVIEW_NOTICE = "have had no independent penetration test. Do not use them in production."
+
+
+def is_preview_tag(ref):
+    return re.fullmatch("refs/tags/v" + PREVIEW, ref) is not None
 
 
 def check_signature(sn, assembly, public_key):
@@ -42,7 +49,12 @@ def verify(feed, ref, src, *, sn=None):
                 raise ValueError(f"Unexpected or duplicate package {package}")
             if archive.name != f"{package}.{version}.nupkg":
                 raise ValueError(f"Filename disagrees with manifest in {archive.name}")
-            if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version):
+            if is_preview_tag(ref):
+                if ref != f"refs/tags/v{version}":
+                    raise ValueError(f"Preview tag {ref} does not match {version}")
+                if PREVIEW_NOTICE not in bundle.read("README.md").decode("utf-8-sig"):
+                    raise ValueError(f"Missing preview notice in the README of {package}")
+            elif not re.fullmatch(STABLE, version):
                 raise ValueError(f"Expected stable major.minor.patch version, got {version}")
             assemblies = [f"lib/{framework}/{project}.dll" for framework in FRAMEWORKS]
             packed = [name for name in bundle.namelist() if name.endswith(".dll")]

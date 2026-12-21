@@ -1,5 +1,7 @@
 # NikaNats.Sentinel.Security.Diagnostics
 
+> Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
 ## Handle missing client addresses
 
 Install the privacy hasher and configure trusted forwarding proxies in the host. Never substitute a raw address in telemetry.

@@ -1,5 +1,7 @@
 # Sentinel
 
+> Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
 Sender-constrained token validation for ASP.NET Core on .NET 10 (LTS) and .NET 11: DPoP (RFC 9449) proof validation with nonces
 and replay detection, mTLS certificate binding (RFC 8705), session revocation, ACR step-up, idempotency and
 Shared Signals (SSF/CAEP) receivers. Keycloak is the reference authorization server; Redis holds replay and

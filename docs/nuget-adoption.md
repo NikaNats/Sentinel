@@ -143,3 +143,13 @@ Standalone DI users should supply the intended configuration to AddSentinelCore.
 Protect the GitHub environment `nuget-release` with required review and restrict it to protected release branches and version tags. Keep signing material out of pull request jobs. Provision the strong-name secret SENTINEL_SNK_BASE64, the author certificate secrets NUGET_SIGNING_PFX_BASE64 and NUGET_SIGNING_PASSWORD, and variables NUGET_SIGNER_SHA256 (64 hex characters), NUGET_TIMESTAMP_URL (trusted HTTPS RFC 3161 service) and NUGET_USER (individual account). Use an ephemeral hosted runner. Register the public signing certificate with NuGet.org. Configure [Trusted Publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing) for NikaNats/Sentinel, security-pipeline.yml and the exact environment name. The workflow exchanges OIDC identity for a temporary publishing key on tags.
 
 Use stable major.minor.patch versions. Increment major for incompatible contracts, minor for compatible features and patch for compatible fixes. Compare public APIs and validate migrations before promotion. The release commit needs successful push runs on a release branch for migration, contracts, distributed chaos, SRE load, pentest evidence, FAPI and DAST. The release branch publishes to GitHub Packages after checks. Tag the same reviewed commit with the matching v-prefixed version to publish to NuGet.org. If either registry already has that version, verify the downloaded payload and signer. Stop on mismatch and issue a new version. Keep the SPDX file, provenance and matching symbol packages with the release record.
+
+### Preview versions
+
+A preview needs the same environment, keys and signatures as a stable release.
+
+1. On a release branch, set `version` in `version.json` to the preview, for example `1.0.0-preview.1`, and push it.
+2. Wait until the chaos, contract and migration workflows pass for that commit. The branch run of `security-pipeline.yml` fails, because a branch still needs every stable check. It publishes nothing.
+3. Tag the same commit `v1.0.0-preview.1`. The tag run needs those three workflows and every check in `security-pipeline.yml`. It does not need the penetration test, FAPI, DAST or load evidence.
+
+`release_packages.py` rejects a preview tag whose packages have any other version, so a preview tag cannot publish a stable version.

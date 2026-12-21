@@ -1,5 +1,7 @@
 # NikaNats.Sentinel.Session
 
+> Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
 ## Validate session lifetime
 
 Keep proof binding enabled and retain revocation records through the maximum accepted session lifetime.

@@ -1,5 +1,7 @@
 # NikaNats.Sentinel.Domain
 
+> Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
 ## Describe a constrained permission
 
 Use typed authorization details after authenticating the issuer. Enforce the actions against the actual operation.

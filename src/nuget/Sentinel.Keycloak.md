@@ -1,5 +1,7 @@
 # NikaNats.Sentinel.Keycloak
 
+> Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
 ## Resolve realm endpoints
 
 Configure a trusted HTTPS authority and pin the expected issuer. Reject malformed authorities before acquiring credentials.

@@ -1,5 +1,7 @@
 # NikaNats.Sentinel.Security.Abstractions
 
+> Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
 ## Identify an idempotency lease
 
 Keep the owner identity for completion and release. Use a shared atomic store and scope request keys to the authenticated caller.
