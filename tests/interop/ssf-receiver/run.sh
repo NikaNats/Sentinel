@@ -47,7 +47,14 @@ for _ in {1..60}; do
   curl --cacert "$work/tls.crt" -fsS "$SUITE_URL/actuator/health" > /dev/null 2>&1 && ready=1 && break
   sleep 3
 done
-[[ ${ready:-} == 1 ]] || { echo "The conformance suite did not start; see $ARTIFACTS_DIR/suite.log." >&2; exit 1; }
+if [[ ${ready:-} != 1 ]]; then
+  echo "The conformance suite did not start." >&2
+  docker ps --all --format '{{.Names}}: {{.Status}}' >&2
+  curl --cacert "$work/tls.crt" -sS "$SUITE_URL/actuator/health" >&2 || true
+  docker logs ssf-suite 2>&1 | grep -E 'ERROR|Exception|Caused by|Started|denied' | cut -c1-600 | tail -n 40 >&2 || true
+  docker logs --tail 40 ssf-suite >&2 || true
+  exit 1
+fi
 
 export SSL_CERT_FILE="$work/tls.crt"
 export Kestrel__Certificates__Default__Path="$work/tls.crt"
