@@ -19,6 +19,17 @@ internal sealed class KeycloakUmaPermissionService(
         activity?.SetTag("uma.resource", resourceId);
         activity?.SetTag("uma.scope", scope);
 
+        // The UMA "permission" parameter is "<resource>#<scope>[,<scope>...]". A resource id or scope
+        // taken from a (URL-decoded) route could carry '#' or ',' and silently change which scope is
+        // checked, e.g. "doc-1%23read" + "write" would only be checked for "read". Deny those outright.
+        if (string.IsNullOrWhiteSpace(resourceId) || string.IsNullOrWhiteSpace(scope)
+            || resourceId.AsSpan().IndexOfAny('#', ',') >= 0 || scope.AsSpan().IndexOfAny('#', ',') >= 0)
+        {
+            logger.LogWarning("UMA permission check denied: resource id or scope contains reserved characters.");
+            activity?.SetTag("uma.decision", "deny");
+            return false;
+        }
+
         var authority = keycloakOptions.Authority.TrimEnd('/');
         var audience = keycloakOptions.Audience;
 

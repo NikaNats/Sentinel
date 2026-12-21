@@ -15,8 +15,8 @@ public sealed class RevokeAllSessionsAndBlacklistTests
     {
         var order = new List<string>();
         var service = new Mock<IAuthRevocationService>();
-        service.Setup(x => x.GetActiveSessionsAsync("sub-1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Session("sid-a"), Session("sid-b")]);
+        service.Setup(x => x.TryGetActiveSessionsAsync("sub-1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<UserSessionInfo>?)[Session("sid-a"), Session("sid-b")]);
         service.Setup(x => x.RevokeAllSessionsAsync("sub-1", It.IsAny<CancellationToken>()))
             .Callback(() => order.Add("logout"))
             .ReturnsAsync(true);
@@ -32,8 +32,8 @@ public sealed class RevokeAllSessionsAndBlacklistTests
     public async Task WhenBlacklistFails_DoesNotLogOutAndPropagates()
     {
         var service = new Mock<IAuthRevocationService>();
-        service.Setup(x => x.GetActiveSessionsAsync("sub-1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Session("sid-a")]);
+        service.Setup(x => x.TryGetActiveSessionsAsync("sub-1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<UserSessionInfo>?)[Session("sid-a")]);
 
         var act = () => service.Object.RevokeAllSessionsAndBlacklistAsync(
             "sub-1", (_, _) => throw new InvalidOperationException("down"), CancellationToken.None);
@@ -46,10 +46,41 @@ public sealed class RevokeAllSessionsAndBlacklistTests
     public async Task ReturnsIdentityProviderResult()
     {
         var service = new Mock<IAuthRevocationService>();
-        service.Setup(x => x.GetActiveSessionsAsync("sub-1", It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        service.Setup(x => x.TryGetActiveSessionsAsync("sub-1", It.IsAny<CancellationToken>())).ReturnsAsync((IReadOnlyCollection<UserSessionInfo>?)[]);
         service.Setup(x => x.RevokeAllSessionsAsync("sub-1", It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
         (await service.Object.RevokeAllSessionsAndBlacklistAsync(
             "sub-1", (_, _) => Task.CompletedTask, CancellationToken.None)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task WhenTheSessionListIsUnknown_FailsWithoutBlacklistingOrLoggingOut()
+    {
+        var blacklisted = new List<string>();
+        var service = new Mock<IAuthRevocationService>();
+        service.Setup(x => x.TryGetActiveSessionsAsync("sub-1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<UserSessionInfo>?)null);
+        service.Setup(x => x.RevokeAllSessionsAsync("sub-1", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var result = await service.Object.RevokeAllSessionsAndBlacklistAsync(
+            "sub-1", (sid, _) => { blacklisted.Add(sid); return Task.CompletedTask; }, CancellationToken.None);
+
+        // Logging the user out at the IdP while their sessions are unknown would leave the access tokens of
+        // those sessions valid until expiry, with no way to retry the blacklist afterwards.
+        result.Should().BeFalse();
+        blacklisted.Should().BeEmpty();
+        service.Verify(x => x.RevokeAllSessionsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DefaultTryGetActiveSessionsDelegatesToGetActiveSessions()
+    {
+        var service = new Mock<IAuthRevocationService> { CallBase = true };
+        service.Setup(x => x.GetActiveSessionsAsync("sub-1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Session("sid-a")]);
+
+        var sessions = await service.Object.TryGetActiveSessionsAsync("sub-1", CancellationToken.None);
+
+        sessions.Should().ContainSingle().Which.SessionId.Should().Be("sid-a");
     }
 }

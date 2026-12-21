@@ -485,6 +485,9 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
         _memoryCache.Set(key, value, options);
     }
 
+    // A unique-key conflict only means "already revoked" when the existing row really covers the requested
+    // lifetime. IsBlacklistedAsync ignores expired rows, and the cleanup job can delete the row between the
+    // failed insert and this read, so anything short of a confirmed row is reported as a failed revocation.
     private async Task UpdateExistingExpirationAsync(string hashedId, DateTimeOffset newExpiresAt,
         CancellationToken cancellationToken)
     {
@@ -496,16 +499,24 @@ public sealed class HybridSessionBlacklistCache : ISessionBlacklistCache, IDispo
                 .FirstOrDefaultAsync(e => e.SessionId == hashedId, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (existing is not null && newExpiresAt > existing.ExpiresAt)
+            if (existing is null)
+            {
+                throw new SessionBlacklistUnavailableException(
+                    "Session revocation conflicted with a row that no longer exists; retry the revocation.");
+            }
+
+            if (newExpiresAt > existing.ExpiresAt)
             {
                 existing.ExpiresAt = newExpiresAt;
                 dbContext.Entry(existing).State = EntityState.Modified;
                 await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException and not SessionBlacklistUnavailableException)
         {
-            _logger.LogWarning(ex, "Failed to update existing session expiration for: {HashedId}", hashedId);
+            _logDbWriteError(_logger, hashedId, ex);
+            throw new SessionBlacklistUnavailableException(
+                "Database persistence write failure while extending an existing revocation.", ex);
         }
     }
 

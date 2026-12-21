@@ -1,5 +1,6 @@
 using System;
 using System.Net;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -35,7 +36,17 @@ public static class SecurityContextHasher
         var hasher = context.RequestServices?.GetService<IPrivacyPreservingHasher>();
         if (hasher is null) return UnknownIpHash;
 
-        var hash = hasher.HashIpAddress(ip);
+        string hash;
+        try
+        {
+            hash = hasher.HashIpAddress(ip);
+        }
+        catch (CryptographicException)
+        {
+            // Privacy key unavailable: never fall back to the raw IP. Not cached, so the next
+            // request retries once the key is back.
+            return UnknownIpHash;
+        }
 
         context.Items[HttpContextIpHashKey] = hash;
 

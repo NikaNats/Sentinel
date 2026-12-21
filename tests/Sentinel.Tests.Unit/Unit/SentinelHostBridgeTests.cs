@@ -46,7 +46,7 @@ public sealed class SentinelHostBridgeTests
     public async Task RevocationBridge_BlacklistsActiveSessionsFirst()
     {
         var order = new List<string>();
-        var inner = new Mock<ApplicationRevocation>();
+        var inner = new Mock<ApplicationRevocation> { CallBase = true };
         inner.Setup(x => x.GetActiveSessionsAsync("user-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync([new Sentinel.Application.Auth.Models.UserSessionInfo("sid-a", null, null, null, [])]);
         inner.Setup(x => x.RevokeAllSessionsAsync("user-1", It.IsAny<CancellationToken>()))
@@ -116,7 +116,7 @@ public sealed class SentinelHostBridgeTests
 
     private static ServiceProvider BuildProvider(bool revoked)
     {
-        var inner = new Mock<ApplicationRevocation>();
+        var inner = new Mock<ApplicationRevocation> { CallBase = true };
         inner.Setup(x => x.RevokeAllSessionsAsync("user-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(revoked);
 

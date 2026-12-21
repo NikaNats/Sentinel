@@ -169,6 +169,8 @@ public sealed class SecurityCompositionTests
 
     private sealed class TestKeyManager : IPrivacyKeyManager
     {
-        public ReadOnlySpan<byte> GetMasterPepper() => new byte[32];
+        public ReadOnlySpan<byte> GetMasterPepper() => Pepper;
+
+        private static readonly byte[] Pepper = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
     }
 }

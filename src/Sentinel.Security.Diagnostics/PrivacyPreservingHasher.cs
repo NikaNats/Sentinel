@@ -26,8 +26,12 @@ public sealed class PrivacyPreservingHasher : IPrivacyPreservingHasher
     private readonly IPrivacyKeyManager _keyManager;
     private readonly TimeProvider _timeProvider;
 
-    // For safe, fast sharing between threads, we use a volatile reference
-    private volatile DailyKeyCache _dailyKeyCache = new(0, new byte[32]);
+    /// <summary>Minimum accepted master pepper length (256 bits).</summary>
+    public const int MinimumPepperLength = 32;
+
+    // For safe, fast sharing between threads, we use a volatile reference.
+    // Starts empty: hashing never falls back to a built-in (public) key.
+    private volatile DailyKeyCache? _dailyKeyCache;
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="PrivacyPreservingHasher" /> class.
@@ -47,11 +51,7 @@ public sealed class PrivacyPreservingHasher : IPrivacyPreservingHasher
         var dateKey = now.Year * 10000 + now.Month * 100 + now.Day; // e.g., 20260329
 
         // 1. Get or generate today's ephemeral key
-        var cache = _dailyKeyCache;
-        if (cache.DateKey != dateKey)
-        {
-            cache = DeriveDailyKey(dateKey, now.ToString("yyyyMMdd"));
-        }
+        var cache = GetDailyKey(now, dateKey);
 
         // 2. Write IP bytes onto the stack (IPv4 = 4b, IPv6 = 16b)
         Span<byte> ipBytes = stackalloc byte[16];
@@ -79,11 +79,7 @@ public sealed class PrivacyPreservingHasher : IPrivacyPreservingHasher
         var now = _timeProvider.GetUtcNow();
         var dateKey = now.Year * 10000 + now.Month * 100 + now.Day;
 
-        var cache = _dailyKeyCache;
-        if (cache.DateKey != dateKey)
-        {
-            cache = DeriveDailyKey(dateKey, now.ToString("yyyyMMdd"));
-        }
+        var cache = GetDailyKey(now, dateKey);
 
         var valueBytes = Encoding.UTF8.GetBytes(value);
         Span<byte> hashBytes = stackalloc byte[32];
@@ -93,12 +89,24 @@ public sealed class PrivacyPreservingHasher : IPrivacyPreservingHasher
         return ConvertToHexValue(hashBytes);
     }
 
+    private DailyKeyCache GetDailyKey(DateTimeOffset now, int dateKey)
+    {
+        var cache = _dailyKeyCache;
+        return cache is not null && cache.DateKey == dateKey
+            ? cache
+            : DeriveDailyKey(dateKey, now.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     private DailyKeyCache DeriveDailyKey(int dateKey, string dateString)
     {
         var masterPepper = _keyManager.GetMasterPepper();
-        if (masterPepper.Length != 32)
+        if (!IsUsablePepper(masterPepper))
         {
-            return _dailyKeyCache;
+            // Fail closed: never hash with a missing, short or all-zero key. Such a key is public,
+            // so every "anonymised" IP, subject or session id would be trivially reversible.
+            // Callers that must not fail (logging, telemetry) catch this and emit a placeholder.
+            throw new CryptographicException(
+                "Privacy master pepper is unavailable or invalid (must be at least 32 non-zero bytes); refusing to hash.");
         }
 
         Span<byte> dateBytes = stackalloc byte[8];
@@ -112,6 +120,12 @@ public sealed class PrivacyPreservingHasher : IPrivacyPreservingHasher
 
         return newCache;
     }
+
+    /// <summary>
+    ///     A usable pepper is at least <see cref="MinimumPepperLength" /> bytes and is not all zeros.
+    /// </summary>
+    public static bool IsUsablePepper(ReadOnlySpan<byte> pepper) =>
+        pepper.Length >= MinimumPepperLength && pepper.ContainsAnyExcept((byte)0);
 
     private static string ConvertToHexValue(ReadOnlySpan<byte> hashBytes)
     {

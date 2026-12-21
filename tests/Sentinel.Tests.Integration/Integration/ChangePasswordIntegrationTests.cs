@@ -32,7 +32,7 @@ public sealed class ChangePasswordIntegrationTests : IClassFixture<SentinelApiFa
     private readonly Mock<ISessionBlacklistCache> _blacklistCacheMock = new();
     private readonly WebApplicationFactory<Program> _factory;
     private readonly Mock<IIdentityProvider> _identityProviderMock = new();
-    private readonly Mock<IAuthRevocationService> _revocationServiceMock = new();
+    private readonly Mock<IAuthRevocationService> _revocationServiceMock = new() { CallBase = true };
 
     public ChangePasswordIntegrationTests(SentinelApiFactory factory)
     {
@@ -180,6 +180,10 @@ public sealed class ChangePasswordIntegrationTests : IClassFixture<SentinelApiFa
         _revocationServiceMock
             .Setup(x => x.RevokeAllSessionsAsync("user-secure-123", It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
+
+        _revocationServiceMock
+            .Setup(x => x.GetActiveSessionsAsync("user-secure-123", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
 
         _blacklistCacheMock
             .Setup(x => x.BlacklistSessionAsync("session-active-456", It.IsAny<TimeSpan>(),

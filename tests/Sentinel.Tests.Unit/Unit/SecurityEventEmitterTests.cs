@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Sentinel.Security.Diagnostics;
 
@@ -64,5 +65,28 @@ public sealed class SecurityEventEmitterTests
         sut.EmitDpopValidationFailure(rawThumbprint, "invalid_signature", "ip-hash-value-abc");
 
         hasherMock.Verify(h => h.Hash(rawThumbprint), Times.Once);
+    }
+
+    [Fact(DisplayName = "🔒 SIEM/Audit: an unavailable privacy key yields a placeholder, never a raw identifier or a lost event")]
+    public void EmitSessionRevoked_WhenPrivacyKeyUnavailable_LogsPlaceholder()
+    {
+        var logged = new List<string>();
+        var loggerMock = new Mock<ILogger<SecurityEventEmitter>>();
+        loggerMock.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+        loggerMock.Setup(l => l.Log(It.IsAny<LogLevel>(), It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+                It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()))
+            .Callback(new InvocationAction(i => logged.Add(i.Arguments[2]!.ToString()!)));
+        var hasherMock = new Mock<IPrivacyPreservingHasher>();
+        hasherMock.Setup(h => h.Hash(It.IsAny<string>()))
+            .Throws(new System.Security.Cryptography.CryptographicException("pepper unavailable"));
+
+        var sut = new SecurityEventEmitter(loggerMock.Object, hasherMock.Object);
+
+        sut.Invoking(s => s.EmitSessionRevoked("session-raw-id", "user-raw-sub")).Should().NotThrow();
+        sut.Invoking(s => s.EmitTokenReplay("jti-raw", "user-raw-sub", "client-raw", "ip")).Should().NotThrow();
+        sut.Invoking(s => s.EmitDpopValidationFailure("thumb-raw", "reason", "ip")).Should().NotThrow();
+
+        logged.Should().HaveCount(3);
+        logged.Should().AllSatisfy(m => m.Should().Contain("UNAVAILABLE").And.NotContain("raw"));
     }
 }

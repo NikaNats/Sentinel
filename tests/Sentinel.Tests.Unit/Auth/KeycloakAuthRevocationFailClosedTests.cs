@@ -121,6 +121,50 @@ public sealed class KeycloakAuthRevocationFailClosedTests : IDisposable
     }
 
     [Fact]
+    public async Task TryGetActiveSessionsReportsUnknownWhenTheAdminTokenIsMissing()
+    {
+        var service = Create(_ => Sessions("[]"), adminSecret: "");
+
+        (await service.TryGetActiveSessionsAsync("alice", Ct)).Should().BeNull();
+        _requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TryGetActiveSessionsReportsUnknownOnTransportFailure()
+    {
+        var service = Create(_ => throw new HttpRequestException("connection refused"));
+
+        (await service.TryGetActiveSessionsAsync("alice", Ct)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task TryGetActiveSessionsReportsUnknownOnErrorStatus(HttpStatusCode status)
+    {
+        var service = Create(_ => new HttpResponseMessage(status));
+
+        (await service.TryGetActiveSessionsAsync("alice", Ct)).Should().BeNull();
+        (await service.GetActiveSessionsAsync("alice", Ct)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TryGetActiveSessionsReportsUnknownForAMalformedOrNullBody()
+    {
+        (await Create(_ => Sessions("{ this is not json")).TryGetActiveSessionsAsync("alice", Ct)).Should().BeNull();
+        (await Create(_ => Sessions("null")).TryGetActiveSessionsAsync("alice", Ct)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TryGetActiveSessionsDistinguishesNoSessionsFromUnknown()
+    {
+        var service = Create(_ => Sessions("[]"));
+
+        (await service.TryGetActiveSessionsAsync("alice", Ct)).Should().NotBeNull().And.BeEmpty();
+    }
+
+    [Fact]
     public async Task SessionsWithoutAnIdAreDropped()
     {
         var service = Create(_ => Sessions("""[{"id":"","clients":{}},{"id":"sid-1","start":1700000000000,"clients":{"web":"x"}}]"""));

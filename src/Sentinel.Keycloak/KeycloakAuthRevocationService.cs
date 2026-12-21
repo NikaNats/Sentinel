@@ -17,13 +17,16 @@ public sealed class KeycloakAuthRevocationService(
     private readonly KeycloakOptions keycloakOptions = options.Value;
 
     public async Task<IReadOnlyCollection<UserSessionInfo>> GetActiveSessionsAsync(string subjectId,
+        CancellationToken ct) => await TryGetActiveSessionsAsync(subjectId, ct) ?? [];
+
+    public async Task<IReadOnlyCollection<UserSessionInfo>?> TryGetActiveSessionsAsync(string subjectId,
         CancellationToken ct)
     {
         var adminHttpClient = httpClientFactory.CreateClient("keycloak-admin");
         var adminContext = await TryResolveAdminContextAsync(ct);
         if (adminContext is null)
         {
-            return [];
+            return null;
         }
 
         var sessionsEndpoint = new Uri(adminContext.AdminRealmEndpoint,
@@ -36,12 +39,16 @@ public sealed class KeycloakAuthRevocationService(
             using var response = await adminHttpClient.SendAsync(request, ct);
             if (!response.IsSuccessStatusCode)
             {
-                return [];
+                return null;
             }
 
             var sessions = await response.Content.ReadFromJsonAsync(
                 KeycloakJsonContext.Default.ListKeycloakSessionResponse,
-                ct) ?? [];
+                ct);
+            if (sessions is null)
+            {
+                return null;
+            }
 
             return sessions
                 .Where(x => !string.IsNullOrWhiteSpace(x.Id))
@@ -53,11 +60,11 @@ public sealed class KeycloakAuthRevocationService(
                     x.Clients.Keys.ToArray()))
                 .ToArray();
         }
-#pragma warning disable CA1031 // Intentional catch-all: admin API failures should fail closed and return empty session list.
+#pragma warning disable CA1031 // Intentional catch-all: admin API failures are reported as "unknown" (null).
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to list active sessions.");
-            return [];
+            return null;
         }
 #pragma warning restore CA1031
     }

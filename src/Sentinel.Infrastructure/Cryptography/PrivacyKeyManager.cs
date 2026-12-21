@@ -22,7 +22,7 @@ public sealed class PrivacyKeyManager(ISecretProvider secretProvider, ILogger<Pr
         _logger.LogInformation("Fetching initial Master Pepper from Vault...");
         await RefreshKeyAsync(cancellationToken).ConfigureAwait(false);
 
-        if (_masterPepper.Length != 32)
+        if (!PrivacyPreservingHasher.IsUsablePepper(_masterPepper))
         {
             throw new CryptographicException(
                 "CRITICAL: Sentinel API startup halted. Vault is unreachable or MasterPepper is invalid. Failing closed.");
@@ -60,9 +60,9 @@ public sealed class PrivacyKeyManager(ISecretProvider secretProvider, ILogger<Pr
             }
 
             var newPepper = Convert.FromBase64String(pepperBase64);
-            if (newPepper.Length < 32)
+            if (!PrivacyPreservingHasher.IsUsablePepper(newPepper))
             {
-                _logger.LogCritical("MasterPepper must be at least 256 bits (32 bytes).");
+                _logger.LogCritical("MasterPepper must be at least 256 bits (32 bytes) and must not be all zeros.");
                 return;
             }
 

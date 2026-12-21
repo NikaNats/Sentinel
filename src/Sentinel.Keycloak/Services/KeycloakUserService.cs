@@ -233,7 +233,8 @@ internal sealed class KeycloakUserService(
         {
             return IPAddress.TryParse(ipAddress, out var parsedIp) ? privacyHasher.HashIpAddress(parsedIp) : "[error]";
         }
-        catch (Exception ex) when (ex is FormatException or ArgumentException)
+        catch (Exception ex) when (ex is FormatException or ArgumentException
+                                       or System.Security.Cryptography.CryptographicException)
         {
             return "[error]";
         }

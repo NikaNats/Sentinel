@@ -37,7 +37,7 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
     private readonly Mock<IIdentityProvider> _identity = new();
     private readonly Mock<IPasswordStrengthValidator> _passwords = new();
     private readonly Mock<ITokenRefreshService> _refresh = new();
-    private readonly Mock<IAuthRevocationService> _revocation = new();
+    private readonly Mock<IAuthRevocationService> _revocation = new() { CallBase = true };
     private WebApplication _app = null!;
     private HttpClient _client = null!;
 

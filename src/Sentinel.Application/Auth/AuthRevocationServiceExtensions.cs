@@ -20,15 +20,20 @@ public static class AuthRevocationServiceExtensions
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(blacklistSession);
 
-        var sessions = await service.GetActiveSessionsAsync(subjectId, ct).ConfigureAwait(false);
-        if (sessions is not null)
+        // If the session list cannot be read, stop before logging the subject out at the identity provider.
+        // Once the provider has dropped the sessions they can no longer be listed, so their still-valid access
+        // tokens could never be blacklisted. Failing here keeps the operation retryable.
+        var sessions = await service.TryGetActiveSessionsAsync(subjectId, ct).ConfigureAwait(false);
+        if (sessions is null)
         {
-            foreach (var session in sessions)
+            return false;
+        }
+
+        foreach (var session in sessions)
+        {
+            if (!string.IsNullOrWhiteSpace(session.SessionId))
             {
-                if (!string.IsNullOrWhiteSpace(session.SessionId))
-                {
-                    await blacklistSession(session.SessionId, ct).ConfigureAwait(false);
-                }
+                await blacklistSession(session.SessionId, ct).ConfigureAwait(false);
             }
         }
 
