@@ -115,6 +115,7 @@ public static class SentinelJwtBearerEvents
         AddClaimIfMissing(identity, "sub", jwt.Subject ?? jwt.Claims.FirstOrDefault(c => c.Type == "sub")?.Value);
         AddClaimIfMissing(identity, "acr", jwt.Claims.FirstOrDefault(c => c.Type == "acr")?.Value);
         AddClaimIfMissing(identity, "scope", jwt.Claims.FirstOrDefault(c => c.Type == "scope")?.Value);
+        AddClaimIfMissing(identity, "iat", jwt.Claims.FirstOrDefault(c => c.Type == "iat")?.Value);
 
         var validationService = context.HttpContext.RequestServices.GetRequiredService<TokenValidationService>();
         var outcome = await validationService.ValidateAsync(context.Principal, context.HttpContext,

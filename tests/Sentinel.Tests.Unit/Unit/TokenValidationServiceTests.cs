@@ -186,6 +186,101 @@ public sealed class TokenValidationServiceTests
         _sessionBlacklistMock.Verify(x => x.IsBlacklistedAsync(sub, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    private (TokenValidationService Sut, Mock<ISubjectRevocationStore> Store) WithSubjectRevocation(
+        DateTimeOffset? revokedBefore)
+    {
+        var store = new Mock<ISubjectRevocationStore>(MockBehavior.Strict);
+        store.Setup(x => x.GetTokensRevokedBeforeAsync("user-42", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(revokedBefore);
+        _sessionBlacklistMock.Setup(x => x.IsBlacklistedAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        var sut = new TokenValidationService(_sessionBlacklistMock.Object,
+            NullLogger<TokenValidationService>.Instance, _timeProvider, subjectRevocations: store.Object);
+        return (sut, store);
+    }
+
+    private ClaimsPrincipal TokenIssuedAt(DateTimeOffset? issuedAt)
+    {
+        var claims = new List<(string Type, string Value)>
+        {
+            ("sub", "user-42"),
+            ("sid", "sid-1"),
+            ("exp", _timeProvider.GetUtcNow().AddMinutes(5).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture))
+        };
+        if (issuedAt is { } iat)
+        {
+            claims.Add(("iat", iat.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)));
+        }
+
+        return BuildPrincipal([.. claims]);
+    }
+
+    [Fact(DisplayName = "🔐 Subject logout: a token issued before the user's global logout is rejected")]
+    public async Task ValidateAsync_WhenIssuedBeforeSubjectRevocation_ReturnsFailure()
+    {
+        var logoutAt = _timeProvider.GetUtcNow().AddMinutes(-1);
+        var (sut, _) = WithSubjectRevocation(logoutAt);
+
+        var result = await sut.ValidateAsync(TokenIssuedAt(logoutAt.AddMinutes(-2)), new DefaultHttpContext(),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.FailureReason.Should().Be("Session has been terminated.");
+    }
+
+    [Fact(DisplayName = "🔐 Subject logout: a token issued in the same second as the logout is rejected")]
+    public async Task ValidateAsync_WhenIssuedInTheSameSecondAsSubjectRevocation_ReturnsFailure()
+    {
+        var logoutAt = _timeProvider.GetUtcNow().AddMinutes(-1).AddMilliseconds(500);
+        var (sut, _) = WithSubjectRevocation(logoutAt);
+
+        (await sut.ValidateAsync(TokenIssuedAt(logoutAt), new DefaultHttpContext(), CancellationToken.None))
+            .IsSuccess.Should().BeFalse();
+    }
+
+    [Fact(DisplayName = "✓ Subject logout: a token from a later login keeps working (no lock-out)")]
+    public async Task ValidateAsync_WhenIssuedAfterSubjectRevocation_ReturnsSuccess()
+    {
+        var logoutAt = _timeProvider.GetUtcNow().AddMinutes(-3);
+        var (sut, _) = WithSubjectRevocation(logoutAt);
+
+        (await sut.ValidateAsync(TokenIssuedAt(logoutAt.AddSeconds(1)), new DefaultHttpContext(), CancellationToken.None))
+            .IsSuccess.Should().BeTrue();
+    }
+
+    [Fact(DisplayName = "🔐 Subject logout: a token without iat cannot prove it is newer and is rejected")]
+    public async Task ValidateAsync_WhenIatMissingAndSubjectRevoked_ReturnsFailure()
+    {
+        var (sut, _) = WithSubjectRevocation(_timeProvider.GetUtcNow().AddMinutes(-1));
+
+        (await sut.ValidateAsync(TokenIssuedAt(null), new DefaultHttpContext(), CancellationToken.None))
+            .IsSuccess.Should().BeFalse();
+    }
+
+    [Fact(DisplayName = "✓ Subject logout: no recorded revocation leaves tokens untouched")]
+    public async Task ValidateAsync_WhenNoSubjectRevocation_ReturnsSuccess()
+    {
+        var (sut, store) = WithSubjectRevocation(null);
+
+        (await sut.ValidateAsync(TokenIssuedAt(null), new DefaultHttpContext(), CancellationToken.None))
+            .IsSuccess.Should().BeTrue();
+        store.Verify(x => x.GetTokensRevokedBeforeAsync("user-42", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact(DisplayName = "⚠️ Fail-Closed: subject revocation store outage rejects the token")]
+    public async Task ValidateAsync_WhenSubjectRevocationStoreDown_FailsClosed()
+    {
+        var (sut, store) = WithSubjectRevocation(null);
+        store.Setup(x => x.GetTokensRevokedBeforeAsync("user-42", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new SessionBlacklistUnavailableException("down"));
+
+        var result = await sut.ValidateAsync(TokenIssuedAt(_timeProvider.GetUtcNow()), new DefaultHttpContext(),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.FailureException.Should().BeOfType<SessionBlacklistUnavailableException>();
+    }
+
     private static ClaimsPrincipal BuildPrincipal(params (string Type, string Value)[] claims) =>
         new(new ClaimsIdentity(claims.Select(x => new Claim(x.Type, x.Value)), "test"));
 }

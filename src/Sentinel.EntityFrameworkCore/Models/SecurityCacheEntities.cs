@@ -31,6 +31,20 @@ public sealed class DpopNonceEntry
 }
 
 /// <summary>
+///     Entity model for per-subject "tokens issued before this instant are revoked" records.
+///     The subject is stored as an uppercase hex SHA-256 hash.
+/// </summary>
+[Table("subject_revocation")]
+public sealed class SubjectRevocationEntry
+{
+    [Column("id")] public required string SubjectHash { get; set; }
+
+    [Column("revoked_before")] public required DateTimeOffset RevokedBefore { get; set; }
+
+    [Column("expires_at")] public required DateTimeOffset ExpiresAt { get; set; }
+}
+
+/// <summary>
 ///     Entity model for storing blacklisted sessions.
 /// </summary>
 [Table("session_blacklist")]

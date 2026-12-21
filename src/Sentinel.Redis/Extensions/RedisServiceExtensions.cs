@@ -73,6 +73,11 @@ public static class RedisServiceExtensions
         });
 
         services.AddSingleton<ISessionBlacklistCache>(sp => sp.GetRequiredService<RedisSessionBlacklistCache>());
+        services.AddSingleton<ISubjectRevocationStore>(sp => new RedisSubjectRevocationStore(
+            sp.GetRequiredService<IRedisConnectionProvider>(),
+            sp.GetRequiredService<RedisOptions>(),
+            sp.GetRequiredService<ILogger<RedisSubjectRevocationStore>>(),
+            sp.GetService<TimeProvider>()));
 
         services.AddSingleton<IIdempotencyStore, RedisIdempotencyStore>();
 

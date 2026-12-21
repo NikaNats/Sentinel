@@ -10,6 +10,7 @@ public sealed class SentinelSecurityDbContext(DbContextOptions<SentinelSecurityD
     public DbSet<JtiReplayCacheEntry> JtiReplayCache { get; set; } = null!;
     public DbSet<DpopNonceEntry> DpopNonceStore { get; set; } = null!;
     public DbSet<SessionBlacklistEntry> SessionBlacklist { get; set; } = null!;
+    public DbSet<SubjectRevocationEntry> SubjectRevocations { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -48,6 +49,13 @@ public sealed class SentinelSecurityDbContext(DbContextOptions<SentinelSecurityD
             .ValueGeneratedOnAdd();
 
         modelBuilder.Entity<SessionBlacklistEntry>()
+            .HasIndex(e => e.ExpiresAt);
+
+        // Subject revocation ("tokens issued before") entity configuration
+        modelBuilder.Entity<SubjectRevocationEntry>()
+            .HasKey(e => e.SubjectHash);
+
+        modelBuilder.Entity<SubjectRevocationEntry>()
             .HasIndex(e => e.ExpiresAt);
     }
 }

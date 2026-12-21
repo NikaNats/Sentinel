@@ -18,7 +18,7 @@ namespace Sentinel.EntityFrameworkCore.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("security_cache")
-                .HasAnnotation("ProductVersion", "10.0.10")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -92,6 +92,27 @@ namespace Sentinel.EntityFrameworkCore.Migrations
                     b.HasIndex("ExpiresAt");
 
                     b.ToTable("session_blacklist", "security_cache");
+                });
+
+            modelBuilder.Entity("Sentinel.EntityFrameworkCore.Models.SubjectRevocationEntry", b =>
+                {
+                    b.Property<string>("SubjectHash")
+                        .HasColumnType("text")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<DateTimeOffset>("RevokedBefore")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_before");
+
+                    b.HasKey("SubjectHash");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("subject_revocation", "security_cache");
                 });
 #pragma warning restore 612, 618
         }

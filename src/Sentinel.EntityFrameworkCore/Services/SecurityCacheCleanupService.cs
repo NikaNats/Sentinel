@@ -65,7 +65,13 @@ internal sealed class SecurityCacheCleanupService : BackgroundService
                     sp => sp.GetRequiredService<ISessionBlacklistCache>().CleanupExpiredAsync(stoppingToken),
                     stoppingToken);
 
-                await Task.WhenAll(jtiTask, nonceTask, sessionTask);
+                var subjectTask = CleanupCacheAsync(
+                    "Subject revocation store",
+                    sp => sp.GetService<ISubjectRevocationStore>()?.CleanupExpiredAsync(stoppingToken)
+                          ?? Task.CompletedTask,
+                    stoppingToken);
+
+                await Task.WhenAll(jtiTask, nonceTask, sessionTask, subjectTask);
 
                 _logger.LogDebug("Security cache cleanup cycle completed successfully");
             }

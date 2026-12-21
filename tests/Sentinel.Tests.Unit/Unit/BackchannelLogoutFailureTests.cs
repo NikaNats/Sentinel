@@ -10,6 +10,7 @@ using Sentinel.Application.Common.Abstractions;
 using Sentinel.AspNetCore.Endpoints;
 using Sentinel.Keycloak;
 using Sentinel.Security.Abstractions.Exceptions;
+using ISubjectRevocationStore = Sentinel.Security.Abstractions.Session.ISubjectRevocationStore;
 
 namespace Sentinel.Tests.Unit.Unit;
 
@@ -57,8 +58,8 @@ public sealed class BackchannelLogoutFailureTests : IAsyncDisposable
     [Fact]
     public async Task ValidTokenIsAcknowledgedAfterTheSessionIsBlacklisted()
     {
-        _validator.Setup(x => x.ValidateAndExtractSessionIdAsync("signed-logout-token", It.IsAny<CancellationToken>()))
-            .ReturnsAsync("sid-1");
+        _validator.Setup(x => x.ValidateAsync("signed-logout-token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutTokenClaims("sid-1", null));
 
         var context = await PostAsync();
 
@@ -70,8 +71,8 @@ public sealed class BackchannelLogoutFailureTests : IAsyncDisposable
     [Fact]
     public async Task BlacklistOutageReturns503SoTheIdentityProviderRetries()
     {
-        _validator.Setup(x => x.ValidateAndExtractSessionIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("sid-1");
+        _validator.Setup(x => x.ValidateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutTokenClaims("sid-1", null));
         _blacklist.Setup(x => x.BlacklistSessionAsync("sid-1", It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new SessionBlacklistUnavailableException("blacklist store is down"));
 
@@ -84,12 +85,12 @@ public sealed class BackchannelLogoutFailureTests : IAsyncDisposable
     public async Task RequestAbortedBeforeTheRevocationWasStoredIsNotAcknowledged()
     {
         using var cts = new CancellationTokenSource();
-        _validator.Setup(x => x.ValidateAndExtractSessionIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        _validator.Setup(x => x.ValidateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns(async (string _, CancellationToken ct) =>
             {
                 await cts.CancelAsync();
                 ct.ThrowIfCancellationRequested();
-                return "sid-1";
+                return new LogoutTokenClaims("sid-1", null);
             });
 
         var context = await PostAsync(cts.Token);
@@ -101,12 +102,88 @@ public sealed class BackchannelLogoutFailureTests : IAsyncDisposable
     [Fact]
     public async Task CancellationThatDidNotComeFromTheRequestIsTreatedAsAnUnexpectedError()
     {
-        _validator.Setup(x => x.ValidateAndExtractSessionIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        _validator.Setup(x => x.ValidateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException("internal timeout"));
 
         var context = await PostAsync();
 
         context.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
         _blacklist.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task SubOnlyLogoutRevokesEveryTokenIssuedUpToNowInsteadOfBeingIgnored()
+    {
+        var subjects = new Mock<ISubjectRevocationStore>();
+        await using var app = BuildApp(subjects.Object);
+        _validator.Setup(x => x.ValidateAsync("signed-logout-token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutTokenClaims(null, "user-42"));
+        var before = DateTimeOffset.UtcNow;
+
+        var context = await PostAsync(app);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
+        subjects.Verify(x => x.RevokeTokensIssuedBeforeAsync("user-42",
+            It.Is<DateTimeOffset>(at => at >= before && at <= DateTimeOffset.UtcNow),
+            It.Is<DateTimeOffset>(until => until >= before.AddSeconds(3600)),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _blacklist.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task SubOnlyLogoutWithoutASubjectStoreIsRejectedSoItIsNotSilentlyLost()
+    {
+        _validator.Setup(x => x.ValidateAsync("signed-logout-token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutTokenClaims(null, "user-42"));
+
+        var context = await PostAsync();
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        _blacklist.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task SubOnlyLogoutStoreOutageReturns503SoTheIdentityProviderRetries()
+    {
+        var subjects = new Mock<ISubjectRevocationStore>();
+        subjects.Setup(x => x.RevokeTokensIssuedBeforeAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset>(),
+                It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new SessionBlacklistUnavailableException("store is down"));
+        await using var app = BuildApp(subjects.Object);
+        _validator.Setup(x => x.ValidateAsync("signed-logout-token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutTokenClaims(null, "user-42"));
+
+        var context = await PostAsync(app);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    private WebApplication BuildApp(ISubjectRevocationStore subjects)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.Configure<KeycloakOptions>(o => o.SsoSessionMaxLifespanSeconds = 3600);
+        builder.Services.AddSingleton(_validator.Object);
+        builder.Services.AddSingleton(_blacklist.Object);
+        builder.Services.AddSingleton(subjects);
+        var app = builder.Build();
+        app.MapGroup("/v1").MapBackchannelLogoutEndpoints();
+        return app;
+    }
+
+    private static async Task<HttpContext> PostAsync(WebApplication app)
+    {
+        var endpoint = ((IEndpointRouteBuilder)app).DataSources
+            .SelectMany(source => source.Endpoints)
+            .Single(e => e.DisplayName!.Contains("backchannel-logout", StringComparison.Ordinal))
+            .RequestDelegate!;
+        await using var scope = app.Services.CreateAsyncScope();
+        var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        context.Request.Method = HttpMethods.Post;
+        context.Request.ContentType = "application/x-www-form-urlencoded";
+        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("logout_token=signed-logout-token"));
+        context.Response.Body = new MemoryStream();
+        await endpoint(context);
+        return context;
     }
 }

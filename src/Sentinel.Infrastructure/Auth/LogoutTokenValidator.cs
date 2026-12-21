@@ -12,7 +12,7 @@ internal sealed class LogoutTokenValidator(
 {
     private static readonly JsonWebTokenHandler TokenHandler = new();
 
-    public async Task<string?> ValidateAndExtractSessionIdAsync(string logoutToken, CancellationToken ct)
+    public async Task<LogoutTokenClaims?> ValidateAsync(string logoutToken, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(logoutToken))
         {
@@ -61,8 +61,20 @@ internal sealed class LogoutTokenValidator(
             return null;
         }
 
-        return jwt.TryGetPayloadValue("sid", out string? sid) && !string.IsNullOrWhiteSpace(sid)
-            ? sid
+        // OpenID Connect Back-Channel Logout 1.0, section 2.4: the token contains sid, sub, or both.
+        var sid = jwt.TryGetPayloadValue("sid", out string? sidValue) && !string.IsNullOrWhiteSpace(sidValue)
+            ? sidValue
             : null;
+        var sub = jwt.TryGetPayloadValue("sub", out string? subValue) && !string.IsNullOrWhiteSpace(subValue)
+            ? subValue
+            : null;
+
+        if (sid is null && sub is null)
+        {
+            logger.LogWarning("Back-channel logout token carries neither sid nor sub.");
+            return null;
+        }
+
+        return new LogoutTokenClaims(sid, sub);
     }
 }
