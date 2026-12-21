@@ -3,6 +3,31 @@
 All notable changes to the `NikaNats.Sentinel.*` packages. Versions follow [SemVer](https://semver.org/);
 the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped before each release.
 
+## [Unreleased]
+
+### Security
+- Logout-all, change password, account deletion and SSF subject revocation no longer log the user out at Keycloak
+  when the session list cannot be read; the operation fails so it can be retried, instead of leaving the access
+  tokens of unlisted sessions valid. New `IAuthRevocationService.TryGetActiveSessionsAsync` (null = unknown).
+- Back-channel logout tokens that carry `sub` without `sid` now revoke every token of that user issued up to the
+  logout (new `ISubjectRevocationStore`, Redis and EF Core implementations). Tokens from a later login keep working.
+- Session blacklist writes that hit an existing row now fail the revocation when the row cannot be confirmed or
+  extended, instead of reporting success (EF and hybrid stores).
+- `PrivacyPreservingHasher` never hashes with a built-in all-zero key: a missing, short or all-zero pepper throws,
+  and logs/telemetry fall back to placeholders. Peppers longer than 32 bytes are accepted at startup and refresh.
+- UMA permission checks deny resource ids and scopes containing `#` or `,`.
+- SD-JWT key binding tokens must be typed `kb+jwt`, use an asymmetric algorithm and a public holder key; `exp` is
+  no longer required in the KB-JWT. SSF SETs must be typed `secevent+jwt`.
+- Keycloak admin calls retry once with a fresh admin token after a 401.
+- EF blacklist, private-CA TLS validation and mTLS certificate cache hardening.
+
+### Changed (behavior)
+- `ILogoutTokenValidator.ValidateAsync` returns `LogoutTokenClaims` (sid and/or sub);
+  `ValidateAndExtractSessionIdAsync` remains as a default interface method.
+- New EF Core migration `AddSubjectRevocation` (`security_cache.subject_revocation`). Apply it before deploying.
+- Back-channel logout without `sid` returns 400 when no `ISubjectRevocationStore` is registered, and 503 when the
+  store is unavailable, so the identity provider retries.
+
 ## [1.0.0] - 2026-10-20
 
 ### Added
