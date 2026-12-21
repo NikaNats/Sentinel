@@ -214,7 +214,9 @@ public sealed class SdJwtPresenter : ISdJwtPresenter
             ValidateAudience = true,
             ValidAudiences = [expectedAudience],
             ValidateLifetime = true,
-            // RFC 9901 does not require exp in a KB-JWT; freshness is enforced below from iat.
+            // RFC 9901 does not require exp in a KB-JWT; freshness is enforced below from iat
+            // (KeyBindingMaxAgeSeconds), and an exp that is present is still validated (ValidateLifetime).
+            // nosemgrep: csharp.lang.security.ad.jwt-tokenvalidationparameters-no-expiry-validation.jwt-tokenvalidationparameters-no-expiry-validation
             RequireExpirationTime = false,
             ValidAlgorithms = KeyBindingAlgorithms,
             ClockSkew = TimeSpan.FromSeconds(Math.Max(0, _options.AllowedClockSkewSeconds))
