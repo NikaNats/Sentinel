@@ -45,13 +45,8 @@ Trust order when sources conflict: `.github/workflows/*.yml`, `Makefile`,
   options missing the type. Exceptions: `Sentinel.Tests.Integration` and
   `Sentinel.Tests.Concurrency` override the switch to `true` (Playwright's
   reflection-based STJ; Coyote).
-- Known DI bug: `AddSentinelCore` registers `IEncryptionService` ->
-  `AesGcmEncryptionService`, but the `IEnvelopeEncryptionService` factory
-  resolves the concrete `AesGcmEncryptionService`, which is never registered —
-  resolving `IEnvelopeEncryptionService` throws `InvalidOperationException`
-  ("No service for type … has been registered") while `IEncryptionService`
-  resolves fine. Fix by registering the concrete type once and mapping both
-  interfaces to that single instance.
+- DI: `AddSentinelCore` registers `AesGcmEncryptionService` once and maps both
+  `IEncryptionService` and `IEnvelopeEncryptionService` to that instance.
 
 ## Test — read this first
 
@@ -117,7 +112,10 @@ fix the invocation, not the `.csproj`, and not the tests.
   acceptance-e2e job has no generate-certs step — generate locally first.
 - Pure suites (Unit, DPoP, Session, SSF, and most of Security) need no
   Docker; Security's chaos/Redis tests do.
-- Mutation testing: `make mutation` (Stryker, `stryker-config.json`).
+- Mutation testing: `make mutation` runs Stryker for DPoP (`stryker-config.json`),
+  Session, SSF, SD-JWT and RAR (`build/stryker/*.json`), each from its test
+  directory (SD-JWT and RAR from `tests/Sentinel.Tests.Unit`); CI
+  gate `.github/workflows/mutation-gate.yml` breaks below 90%.
 - Verified non-issues (do not chase reports of these as breaks): `WebAuthnAal3Fixture`
   exists at `tests/Sentinel.Tests.Integration/Integration/Federation/WebAuthnAal3Fixture.cs`
   and the Federation suites compile against it; the sample's top-level `Program`
@@ -168,14 +166,9 @@ fix the invocation, not the `.csproj`, and not the tests.
 
 ## Known quirks (verified, not breaks to chase)
 
-- EdDSA DPoP is allowed by `DpopProofValidator` (allow-list + `OKP -> EdDSA`
-  mapping) but `DpopThumbprintComputer` has no OKP branch (EC/RSA/ML-DSA
-  only), so EdDSA proofs pass signature checks and fail thumbprinting with
-  `unsupported_key_type` (tracked as F-02 in
-  `docs/09-COMPLIANCE-AND-TRACEABILITY.md`).
-- `tests/Sentinel.Tests.Unit/Sentinel.Tests.Unit.csproj` references
-  `Sentinel.EntityFrameworkCore.csproj` twice — harmless duplication, builds
-  fine; deduplicate when next editing that file.
+- EdDSA is not in `DpopProofValidator.GloballyAllowedAlgorithms` (PS256, ES256,
+  ML-DSA-44/65/87), so `DpopThumbprintComputer` needs no OKP branch (F-02,
+  resolved in `docs/09-COMPLIANCE-AND-TRACEABILITY.md`).
 - The sample calls the parameterless `AddApplicationLayer()` overload
   (`samples/Sentinel.Sample.MinimalApi/Program.cs`), which intentionally
   skips configuration binding — `SecurityLevelOptions`/`AcrRankingOptions`

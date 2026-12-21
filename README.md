@@ -5,6 +5,7 @@
 <p align="center">
   <a href="https://github.com/NikaNats/Sentinel/actions/workflows/security-pipeline.yml"><img src="https://github.com/NikaNats/Sentinel/actions/workflows/security-pipeline.yml/badge.svg?branch=main" alt="Sentinel Core CI on main"></a>
   <a href="https://github.com/NikaNats/Sentinel/actions/workflows/contract-validation.yml"><img src="https://github.com/NikaNats/Sentinel/actions/workflows/contract-validation.yml/badge.svg?branch=main" alt="Contract validation on main"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/NikaNats/Sentinel"><img src="https://api.scorecard.dev/projects/github.com/NikaNats/Sentinel/badge" alt="OpenSSF Scorecard"></a>
   <a href="global.json"><img src="https://img.shields.io/badge/.NET-11-512BD4" alt=".NET 11"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2675f9" alt="Apache License 2.0"></a>
 </p>
@@ -16,6 +17,8 @@
 - **Protect access tokens.** By default, clients sign each request with the key bound to their token (DPoP). Redis helps API replicas detect reused proofs.
 - **Control sessions.** Reject revoked sessions and require stronger authentication for sensitive actions such as approving a transfer.
 - **Choose additional modules.** Match rich authorization details (RAR), verify selective disclosures (SD-JWT) or receive security events from other systems (SSF/CAEP).
+
+**Is it a fit?** Sentinel is for teams that want DPoP on ASP.NET Core under the Apache 2.0 license, with replay state shared across replicas. It is not a fit for opaque or RS256-only tokens, clients that cannot sign proofs, or deployments without TLS Redis. [Compare alternatives and see when not to use Sentinel](docs/why-sentinel.md).
 
 ## Quick start
 
@@ -91,10 +94,10 @@ Each run used one warm connection and 100 sequential GETs after the initial chal
 | Task | Guides |
 | --- | --- |
 | Integrate a client | [Provider compatibility](docs/nuget-adoption.md#provider-compatibility) · [HTTP without the SDK](docs/SDK_LESS_INTEGRATION_GUIDE.md) · [Troubleshooting](docs/nuget-adoption.md#troubleshooting) |
-| Choose modules | [Package guide](src/README.nuget.md#packages) · [Architecture](docs/02-ARCHITECTURE.md) · [API reference](docs/04-API-REFERENCE.md) |
+| Choose modules | [Why Sentinel](docs/why-sentinel.md) · [Package guide](src/README.nuget.md#packages) · [Architecture](docs/02-ARCHITECTURE.md) · [API reference](docs/04-API-REFERENCE.md) |
 | Deploy and operate | [Configuration](docs/05-CONFIGURATION-REFERENCE.md) · [Production rollout](docs/production-rollout.md) · [Operations](docs/08-OPERATIONS-RUNBOOK.md) |
-| Evaluate the release | [Threat model](docs/LIVING_THREAT_MODEL.md) · [Test strategy](docs/07-TESTING-AND-QUALITY-ASSURANCE.md) · [Load testing](docs/SRE_LOAD_TESTING_RUNBOOK.md) |
+| Evaluate the release | [Performance](docs/performance.md) · [Threat model](docs/LIVING_THREAT_MODEL.md) · [Test strategy](docs/07-TESTING-AND-QUALITY-ASSURANCE.md) · [Load testing](docs/SRE_LOAD_TESTING_RUNBOOK.md) |
 
 Sentinel targets FAPI 2.0. It has no OpenID Foundation certification. Review the [conformance procedure](docs/OIDF_FAPI_CONFORMANCE_RUNBOOK.md) for your deployment profile.
 
-[All documentation](docs/README.md) · [Support](SUPPORT.md) · [Contributing](CONTRIBUTING.md) · [Report a vulnerability privately](SECURITY.md) · [Apache 2.0 license](LICENSE)
+[All documentation](docs/README.md) · [Roadmap](ROADMAP.md) · [Governance](GOVERNANCE.md) · [Support](SUPPORT.md) · [Contributing](CONTRIBUTING.md) · [Report a vulnerability privately](SECURITY.md) · [Apache 2.0 license](LICENSE)

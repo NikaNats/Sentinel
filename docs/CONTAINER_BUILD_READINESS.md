@@ -2,7 +2,7 @@
 
 > **Document ID**: CBR-0001
 > **Status**: Documentation baseline; image scan, signing, and production-readiness claims are not established by this document.
-> **Runtime Baseline**: .NET 10.0 (LTS Ready)
+> **Runtime Baseline**: .NET 11.0
 > **Deployment Model**: Multi-stage, Rootless, and Distroless-Ready
 
 
@@ -13,9 +13,9 @@ The Sentinel repository contains a hardened, rootless multi-stage Dockerfile for
 
 ## 2. Baseline Inputs
 
-- **Runtime Target:** .NET 10.0 ASP.NET Runtime (`mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled`)
-- **SDK Target:** .NET 10.0 SDK (`mcr.microsoft.com/dotnet/sdk:11.0.101-resolute`)
-- **Compose Services:** postgres (v17-alpine), keycloak (v26.6.4), redis (v7.4-alpine), sentinel-api (net10.0)
+- **Runtime Target:** .NET 11.0 ASP.NET Runtime (`mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled`)
+- **SDK Target:** .NET 11.0 SDK (`mcr.microsoft.com/dotnet/sdk:11.0.101-resolute`)
+- **Compose Services:** postgres (v17-alpine), keycloak (v26.6.4), redis (v7.4-alpine), sentinel-api (net11.0)
 
 
 ## 3. Readiness Assessment

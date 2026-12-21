@@ -3,7 +3,7 @@
 [Install the NuGet packages and migrate an existing API](nuget-adoption.md)
 
 > **Document ID**: DOC-0001
-> **Code Baseline**: .NET 10.0 (SDK 10.0.302)
+> **Code Baseline**: .NET 11.0 (SDK 11.0.101)
 > **Architecture**: Modular security platform with decoupled Hexagonal (Ports & Adapters) integration surface
 
 This folder is the documentation suite for Sentinel's runtime behavior,
@@ -23,7 +23,7 @@ disagrees with it (see Governance).
 
 | # | Document | Audience | Contents |
 |---|----------|----------|----------|
-| 01 | **System Overview (not present in this checkout)** | All | The index entry is retained for suite completeness; this repository snapshot has no `01-SYSTEM-OVERVIEW.md` file, so do not treat the link as available evidence. |
+| 01 | [System Overview](./01-SYSTEM-OVERVIEW.md) | All | Product definition, capability-to-component map, module inventory, runtime baseline |
 | 02 | [Architecture](./02-ARCHITECTURE.md) | Architects, Engineers | Hexagonal module topology, request pipeline, middleware ordering, composition root, fail-closed design principles, architectural invariants |
 | 03 | [Security & Cryptography](./03-SECURITY-AND-CRYPTOGRAPHY.md) | Security, Auditors | DPoP validation state machine, ML-DSA (FIPS 204) PQC path, mTLS binding (RFC 8705), AES-256-GCM envelope encryption, key-ring rotation, timing-attack mitigations, algorithm governance |
 | 04 | [API Reference](./04-API-REFERENCE.md) | Client Developers | Endpoint catalog, status-code matrix, RFC 7807 error type URIs, `WWW-Authenticate` challenge grammar, DPoP client integration walkthrough, SSF/backchannel-logout/token-exchange contracts, idempotency & rate-limit semantics |

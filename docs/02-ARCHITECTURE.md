@@ -261,7 +261,7 @@ flowchart LR
         ING["Ingress-NGINX<br/>(TLS termination or passthrough,<br/>forwards client cert headers)"]
     end
     subgraph Cluster
-        API["sentinel-api pods (≥2, HPA 2–6)<br/>chiseled .NET 10, UID 1654,<br/>readOnlyRootFilesystem, drop ALL caps"]
+        API["sentinel-api pods (≥2, HPA 2–6)<br/>chiseled .NET 11, UID 1654,<br/>readOnlyRootFilesystem, drop ALL caps"]
         MIG["sentinel-migrations<br/>(init + pre-stop containers in k8s manifest)"]
         KC["Keycloak 26.6.4<br/>realm 'sentinel', sslRequired=all,<br/>fapi2-security-profile client policy,<br/>TLSv1.3 only, port 8443"]
         RD["Redis 7.4<br/>(standalone or Sentinel HA)"]

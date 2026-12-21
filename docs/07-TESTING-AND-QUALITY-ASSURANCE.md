@@ -87,17 +87,29 @@ Local pipeline replay: `tests/scripts/run-pipeline-locally.ps1`.
 
 ## 3. Mutation Testing Gate (Stryker.NET)
 
-`stryker-config.json`: target project `Sentinel.DPoP.csproj`, test-runner **MTP**, `mutation-level: Advanced`, coverage-analysis off, bail enabled, reporters dots/html/cleartext/markdown. **Thresholds: high 85 / low 70 / break 70** — a mutation score below 70 fails. Mutators exclude logging/trace/exception-ctor/`WipeKey`/diagnostics methods and non-logic files (`*Extensions.cs`, `*Options.cs`, `GlobalUsings.cs`, `*.g.cs`, `*JsonContext.cs`). Runbook (README): always execute from inside `tests/Sentinel.Tests.DPoP/` to avoid test-scope leaks:
+Five packages decide whether a request is accepted, and each has its own Stryker config with the same settings: test-runner **MTP**, `mutation-level: Advanced`, coverage-analysis off, reporters dots/html/cleartext/markdown, and **thresholds high 95 / low 90 / break 90** — a score below 90 fails. Mutators exclude logging/trace/exception-ctor/`WipeKey`/diagnostics methods and non-logic files (`*Extensions.cs`, `*Options.cs`, `GlobalUsings.cs`, `*.g.cs`, `*JsonContext.cs`).
+
+| Package | Config | Run from | Score (2026-12-21, SDK 11.0.101) |
+| --- | --- | --- | ---: |
+| `Sentinel.DPoP` | `stryker-config.json` | `tests/Sentinel.Tests.DPoP/` | 99.64% |
+| `Sentinel.Session` | `build/stryker/stryker-session.json` | `tests/Sentinel.Tests.Session/` | 100% |
+| `Sentinel.SSF` | `build/stryker/stryker-ssf.json` | `tests/Sentinel.Tests.SSF/` | 99.09% |
+| `Sentinel.SdJwt` | `build/stryker/stryker-sdjwt.json` | `tests/Sentinel.Tests.Unit/` (filter `SdJwt`) | 96.05% |
+| `Sentinel.Rar` | `build/stryker/stryker-rar.json` | `tests/Sentinel.Tests.Unit/` (RAR and finance filter) | 98.02% |
+
+`.github/workflows/mutation-gate.yml` runs all five on pull requests, pushes to `main` and release branches, and weekly. Always execute from inside the test project directory to avoid test-scope leaks:
 
 ```bash
 dotnet tool restore
 cd tests/Sentinel.Tests.DPoP/
-dotnet stryker --config-file ../../stryker-config.json --project Sentinel.DPoP.csproj
+dotnet stryker --config-file ../../stryker-config.json
 ```
+
+`make mutation` runs all five. The SD-JWT and RAR configs set a `test-case-filter`, so Stryker runs only the matching tests of the shared unit project.
 
 ## 4. Coverage Policy (as documented by the repository)
 
-`docs/CODE_COVERAGE_GUIDE.md`: compliance targets **>80% global line coverage and >90% on critical paths** (NIST SP 800-53 / FAPI 2.0 Advanced / FedRAMP High framing), collected locally with coverlet (`coverlet.collector` 10.0.1) + ReportGenerator, excluding generated artifacts. The guide explicitly states coverage is **not currently enforced as a CI gate** (no `CollectCoverage`/`Threshold` steps in workflows) and marks CI gating as a roadmap item — reproduced here verbatim in spirit to avoid overclaiming.
+`docs/CODE_COVERAGE_GUIDE.md`: compliance targets **>80% global line coverage and >90% on critical paths** (NIST SP 800-53 / FAPI 2.0 Advanced / FedRAMP High framing), collected locally with coverlet (`coverlet.collector` 10.0.1) + ReportGenerator, excluding generated artifacts. Coverage is enforced in CI: each suite uploads Cobertura reports and the `coverage` job in `security-pipeline.yml` runs `tests/scripts/coverage_gate.py reports --enforce`, which fails the build below 80% merged line coverage globally or below 90% on the critical files listed in that script.
 
 ## 5. Security-Test Methodology Highlights
 
@@ -133,11 +145,11 @@ Stack and templates described in [06 §7](./06-DEPLOYMENT-AND-INFRASTRUCTURE.md)
 | Property-based | FsCheck 3.3.3 |
 | Concurrency proof | Microsoft.Coyote 1.7.11 (1000-iteration CI run) |
 | Fuzzing | SharpFuzz 2.3.0; Schemathesis 4.23.0 |
-| Mutation | Stryker.NET (Advanced level; break 70 / low 70 / high 85) |
+| Mutation | Stryker.NET (Advanced level; break 90 / low 90 / high 95) on DPoP, Session, SSF, SD-JWT and RAR; CI `mutation-gate.yml` |
 | Benchmarks | BenchmarkDotNet 0.15.8 |
 | Architecture | TngTech.ArchUnitNET 0.13.3 |
 | Browser E2E | Microsoft.Playwright 1.52.0 |
-| Coverage | coverlet.collector 10.0.1 + ReportGenerator (local; CI gate is roadmap per coverage guide) |
+| Coverage | coverlet.collector 10.0.1 + ReportGenerator; CI gate `tests/scripts/coverage_gate.py --enforce` (80% global, 90% critical files) |
 | Load | k6 + xk6 (custom DPoP extension), k6-operator CRDs |
 | Chaos | LitmusChaos (PodChaos/NetworkChaos/DNSChaos/Workflow), Toxiproxy |
 | DAST | OWASP ZAP (automation plan + policies), Nuclei (10 templates) |

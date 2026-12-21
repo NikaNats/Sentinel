@@ -27,6 +27,9 @@
         <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
         <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
         <PackageProjectUrl>https://github.com/NikaNats/Sentinel</PackageProjectUrl>
+        <Copyright>Copyright (c) Sentinel Security Contributors</Copyright>
+        <PackageReleaseNotes>https://github.com/NikaNats/Sentinel/blob/main/CHANGELOG.md</PackageReleaseNotes>
+        <EnablePackageValidation>true</EnablePackageValidation>
         <IncludeSymbols>true</IncludeSymbols>
         <SymbolPackageFormat>snupkg</SymbolPackageFormat>
         <PublishRepositoryUrl>true</PublishRepositoryUrl>

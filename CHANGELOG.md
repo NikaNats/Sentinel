@@ -5,6 +5,21 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 
 ## [Unreleased]
 
+### Added
+- `docs/why-sentinel.md`: the RFC 9449 checks Sentinel performs, alternatives, when not to use Sentinel and how to remove it.
+- `GOVERNANCE.md` and `ROADMAP.md`.
+- `docs/performance.md` with BenchmarkDotNet results, including a signature-only baseline for DPoP validation.
+- Mutation testing gate in CI for `Sentinel.DPoP`, `Sentinel.Session`, `Sentinel.SSF`, `Sentinel.SdJwt` and `Sentinel.Rar` (break threshold 90%), with new boundary tests for SD-JWT key binding and RAR matching.
+- OpenSSF Scorecard results are published, with a README badge.
+- Startup error codes SNT001–SNT008 documented in the consumer guide's troubleshooting section.
+- Package metadata: copyright, release-notes link and `EnablePackageValidation` for all packages; DPoP/FAPI tags and a clearer description for `NikaNats.Sentinel.AspNetCore`.
+
+### Changed
+- SD-JWT key binding no longer lists EdDSA or OKP holder keys as accepted. They could never verify, because the token handler has no OKP key support; such presentations are now rejected with a clear message instead of a signature failure.
+- Benchmarks run in-process, so they work on .NET 11 (BenchmarkDotNet 0.15.8 could not build an out-of-process project for `net11.0`); the SD-JWT benchmark no longer crashes in setup.
+- Documentation now states the .NET 11 baseline (SDK 11.0.101) throughout. The system overview moved to `docs/01-SYSTEM-OVERVIEW.md`.
+- Findings F-04, F-05 and F-08 are recorded as resolved; coverage is enforced in CI.
+
 ### Security
 - Logout-all, change password, account deletion and SSF subject revocation no longer log the user out at Keycloak
   when the session list cannot be read; the operation fails so it can be retried, instead of leaving the access

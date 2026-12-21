@@ -197,7 +197,7 @@ Corrections applied to the original ADR-2026-004 plan after the prior live probi
 
 Run locally: `dotnet build tests/Sentinel.Tests.Integration -c Release`, then
 `powershell -NoProfile -ExecutionPolicy Bypass -File
-tests/Sentinel.Tests.Integration/bin/Release/net10.0/playwright.ps1 install
+tests/Sentinel.Tests.Integration/bin/Release/net11.0/playwright.ps1 install
 chromium`, then `dotnet test tests/Sentinel.Tests.Integration -c Release
 --no-build --filter "Category=E2E"`. CI: the `test-suites` matrix builds the
 Integration project and installs Chromium with `--with-deps` before testing.

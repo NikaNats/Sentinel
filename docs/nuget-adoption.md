@@ -84,6 +84,21 @@ Reuse the client and serialize calls per proof key. The example retries one GET 
 | 403 | Check the endpoint policy, scopes, tenant and assurance requirement. |
 | 503 | Check TLS, Redis availability and failover. Preserve replay and revocation state during recovery. |
 
+### Startup error codes
+
+`builder.AddSentinel()` and `app.UseSentinel()` stop the host with a coded message instead of starting with an unsafe configuration.
+
+| Code | Meaning | Fix |
+| --- | --- | --- |
+| SNT001 | `Sentinel:Authority` is not a plain HTTPS issuer | Use the exact `iss` value of the access token, with `https://` and no credentials, query or fragment. |
+| SNT002 | `Sentinel:Audience` is empty or contains whitespace | Use one exact `aud` value of the access token. |
+| SNT003 | `Sentinel:Redis:EndPoint` is malformed | Use `host:port` entries separated by commas. Move any password to `Sentinel:Redis:Password`. |
+| SNT004 | `Sentinel:Redis:UseSsl` is not `true` | Enable TLS on Redis. Plain-text Redis is refused because replay state is security-relevant. |
+| SNT005 | `UseSentinel()` was called without `AddSentinel()` | Call `builder.AddSentinel()` before `builder.Build()`. |
+| SNT006 | A required key is missing | Supply the key named in the message, for secrets through a secret provider. |
+| SNT007 | The host started without `UseSentinel()` | Call `app.UseSentinel()` before mapping routes. |
+| SNT008 | `Sentinel:PrivacyPepper` is not 32 random bytes in Base64 | Generate one with `openssl rand -base64 32` and share it across replicas. |
+
 ## Support and operations
 
 Follow the [security policy](../SECURITY.md) for supported versions and private reporting. Upgrade all direct Sentinel references together, inspect the lockfile diff, run the packaged probe and repeat staging checks before promotion. Review [Redis recovery and key rotation](production-rollout.md) before rollback. Follow the [load testing runbook](SRE_LOAD_TESTING_RUNBOOK.md) to qualify throughput and availability on the actual topology.

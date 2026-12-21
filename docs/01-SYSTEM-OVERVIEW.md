@@ -124,8 +124,8 @@ From `Directory.Packages.props` (Central Package Management, `ManagePackageVersi
 
 | Component | Pinned version | Evidence |
 |---|---|---|
-| .NET SDK | 10.0.302 (`rollForward: disable`) | `global.json` |
-| Target framework | `net10.0` (all projects) | `Directory.Build.props` |
+| .NET SDK | 11.0.101 (`rollForward: disable`) | `global.json` |
+| Target framework | `net11.0` (all projects) | `Directory.Build.props` |
 | ASP.NET Core platform packages | 10.0.10 (`Microsoft.AspNetCore.Authentication.JwtBearer`, `.Certificate`, `Microsoft.AspNetCore.OpenApi`, `Mvc.Testing`) | `Directory.Packages.props` |
 | Microsoft.IdentityModel.* | 8.19.2 (`Tokens`, `JsonWebTokens`, `Protocols`, `Protocols.OpenIdConnect`, `System.IdentityModel.Tokens.Jwt`) | `Directory.Packages.props` |
 | EF Core + Npgsql | 10.0.10 / Npgsql 10.0.3 (`Npgsql.EntityFrameworkCore.PostgreSQL`) | `Directory.Packages.props` |
@@ -157,7 +157,7 @@ NuGet is locked to a single feed with source mapping (`nuget.config`: `<clear/>`
 
 From `Directory.Build.props`:
 
-- **Framework/language**: `net10.0`, `Nullable=enable`, `ImplicitUsings=enable`, `InvariantGlobalization=true`, `TrimMode=link`.
+- **Framework/language**: `net11.0`, `Nullable=enable`, `ImplicitUsings=enable`, `InvariantGlobalization=true`, `TrimMode=link`.
 - **Analysis**: `AnalysisMode=All`; `TreatWarningsAsErrors=true` when `CI=true` or `Configuration=Release` (zero-warning policy in CI, per README "Build Configuration").
 - **AOT discipline**: `JsonSerializerIsReflectionEnabledByDefault=false` — System.Text.Json *throws* instead of silently falling back to reflection, making `dotnet test` behave like Native AOT for serialization. AOT/trim analyzers are deliberately **not** enabled repo-wide (comment: EF Core, ConfigurationBinder, minimal-API routing are JIT-only paths); `PublishAot` is opt-in per module. A dedicated CI job (`native-aot-gate`) publishes the adversarial test host with Native AOT and sweeps the endpoint matrix via `tests/scripts/validate-native-aot.sh`.
 - **Reproducibility**: `ContinuousIntegrationBuild=true` under CI/GitHub Actions; `RestorePackagesWithLockFile=true` (lock files committed; CI restores with `--locked-mode` — see `.github/workflows/security-pipeline.yml`).

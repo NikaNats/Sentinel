@@ -1,7 +1,7 @@
 # Sentinel Code Coverage & Assurance Guide
 
 > **Document ID**: COV-0001  
-> **Target Baseline**: .NET 10.0 (Native AOT Compatible)  
+> **Target Baseline**: .NET 11.0 (Native AOT Compatible)  
 > **Last Updated**: 2026-06-25  
 > **Compliance Targets**: NIST SP 800-53 · FAPI 2.0 Advanced · FedRAMP High (>80% Global, >90% Critical Paths)
 
@@ -17,7 +17,7 @@ Sentinel enforces strict Test-Driven Development (TDD) and continuous quality ga
 
 Ensure your local development environment meets the following baseline requirements:
 
-1. **.NET 10.0 SDK** installed (`dotnet --version`).
+1. **.NET 11.0 SDK** (11.0.101, pinned in `global.json`) installed (`dotnet --version`).
 2. **Coverlet Collector** pre-configured via `Directory.Packages.props` (`coverlet.collector`).
 3. **ReportGenerator Global Tool** installed. To install or update to the latest version:
 
@@ -38,7 +38,7 @@ $env:TESTCONTAINERS_RYUK_DISABLED = 'true'
 $root = "artifacts/coverage-$([guid]::NewGuid())"
 foreach ($suite in 'Unit','DPoP','Session','SSF','Security','Integration','Contracts') {
     $project = if ($suite -eq 'Contracts') { 'Sentinel.Contracts' } else { "Sentinel.Tests.$suite" }
-    python tests/scripts/collect_coverage.py "tests/$project/bin/Release/net10.0/$project.dll" "$root/$suite"
+    python tests/scripts/collect_coverage.py "tests/$project/bin/Release/net11.0/$project.dll" "$root/$suite"
     if ($LASTEXITCODE) { throw "Failed suite $suite" }
 }
 python tests/scripts/coverage_gate.py $root --enforce

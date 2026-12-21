@@ -155,13 +155,13 @@ All metrics exported via Prometheus `/metrics` endpoint only when the host confi
     dotnet build tests/Sentinel.Tests.Integration/Sentinel.Tests.Integration.csproj \
       --configuration Release --no-restore --nologo \
       -p:SkipGetBuildVersion=true -p:NBGV_Disable=true
-    dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net10.0/Sentinel.Tests.Integration.dll \
+    dotnet vstest tests/Sentinel.Tests.Integration/bin/Release/net11.0/Sentinel.Tests.Integration.dll \
       --TestCaseFilter:"FullyQualifiedName~JwksRotation" \
       --logger:"console;verbosity=detailed"
     dotnet build tests/Sentinel.Tests.Unit/Sentinel.Tests.Unit.csproj \
       --configuration Release --no-restore --nologo \
       -p:SkipGetBuildVersion=true -p:NBGV_Disable=true
-    dotnet vstest tests/Sentinel.Tests.Unit/bin/Release/net10.0/Sentinel.Tests.Unit.dll \
+    dotnet vstest tests/Sentinel.Tests.Unit/bin/Release/net11.0/Sentinel.Tests.Unit.dll \
       --TestCaseFilter:"FullyQualifiedName~MtlsCertificateCache|FullyQualifiedName~AesGcmEncryptionService" \
       --logger:"console;verbosity=detailed"
 ```

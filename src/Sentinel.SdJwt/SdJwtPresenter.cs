@@ -17,8 +17,7 @@ public sealed class SdJwtPresenter : ISdJwtPresenter
     [
         SecurityAlgorithms.EcdsaSha256, SecurityAlgorithms.EcdsaSha384, SecurityAlgorithms.EcdsaSha512,
         SecurityAlgorithms.RsaSsaPssSha256, SecurityAlgorithms.RsaSsaPssSha384, SecurityAlgorithms.RsaSsaPssSha512,
-        SecurityAlgorithms.RsaSha256, SecurityAlgorithms.RsaSha384, SecurityAlgorithms.RsaSha512,
-        "EdDSA"
+        SecurityAlgorithms.RsaSha256, SecurityAlgorithms.RsaSha384, SecurityAlgorithms.RsaSha512
     ];
     private readonly ILogger<SdJwtPresenter> _logger;
     private readonly SdJwtVerificationOptions _options;
@@ -80,7 +79,7 @@ public sealed class SdJwtPresenter : ISdJwtPresenter
 
         var issuerJwt = parts[0];
         var kbJwt = parts[^1];
-        var disclosures = parts.Length > 2 ? parts[1..^1] : [];
+        var disclosures = parts[1..^1];
 
         if (string.IsNullOrWhiteSpace(issuerJwt))
         {
@@ -191,11 +190,11 @@ public sealed class SdJwtPresenter : ISdJwtPresenter
             return "Key binding token 'jwk' is not a valid JWK.";
         }
 
-        // The holder key must be a public asymmetric key. A symmetric ('oct') key or one that carries private
-        // material is never a legitimate holder binding.
+        // The holder key must be a public EC or RSA key. A symmetric ('oct') key or one that carries private
+        // material is never a legitimate holder binding. OKP (EdDSA) keys are not accepted: the token handler
+        // cannot verify EdDSA signatures and RFC 7638 thumbprints are only computed for EC and RSA keys.
         if ((!string.Equals(holderKey.Kty, JsonWebAlgorithmsKeyTypes.EllipticCurve, StringComparison.Ordinal)
-             && !string.Equals(holderKey.Kty, JsonWebAlgorithmsKeyTypes.RSA, StringComparison.Ordinal)
-             && !string.Equals(holderKey.Kty, "OKP", StringComparison.Ordinal))
+             && !string.Equals(holderKey.Kty, JsonWebAlgorithmsKeyTypes.RSA, StringComparison.Ordinal))
             || !string.IsNullOrEmpty(holderKey.D)
             || !string.IsNullOrEmpty(holderKey.P)
             || !string.IsNullOrEmpty(holderKey.Q)
@@ -523,20 +522,11 @@ public sealed class SdJwtPresenter : ISdJwtPresenter
 
                 break;
 
-            case "oct":
-                if (jwk.TryGetProperty("k", out var k))
-                {
-                    requiredMembers["k"] = k;
-                }
-
-                break;
-
-                // For other key types, kty is sufficient
         }
 
         // Construct canonical JSON via Utf8JsonWriter (zero-allocation, strict compliance)
         var buffer = new ArrayBufferWriter<byte>();
-        using var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = false });
+        using var writer = new Utf8JsonWriter(buffer);
 
         writer.WriteStartObject();
 

@@ -7,7 +7,7 @@
 > `tests/load/keycloak-token-load.js`, `.github/workflows/sre-load-gate.yml`,
 > `.github/workflows/sre-distributed-gate.yml`, `infra/monitoring/sre-alerts.yaml`,
 > `tests/scripts/validate-sre-soak.sh`
-> **Baseline**: .NET 10.0 (AOT) · Keycloak 26.6.4 · Kubernetes · FAPI 2.0
+> **Baseline**: .NET 11.0 (AOT) · Keycloak 26.6.4 · Kubernetes · FAPI 2.0
 
 ## 1. Scope & Mandate
 
