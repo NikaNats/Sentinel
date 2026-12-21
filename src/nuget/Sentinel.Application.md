@@ -1,5 +1,7 @@
 # NikaNats.Sentinel.Application
 
+> Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
 ## Bind an authorization policy
 
 Pass host configuration to the registration overload. Match the required ACR to the issuer policy and enforce authorization on the endpoint.

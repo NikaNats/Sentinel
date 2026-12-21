@@ -10,6 +10,9 @@
   "assemblyVersion": {
     "precision": "major"
   },
+  "nugetPackageVersion": {
+    "semVer": 2
+  },
   "versionHeightOffset": 0,
   "publicReleaseRefSpec": [
     "^refs/heads/release(?:/|$)",

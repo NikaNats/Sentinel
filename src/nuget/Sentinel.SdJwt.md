@@ -1,5 +1,7 @@
 # NikaNats.Sentinel.SdJwt
 
+> Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
 ## Configure holder binding
 
 Register a trusted issuer token validator before resolving the presenter. Verify the audience and transaction nonce on every presentation.

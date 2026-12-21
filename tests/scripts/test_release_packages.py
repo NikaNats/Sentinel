@@ -8,7 +8,8 @@ from zipfile import ZipFile
 
 from check_pentest_evidence import verify as verify_evidence
 from verify_registry import payload
-from release_packages import check_signature, verify
+from release_gates import required
+from release_packages import PREVIEW_NOTICE, check_signature, is_preview_tag, verify
 
 
 class EngagementTests(unittest.TestCase):
@@ -64,13 +65,15 @@ class ReleasePackagesTests(unittest.TestCase):
             if i:
                 self.pack(i)
 
-    def pack(self, index, version="1.0.0", assembly=True, frameworks=("net10.0", "net11.0")):
+    def pack(self, index, version="1.0.0", assembly=True, frameworks=("net10.0", "net11.0"),
+             readme=PREVIEW_NOTICE):
         project = f"Sentinel.{index}"
         package = f"NikaNats.{project}"
         path = self.feed / f"{package}.{version}.nupkg"
         with ZipFile(path, "w") as bundle:
             bundle.writestr(f"{package}.nuspec", f'<package xmlns="urn:test"><metadata>'
                             f"<id>{package}</id><version>{version}</version></metadata></package>")
+            bundle.writestr("README.md", readme)
             if assembly:
                 for framework in frameworks:
                     bundle.writestr(f"lib/{framework}/{project}.dll", b"fixture")
@@ -119,6 +122,48 @@ class ReleasePackagesTests(unittest.TestCase):
         self.pack(0, "1.0.0-rc.1")
         with self.assertRaisesRegex(ValueError, "stable"):
             verify(self.feed, "refs/heads/release/1", self.src)
+
+    def repack(self, version, readme=PREVIEW_NOTICE):
+        for archive in self.feed.glob("*.nupkg"):
+            archive.unlink()
+        for i in range(15):
+            self.pack(i, version, readme=readme)
+
+    def test_preview_needs_its_own_tag(self):
+        self.repack("1.0.0-preview.2")
+        self.assertEqual(verify(self.feed, "refs/tags/v1.0.0-preview.2", self.src), "1.0.0-preview.2")
+        for ref in ("refs/tags/v1.0.0", "refs/tags/v1.0.0-preview.1", "refs/heads/release/1"):
+            with self.subTest(ref), self.assertRaises(ValueError):
+                verify(self.feed, ref, self.src)
+
+    def test_preview_tag_cannot_release_a_stable_version(self):
+        self.repack("1.0.0")
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            verify(self.feed, "refs/tags/v1.0.0-preview.1", self.src)
+
+    def test_preview_states_the_missing_assessment(self):
+        self.repack("1.0.0-preview.1", readme="# Package")
+        with self.assertRaisesRegex(ValueError, "preview notice"):
+            verify(self.feed, "refs/tags/v1.0.0-preview.1", self.src)
+
+    def test_only_preview_tags_skip_release_checks(self):
+        always = {"chaos-gate.yml", "contract-validation.yml", "migration-gate.yml"}
+        every = always | {"pentest-gate.yml", "fapi-conformance-gate.yml", "dast-release-gate.yml", "sre-load-gate.yml"}
+        self.assertEqual(set(required("refs/tags/v1.0.0-preview.1")), always)
+        for ref in ("refs/tags/v1.0.0", "refs/heads/release/1", "refs/heads/release/v1.0.0-preview.1",
+                    "refs/tags/v1.0.0-rc.1", "refs/tags/v1.0.0-preview", "refs/tags/v1.0.0-preview.0",
+                    "refs/tags/v1.0.0-preview.1\n", "refs/tags/v1.0.0-preview.1.2", "refs/tags/1.0.0-preview.1"):
+            with self.subTest(ref):
+                self.assertFalse(is_preview_tag(ref))
+                self.assertEqual(set(required(ref)), every)
+
+    def test_every_published_readme_has_the_notice(self):
+        src = Path(__file__).resolve().parents[2] / "src"
+        readmes = [src / "README.nuget.md", *(src / "nuget").glob("*.md")]
+        self.assertEqual(len(readmes), 15)
+        for readme in readmes:
+            with self.subTest(readme.name):
+                self.assertIn(PREVIEW_NOTICE, readme.read_text(encoding="utf-8"))
 
     def test_missing_assembly(self):
         self.pack(0, assembly=False)

@@ -100,7 +100,10 @@ public sealed class TestSsfTokenValidator : ISsfTokenValidator
             jti = Guid.NewGuid().ToString("N");
         }
 
-        return SsfValidationResult.Success(new SsfEventToken(issuer, issuedAt, jti, audience, subject, events));
+        return SsfValidationResult.Success(new SsfEventToken(issuer, issuedAt, jti, audience, subject, events)
+        {
+            SubjectId = token.TryGetPayloadValue<JsonElement>("sub_id", out var subjectId) ? subjectId.Clone() : null
+        });
     }
 }
 

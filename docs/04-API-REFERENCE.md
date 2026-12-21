@@ -21,7 +21,7 @@ Access tokens must carry: valid issuer/audience/signature (PS256/ES256), unexpir
 | `WWW-Authenticate` | response | Challenge grammar per [03 §2.3](./03-SECURITY-AND-CRYPTOGRAPHY.md) (DPoP) and RFC 6750-style `Bearer error="insufficient_user_authentication"` (step-up). CORS-exposed. |
 | `X-Correlation-ID` | both | Echoed if supplied, else generated (W3C trace id or GUID `N` format). |
 | `Idempotency-Key` | request | Required (UUID) on idempotency-protected operations. CORS-allowed. |
-| `SSF-Auth-Token` | request | Optional shared-secret header for SSF webhook when `Ssf:RequireAuthToken=true`. CORS-allowed. |
+| `SSF-Auth-Token` | request | Shared secret for the SSF receiver when `Ssf:RequireAuthToken=true`. `Authorization: Bearer <secret>` works too and is what SSF transmitters send. CORS-allowed. |
 | Security headers | response | HSTS/CSP/nosniff/DENY/no-referrer/Permissions-Policy/no-store on every response ([02 §3.1](./02-ARCHITECTURE.md)). |
 
 ### 1.3 Error model (RFC 7807 `application/problem+json; charset=utf-8`)
@@ -41,7 +41,7 @@ Canonical type URIs from `ErrorCodes` plus middleware/filter-emitted types:
 | `/errors/insufficient-acr`, `/errors/session-too-old` | `AcrStepUpAuthorizationFilter` (extensions `required_acr`, `max_age`) |
 | `/errors/missing-idempotency-key`, `/errors/invalid-idempotency-key`, `/errors/idempotency-conflict`, `/errors/idempotency-unavailable` | `IdempotencyFilter` |
 | `/errors/rate-limit-exceeded` | host rate-limiter `OnRejected` |
-| `/errors/ssf-unauthorized`, `/errors/ssf-processing-failed` | `SsfEndpoints` |
+| `/errors/ssf-unauthorized` | `SsfEndpoints` (a rejected SET is answered with an RFC 8935 error body instead) |
 | `/errors/invalid-request` | various handlers (e.g. finance transfer validation) |
 | `/errors/authorization-bounds-exceeded`, `/errors/missing-authorization-detail` | RAR enforcement (`ErrorCodes`, `SurgicalAuthorizationFilter` 403) |
 | `/errors/invalid-captcha`, `/errors/terms-not-accepted`, `/errors/weak-password`, `/errors/invalid-current-password`, `/errors/mfa-not-configured` | `ErrorCodes` (registration/password flows) |
@@ -58,7 +58,7 @@ Both views summarize documented response and state-machine behavior. They are no
 
 ## 2. Framework Security Endpoints (`MapSentinelSecurity`)
 
-Route group: `{prefix}` with tag "Sentinel Security API"; sub-groups `/auth`, `/ssf`. Registered via `SentinelEndpointExtensions.MapSentinelSecurity` → `MapAuthEndpoints`, `MapSsfEndpoints`, `MapTokenExchangeEndpoints`, `MapBackchannelLogoutEndpoints`.
+Route group: `{prefix}` with tag "Sentinel Security API"; sub-groups `/auth`, `/ssf`. `MapSentinelSsfReceiver(prefix)` maps only the SSF endpoint. Registered via `SentinelEndpointExtensions.MapSentinelSecurity` → `MapAuthEndpoints`, `MapSsfEndpoints`, `MapTokenExchangeEndpoints`, `MapBackchannelLogoutEndpoints`.
 
 ### 2.1 `POST {prefix}/auth/refresh` — `RefreshToken`
 
@@ -125,26 +125,62 @@ OIDC Back-Channel Logout intake (source comments cite RFC 9413). `.AllowAnonymou
 
 ### 2.11 `POST {prefix}/ssf/events` — SSF/CAEP intake
 
-Implements Shared Signals Framework event reception (source cites RFC 8936); `.AllowAnonymous()`.
+Receives Security Event Tokens (RFC 8417) by push delivery (RFC 8935) from a Shared Signals Framework 1.0 transmitter; `.AllowAnonymous()`. Poll delivery (RFC 8936) is not supported.
 
 | Step | Behavior | Response |
 |---|---|---|
 | Feature flag | `Ssf:Enabled` (default **false**; bound by `AddSentinelAspNetCore()`) | **404** (clients "should assume SSF not supported"), checked before any SSF service is resolved |
-| Webhook auth | `Ssf:RequireAuthToken=true`: `SSF-Auth-Token` header must match `Ssf:AuthToken` via SHA-256-normalized **constant-time** comparison | **404** on mismatch ("Route obfuscation: obfuscating endpoint existence") |
-| Payload | Raw JWT with `Content-Type: application/secevent+jwt`, or JSON `{ "set": "<jwt>" }` | **400** problem "SET token is required…" when absent, when `set` is not a string, when the JSON root is not an object, or when the body exceeds 64 KiB (bounded read before parsing) |
-| Processing | `SsfEventProcessor.ProcessAsync` | **202** when the inspected reference-host adapter reports success; unknown or no-op events can still be accepted |
+| Webhook auth | `Ssf:RequireAuthToken=true`: `Authorization: Bearer` (what an SSF transmitter sends when the stream sets `authorization_header`) or `SSF-Auth-Token` must match `Ssf:AuthToken` via SHA-256-normalized **constant-time** comparison | **404** on mismatch ("Route obfuscation: obfuscating endpoint existence") |
+| Payload | Raw JWT with `Content-Type: application/secevent+jwt`, or JSON `{ "set": "<jwt>" }` | **400** `{"err":"invalid_request","description":"SET token is required…"}` when absent, when `set` is not a string, when the JSON root is not an object, or when the body exceeds 64 KiB (bounded read before parsing) |
+| Processing | `SsfEventProcessor.ProcessAsync` | **202** with an empty body. A repeated SET also gets 202, without repeating its effects (RFC 8935 §2). Event types without a handler are acknowledged and logged |
 | Framework validation result | `result.IsUnauthorized` is declared by `SsfEndpoints` | Framework contract **401**; the inspected reference-host adapter maps every non-success `SecurityResult` to `SsfProcessResult.Invalid`, so **401 is not reachable through that adapter** |
-| Processor-reported event/state failure | `IsSuccess=false` | **400** type `/errors/ssf-processing-failed`; this does not cover a Keycloak adapter that returns `false` without throwing because that boolean is discarded |
+| SET rejected | Signature, issuer, audience, age, `jti` or payload is not valid | **400** `application/json` with `Content-Language: en` and `{"err","description"}` (RFC 8935 §2.3). Codes: `invalid_key`, `invalid_issuer`, `invalid_audience`, `invalid_state`, `invalid_request` |
+| Revocation failed | The session store or the identity provider is not available | **503** with `Retry-After`; the transmitter delivers the SET again |
 
-`SsfEventProcessor` (`src/Sentinel.SSF/SsfEventProcessor.cs`) enforces temporal bounds (`iat` age ≤ `MaxEventAgeSeconds + AllowedClockSkewSeconds`, and not in the future beyond skew; defaults 300 + 300 s) and handles three IANA/CAEP event-type URIs:
+`SsfEventProcessor` (`src/Sentinel.SSF/SsfEventProcessor.cs`) enforces temporal bounds (`iat` age ≤ `MaxEventAgeSeconds + AllowedClockSkewSeconds`, and not in the future beyond skew; defaults 300 + 300 s) and applies these events:
 
 | Event type URI | Action |
 |---|---|
-| `https://schemas.openid.net/secevent/caep/event-type/session-revoked` | Blacklist `sid` (payload `{sid?, sub?}`) for `SessionRevocationTtlSeconds` (default 28 800 s); subject-level revocation when `sid` omitted |
-| `https://schemas.openid.net/secevent/caep/event-type/user-status-changed` | Revoke all sessions for subject (payload `{sub?}`) |
-| `https://schemas.openid.net/secevent/caep/event-type/credential-change` | Revoke all sessions for subject (payload `{sub?}`) |
+| `https://schemas.openid.net/secevent/caep/event-type/session-revoked` | Blacklist the session for `SessionRevocationTtlSeconds` (default 28 800 s); revoke all sessions of the subject when no session is named |
+| `https://schemas.openid.net/secevent/caep/event-type/user-status-changed` | Revoke all sessions of the subject |
+| `https://schemas.openid.net/secevent/caep/event-type/credential-change` | Revoke all sessions of the subject |
+| RISC `account-disabled`, `account-purged`, `account-credential-change-required`, `credential-compromise`, `sessions-revoked` | Revoke all sessions of the subject |
+| `https://schemas.openid.net/secevent/ssf/event-type/verification` | Check `state` when `AddSsfStreamVerification()` is registered |
 
-The framework contract propagates a processor-reported failure as 400. The inspected reference-host adapter does not catch processor exceptions: it awaits the inner processor and maps only the returned result, so an unexpected exception escapes to the host exception handler and surfaces as a 5xx (the reference host's `UseExceptionHandler` writes a `application/problem+json` 500). The shared **test** adapter is the opposite — it throws `InvalidOperationException` on a processor-reported failure. Returned failures map to 400; uncaught exceptions may reach host exception handling. The library bridge registered by `AddSentinelHostBridges()` turns a Keycloak `RevokeAllSessionsAsync` result of `false` into an exception, so the processor fails closed and the endpoint does not return 202 for an unrevoked subject. The diagram is scoped to the reference-host wiring and the concrete processor/adapters, not every possible `ISsfEventProcessor` implementation.
+The subject comes from, in this order:
+
+1. `sid` or `sub` inside the event payload (not standard; for transmitters that send it).
+2. The SET's `sub_id` (RFC 9493): `opaque`, `iss_sub`, `complex` with a `user` or `session` member, and `aliases`. An `iss_sub` identifier is used only when its `iss` is the SET issuer or listed in `Sentinel:Ssf:TrustedSubjectIssuers`, because the same `sub` at two issuers can be two people. In `session-revoked`, a simple `opaque` identifier names a session; everywhere else it names a user.
+3. Your `ISsfSubjectResolver`, for formats such as `email` or `phone_number`.
+4. The SET's `sub` claim.
+
+A valid SET whose subject cannot be mapped is acknowledged, because a retry cannot help, and logged at **Error** as `NOT APPLIED`. Alert on that message: nothing was revoked. Register an `ISsfEventHandler` to react to other event types, such as `device-compliance-change`; it runs after the built-in effect.
+
+The bridge registered by `AddSentinelHostBridges()` turns a Keycloak `RevokeAllSessionsAsync` result of `false` into an exception, so the processor fails closed and the endpoint answers 503 for a subject that was not revoked.
+
+#### Register the stream
+
+`SsfStreamClient` creates and manages the stream at the transmitter (SSF 1.0 §8): create, read, update, replace, delete, status, verification and subjects.
+
+```csharp
+builder.Services.AddSsfProcessing(builder.Configuration).AddSsfStreamVerification();
+builder.Services.AddSentinelSsfTokenValidation(new SsfTokenValidationOptions
+{
+    Issuer = "https://transmitter.example",
+    Audience = "https://api.example",
+    UseTransmitterMetadata = true, // /.well-known/ssf-configuration instead of openid-configuration
+    AllowRs256 = true              // only for transmitters that cannot sign with PS256 or ES256
+});
+
+// Once per deployment, with an HttpClient that authenticates to the transmitter:
+var client = await SsfStreamClient.ConnectAsync(http, "https://transmitter.example", verificationState);
+var stream = await client.CreateAsync(new Uri("https://api.example/v1/ssf/events"), authToken, eventTypes);
+await client.RequestVerificationAsync(stream.Id);
+```
+
+The client sends credentials only to HTTPS endpoints and deletes a stream whose `iss` is not the transmitter's issuer. RS256 is off by default; the CAEP Interoperability Profile requires it. It applies to SETs only, never to access tokens.
+
+CI runs the OpenID Foundation's receiver plans against this endpoint ([interop tests](../tests/interop/README.md#shared-signals-receiver)).
 
 ## 3. Reference-Host Business Endpoints (`samples/Sentinel.Sample.MinimalApi`)
 

@@ -22,6 +22,13 @@ public sealed record SsfEventToken(
     [property: JsonPropertyName("events")] Dictionary<string, JsonElement> Events)
 {
     /// <summary>
+    ///     Gets the <c>sub_id</c> claim (RFC 9493 subject identifier) when the SET carries one. SSF 1.0
+    ///     transmitters name the subject here instead of in <c>sub</c>.
+    /// </summary>
+    [JsonPropertyName("sub_id")]
+    public JsonElement? SubjectId { get; init; }
+
+    /// <summary>
     ///     Gets the IssuedAt time as a DateTimeOffset in UTC.
     /// </summary>
     public DateTimeOffset IssuedAtDateTimeOffset => DateTimeOffset.FromUnixTimeSeconds(IssuedAt);

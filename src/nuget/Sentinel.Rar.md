@@ -1,5 +1,7 @@
 # NikaNats.Sentinel.Rar
 
+> Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
 ## Select a financial authorization matcher
 
 Require the matcher to validate the signed grant against the exact payment payload. Deny unsupported grant types.

@@ -1,5 +1,7 @@
 # NikaNats.Sentinel.Providers.Vault
 
+> Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
 ## Configure a dedicated Vault client
 
 Mount a short-lived service account token and restrict the Vault role to required paths. This example only checks client setup and makes no requests.

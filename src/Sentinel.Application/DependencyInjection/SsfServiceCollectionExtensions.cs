@@ -1,5 +1,8 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using Sentinel.Security.Abstractions.Options;
 using Sentinel.Security.Abstractions.SSF;
 using Sentinel.SSF;
 
@@ -56,6 +59,24 @@ public static class SsfServiceCollectionExtensions
         // Register the high-assurance event processor
         // Scoped lifetime: Each HTTP request (webhook) gets its own instance
         services.AddScoped<ISsfEventProcessor, SsfEventProcessor>();
+
+        return services;
+    }
+
+    /// <summary>
+    ///     Checks the <c>state</c> of stream verification events and provides <see cref="SsfVerificationState" /> for
+    ///     <see cref="SsfStreamClient" />. Call it when this host registers its own stream with the transmitter.
+    ///     All replicas must share <c>Ssf:AuthToken</c>.
+    /// </summary>
+    public static IServiceCollection AddSsfStreamVerification(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.TryAddSingleton(sp => new SsfVerificationState(
+            sp.GetRequiredService<IOptions<SsfOptions>>().Value.AuthToken
+            ?? throw new InvalidOperationException("Stream verification needs Ssf:AuthToken.")));
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<ISsfEventHandler, SsfVerificationEventHandler>());
 
         return services;
     }

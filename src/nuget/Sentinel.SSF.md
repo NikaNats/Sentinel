@@ -1,5 +1,7 @@
 # NikaNats.Sentinel.SSF
 
+> Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
 ## Check event retention
 
 Configure a trusted SET validator and shared replay cache. Align revocation retention with the longest session lifetime.
