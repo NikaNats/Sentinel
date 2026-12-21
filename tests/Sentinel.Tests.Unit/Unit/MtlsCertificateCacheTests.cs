@@ -52,6 +52,23 @@ public sealed class MtlsCertificateCacheTests : IDisposable
         _sut.Count.Should().BeGreaterThan(0, "The cache must not be completely emptied during compaction.");
     }
 
+    [Fact(DisplayName = "Expiry: an entry in steady use still expires, so the certificate is re-validated")]
+    public async Task Set_EntryReadContinuously_StillExpires()
+    {
+        _sut.Set("busy", "thumbprint", TimeSpan.FromMilliseconds(400));
+
+        // Read well inside the lifetime on every pass. A sliding expiration would keep the entry alive forever.
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        var found = true;
+        while (found && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+            found = _sut.TryGetValue("busy", out _);
+        }
+
+        found.Should().BeFalse("a cached validation result must not outlive its lifetime while it is being used");
+    }
+
     // ---- Rotation / eviction tests (Enterprise Cryptographic & PKI Lifecycle) ----
 
     [Fact(DisplayName = "🔄 Rotation: Different cert PEM produces distinct cache key (cache miss on rotation)")]
