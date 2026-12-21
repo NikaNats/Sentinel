@@ -91,7 +91,10 @@ internal sealed class JwksSsfTokenValidator(
                 RequireSignedTokens = true,
                 ValidateIssuerSigningKey = true,
                 IssuerSigningKeys = oidcConfig.SigningKeys,
-                ValidAlgorithms = AllowedAlgorithms
+                ValidAlgorithms = AllowedAlgorithms,
+                // SSF 1.0 / RFC 8417 section 2.3: SETs are explicitly typed. Requiring the type keeps other JWTs
+                // from the same issuer and audience (logout tokens, ID tokens) from being processed as SETs.
+                ValidTypes = ["secevent+jwt", "application/secevent+jwt"]
             };
 
             var result = await TokenHandler.ValidateTokenAsync(setToken, parameters);

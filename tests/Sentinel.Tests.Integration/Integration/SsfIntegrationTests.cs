@@ -122,6 +122,7 @@ public sealed class SsfIntegrationTests(SsfIntegrationTests.SsfApiFactory factor
     {
         var descriptor = new SecurityTokenDescriptor
         {
+            TokenType = "secevent+jwt",
             Issuer = "https://localhost:8443/realms/sentinel",
             Audience = "sentinel-api",
             Claims = new Dictionary<string, object>
@@ -131,7 +132,7 @@ public sealed class SsfIntegrationTests(SsfIntegrationTests.SsfApiFactory factor
                 ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 ["events"] = new Dictionary<string, JsonElement>
                 {
-["https://schemas.openid.net/secevent/caep/event-type/session-revoked"] =
+                    ["https://schemas.openid.net/secevent/caep/event-type/session-revoked"] =
                         JsonSerializer.SerializeToElement(
                             new SessionRevokedPayload(sid, "user-1"),
                             TestJsonContext.Default.SessionRevokedPayload)
@@ -146,7 +147,7 @@ public sealed class SsfIntegrationTests(SsfIntegrationTests.SsfApiFactory factor
 
     private static string ComputeEcThumbprint(Dictionary<string, string> jwk)
     {
-var canonical = JsonSerializer.Serialize(new Dictionary<string, string>
+        var canonical = JsonSerializer.Serialize(new Dictionary<string, string>
         {
             ["crv"] = jwk["crv"],
             ["kty"] = jwk["kty"],

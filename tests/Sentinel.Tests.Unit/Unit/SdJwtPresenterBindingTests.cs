@@ -88,6 +88,7 @@ public sealed class SdJwtPresenterBindingTests : IDisposable
             SHA256.HashData(Encoding.ASCII.GetBytes($"{issuer}~{string.Join("~", disclosures)}")));
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
+            TokenType = "kb+jwt",
             Audience = Audience,
             Claims = new Dictionary<string, object>
             {
@@ -207,5 +208,91 @@ public sealed class SdJwtPresenterBindingTests : IDisposable
 
         result.IsValid.Should().BeFalse();
         result.Principal.Should().BeNull();
+    }
+
+    private string CustomBinding(string issuer, string[] disclosures, string? typ, bool withExp,
+        SigningCredentials? credentials = null, object? jwkHeader = null)
+    {
+        var sdHash = Base64UrlEncoder.Encode(
+            SHA256.HashData(Encoding.ASCII.GetBytes($"{issuer}~{string.Join("~", disclosures)}")));
+        var handler = new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = withExp };
+        var descriptor = new SecurityTokenDescriptor
+        {
+            TokenType = typ,
+            Audience = Audience,
+            Claims = new Dictionary<string, object>
+            {
+                ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                ["sd_hash"] = sdHash
+            },
+            SigningCredentials = credentials
+                                 ?? new SigningCredentials(new RsaSecurityKey(_holderKey), SecurityAlgorithms.RsaSsaPssSha256),
+            AdditionalHeaderClaims = new Dictionary<string, object> { ["jwk"] = jwkHeader ?? _holderJwk }
+        };
+        if (withExp)
+        {
+            descriptor.Expires = DateTime.UtcNow.AddMinutes(10);
+        }
+
+        return handler.CreateToken(descriptor);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("JWT")]
+    [InlineData("dpop+jwt")]
+    public async Task KeyBindingWithoutTheKbJwtTypeIsRejected(string? typ)
+    {
+        var name = Disclosure("name", "Alice");
+        var issuer = Issuer([name], _holderThumbprint);
+
+        var result = await PresentAsync(issuer, [name], CustomBinding(issuer, [name], typ, withExp: true));
+
+        result.IsValid.Should().BeFalse();
+        result.Error.Should().Contain("kb+jwt");
+    }
+
+    [Fact]
+    public async Task KeyBindingWithoutExpIsAcceptedBecauseFreshnessComesFromIat()
+    {
+        var name = Disclosure("name", "Alice");
+        var issuer = Issuer([name], _holderThumbprint);
+
+        var result = await PresentAsync(issuer, [name], CustomBinding(issuer, [name], "kb+jwt", withExp: false));
+
+        result.IsValid.Should().BeTrue(result.Error);
+    }
+
+    [Fact]
+    public async Task SymmetricHolderKeyIsRejectedEvenIfTheIssuerBoundItsThumbprint()
+    {
+        var name = Disclosure("name", "Alice");
+        var secret = RandomNumberGenerator.GetBytes(32);
+        var k = Base64UrlEncoder.Encode(secret);
+        var octThumbprint = Base64UrlEncoder.Encode(
+            SHA256.HashData(Encoding.UTF8.GetBytes($"{{\"k\":\"{k}\",\"kty\":\"oct\"}}")));
+        var issuer = Issuer([name], octThumbprint);
+        var binding = CustomBinding(issuer, [name], "kb+jwt", withExp: true,
+            new SigningCredentials(new SymmetricSecurityKey(secret), SecurityAlgorithms.HmacSha256),
+            new Dictionary<string, string> { ["kty"] = "oct", ["k"] = k });
+
+        var result = await PresentAsync(issuer, [name], binding);
+
+        result.IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task HolderJwkCarryingPrivateKeyMaterialIsRejected()
+    {
+        var name = Disclosure("name", "Alice");
+        var issuer = Issuer([name], _holderThumbprint);
+        var p = _holderKey.ExportParameters(true);
+        var withPrivate = new Dictionary<string, string>(_holderJwk) { ["d"] = Base64UrlEncoder.Encode(p.D) };
+
+        var result = await PresentAsync(issuer, [name],
+            CustomBinding(issuer, [name], "kb+jwt", withExp: true, jwkHeader: withPrivate));
+
+        result.IsValid.Should().BeFalse();
+        result.Error.Should().Contain("public asymmetric key");
     }
 }

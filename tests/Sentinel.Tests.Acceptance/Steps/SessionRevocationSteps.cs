@@ -226,6 +226,7 @@ public sealed class SessionRevocationSteps(ScenarioContext scenarioContext) : ID
 
         var descriptor = new SecurityTokenDescriptor
         {
+            TokenType = "secevent+jwt",
             Issuer = "https://localhost:8443/realms/sentinel",
             Audience = "sentinel-api",
             Claims = claims,

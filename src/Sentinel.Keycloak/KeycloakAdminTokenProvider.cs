@@ -133,6 +133,19 @@ public sealed class KeycloakAdminTokenProvider(
         }
     }
 
+    /// <summary>
+    ///     Drops the cached admin token after Keycloak rejected it (401), so the next call fetches a new one.
+    ///     Only the rejected token is dropped: a newer token cached meanwhile by another caller is kept.
+    /// </summary>
+    public void Invalidate(string rejectedToken)
+    {
+        var snapshot = Volatile.Read(ref cachedToken);
+        if (snapshot is not null && string.Equals(snapshot.AccessToken, rejectedToken, StringComparison.Ordinal))
+        {
+            _ = Interlocked.CompareExchange(ref cachedToken, null, snapshot);
+        }
+    }
+
     private bool TryGetUsableCachedToken(out string? token)
     {
         var snapshot = Volatile.Read(ref cachedToken);

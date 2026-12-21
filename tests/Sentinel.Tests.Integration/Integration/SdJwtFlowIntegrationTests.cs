@@ -109,6 +109,7 @@ public sealed class SdJwtFlowIntegrationTests(SdJwtFlowIntegrationTests.SdJwtApi
     {
         var descriptor = new SecurityTokenDescriptor
         {
+            TokenType = "kb+jwt",
             Audience = audience,
             Claims = new Dictionary<string, object>
             {

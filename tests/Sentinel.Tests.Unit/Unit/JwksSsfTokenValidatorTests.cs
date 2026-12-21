@@ -62,6 +62,27 @@ public sealed class JwksSsfTokenValidatorTests : IDisposable
         result.IsValid.Should().BeFalse();
     }
 
+    [Theory(DisplayName = "🔴 SET: a token that is not typed secevent+jwt is rejected")]
+    [InlineData(null)]
+    [InlineData("JWT")]
+    [InlineData("logout+jwt")]
+    public async Task UntypedOrWronglyTypedTokenIsRejected(string? typ)
+    {
+        var result = await CreateValidator().ValidateAsync(Sign(_issuerKey, Issuer, typ: typ),
+            TestContext.Current.CancellationToken);
+
+        result.IsValid.Should().BeFalse();
+    }
+
+    [Fact(DisplayName = "✅ SET: the media-type form application/secevent+jwt is accepted")]
+    public async Task MediaTypeFormIsAccepted()
+    {
+        var result = await CreateValidator().ValidateAsync(Sign(_issuerKey, Issuer, typ: "application/secevent+jwt"),
+            TestContext.Current.CancellationToken);
+
+        result.IsValid.Should().BeTrue();
+    }
+
     private JwksSsfTokenValidator CreateValidator()
     {
         var config = new OpenIdConnectConfiguration();
@@ -71,7 +92,7 @@ public sealed class JwksSsfTokenValidatorTests : IDisposable
             NullLogger<JwksSsfTokenValidator>.Instance);
     }
 
-    private static string Sign(ECDsa key, string issuer, bool includeEvents = true)
+    private static string Sign(ECDsa key, string issuer, bool includeEvents = true, string? typ = "secevent+jwt")
     {
         var claims = new Dictionary<string, object>
         {
@@ -86,6 +107,7 @@ public sealed class JwksSsfTokenValidatorTests : IDisposable
 
         return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(new SecurityTokenDescriptor
         {
+            TokenType = typ,
             Issuer = issuer,
             Audience = Audience,
             Claims = claims,
