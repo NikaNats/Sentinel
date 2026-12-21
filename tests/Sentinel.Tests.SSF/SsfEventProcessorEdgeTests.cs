@@ -109,7 +109,7 @@ public sealed class SsfEventProcessorEdgeTests
     }
 
     [Fact]
-    public async Task ReportsAReplay()
+    public async Task AcknowledgesARepeatedSet()
     {
         var token = Token();
         Returns(token);
@@ -118,7 +118,7 @@ public sealed class SsfEventProcessorEdgeTests
 
         var replay = await processor.ProcessAsync("set", Ct);
 
-        replay.ErrorMessage.Should().Be("SET replay detected.");
+        replay.IsSuccess.Should().BeTrue("RFC 8935 section 2 requires the same answer as the first time");
     }
 
     [Fact]

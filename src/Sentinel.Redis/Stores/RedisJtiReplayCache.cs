@@ -104,7 +104,7 @@ public sealed class RedisJtiReplayCache : ISsfReplayCache
             elseif redis.call('TYPE', key).ok ~= 'hash' or redis.call('HGET', key, 'digest') ~= ARGV[3] then
                 return -1
             end
-            if redis.call('HGET', key, 'next') == '-1' then return -1 end
+            if redis.call('HGET', key, 'next') == '-1' then return -3 end
             if tonumber(redis.call('HGET', key, 'until') or '0') > now then return -2 end
         else
             if redis.call('HGET', key, 'owner') ~= ARGV[2] or
@@ -127,6 +127,7 @@ public sealed class RedisJtiReplayCache : ISsfReplayCache
         return cursor switch
         {
             -2 => throw new InvalidOperationException("SET delivery is in progress."),
+            -3 => ISsfReplayCache.Completed,
             -1 => null,
             _ => cursor
         };

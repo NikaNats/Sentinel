@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols;
@@ -132,7 +132,10 @@ internal sealed class SsfTokenValidator : ISsfTokenValidator, IDisposable
                 jti,
                 jwt.Audiences.FirstOrDefault() ?? audience,
                 jwt.Subject,
-                events);
+                events)
+            {
+                SubjectId = jwt.TryGetPayloadValue<JsonElement>("sub_id", out var subjectId) ? subjectId.Clone() : null
+            };
 
             return SsfValidationResult.Success(token);
         }

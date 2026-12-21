@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node run.mjs"
+    "test": "node run.mjs",
+    "replicas": "SCENARIO=replicas.mjs REPLICAS=${REPLICAS:-3} node run.mjs"
   },
   "engines": {
     "node": ">=22"

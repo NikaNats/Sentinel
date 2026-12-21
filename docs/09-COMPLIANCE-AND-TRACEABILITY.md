@@ -1,6 +1,6 @@
 # 09 — Compliance & Traceability
 
-> This document maps external standards to concrete implementation and test evidence inside the repository, records supply-chain integrity controls, and logs audit findings observed during documentation. Standards identifiers follow the annotations used by the codebase itself (e.g., source comments cite "RFC 9413" for backchannel logout and "RFC 8936" for SSF/SET; "RFC 9901" for SD-JWT). Companion repository artifacts: `docs/09-COMPLIANCE-AND-TRACEABILITY.md` (40+ checklist items), `docs/LIVING_THREAT_MODEL.md` (21 threats / 7 categories), `docs/MLDSA_AUDIT_CHECKLIST.md`, `docs/KEYCLOAK_FAPI_ENFORCEMENT.md`, `docs/compliance/README.md`.
+> This document maps external standards to concrete implementation and test evidence inside the repository, records supply-chain integrity controls, and logs audit findings observed during documentation. Standards identifiers follow the annotations used by the codebase itself (e.g., source comments cite "RFC 9413" for backchannel logout; "RFC 9901" for SD-JWT). Companion repository artifacts: `docs/09-COMPLIANCE-AND-TRACEABILITY.md` (40+ checklist items), `docs/LIVING_THREAT_MODEL.md` (21 threats / 7 categories), `docs/MLDSA_AUDIT_CHECKLIST.md`, `docs/KEYCLOAK_FAPI_ENFORCEMENT.md`, `docs/compliance/README.md`.
 
 ## 1. Standards Traceability Matrix
 
@@ -48,9 +48,9 @@
 
 `Sentinel.Rar`: `RarExtractor` (parses `authorization_details`), `RarValidator` (polymorphic matcher routing by type/weight), `FinancialAuthorizationMatcher` (monetary bounds with `MonetaryPrecisionTolerance = 0.0001m`, `MaxAuthorizationDetailsCount = 100`), host-side enforcement via `SurgicalAuthorizationFilter` for `urn:sentinel:finance:transfer` (403 `/errors/authorization-bounds-exceeded`). Tests: `RarExtractorTests`, `RarValidatorExceptionTests`, `RarPropertyTests`, `DpopAndRarPropertyTests`, acceptance feature scenarios (in-bounds 200 / out-of-bounds 403).
 
-### 1.6 SSF / CAEP event intake (source-cited RFC 8936)
+### 1.6 SSF 1.0 / CAEP / RISC event intake (RFC 8417, RFC 8935, RFC 9493)
 
-`SsfEventProcessor` + `SsfEndpoints`: SET signature/issuer validation (`ISsfTokenValidator`), temporal bounding (`MaxEventAgeSeconds` 300 + skew 300), CAEP event types `session-revoked` / `user-status-changed` / `credential-change` (exact `https://schemas.openid.net/secevent/caep/...` URIs), webhook shared-secret with constant-time compare, route obfuscation (404), and a reference-host outcome boundary in which processor failures map to 400 while a discarded Keycloak false result can still yield 202. Tests: `SsfEventProcessorTests`, `SsfEventProcessorResiliencyTests`, `SsfIntegrationTests`, `SsfEndpointsTests`; acceptance evidence via `acceptance-e2e` job ("FAPI + CAEP Evidence").
+`SsfEventProcessor` + `SsfEndpoints`: SET signature, issuer and audience validation (`ISsfTokenValidator`), temporal bounding (`MaxEventAgeSeconds` 300 + skew 300), standard `sub_id` subjects, CAEP and RISC revocation events, RFC 8935 error bodies, idempotent answers to repeated SETs, shared secret with constant-time compare and route obfuscation (404). A failed revocation answers 503 so the transmitter retries. `SsfStreamClient` manages the stream (SSF 1.0 section 8); only push delivery is supported. Tests: `Sentinel.Tests.SSF`, `SsfPipelineTests`, `SsfEndpointsTests`, `JwksSsfTokenValidatorTests`, `SsfIntegrationTests`; acceptance evidence via the `acceptance-e2e` job; the OpenID Foundation's receiver plans via `ssf-conformance.yml` (alpha plans, not a certification).
 
 ### 1.7 OIDC Back-Channel Logout (source-cited RFC 9413)
 

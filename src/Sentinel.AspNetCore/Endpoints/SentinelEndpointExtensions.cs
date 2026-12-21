@@ -38,6 +38,20 @@ public static class SentinelEndpointExtensions
     }
 
     /// <summary>
+    ///     Maps only the Shared Signals receiver, at <c>{prefix}/ssf/events</c>. Use it instead of
+    ///     <see cref="MapSentinelSecurity" /> in a host that does not need the other security endpoints.
+    /// </summary>
+    /// <param name="routes">The endpoint route builder.</param>
+    /// <param name="prefix">The base URL prefix. Default is "v1".</param>
+    /// <returns>The route group builder for fluent configuration.</returns>
+    public static RouteGroupBuilder MapSentinelSsfReceiver(this IEndpointRouteBuilder routes, string prefix = "v1")
+    {
+        var group = routes.MapGroup(prefix).WithTags("Sentinel Security API");
+        group.MapSsfEndpoints();
+        return group;
+    }
+
+    /// <summary>
     ///     Adds Redis-backed idempotency enforcement to the endpoint.
     ///     Requires Idempotency-Key (UUID). Leases last 5 minutes and successful results persist for 24 hours.
     /// </summary>
