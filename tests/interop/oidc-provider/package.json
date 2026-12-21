@@ -1,0 +1,15 @@
+{
+  "name": "sentinel-interop-oidc-provider",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "oidc-provider": "9.16.2",
+    "openid-client": "6.9.1"
+  }
+}

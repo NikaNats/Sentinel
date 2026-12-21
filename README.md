@@ -6,11 +6,11 @@
   <a href="https://github.com/NikaNats/Sentinel/actions/workflows/security-pipeline.yml"><img src="https://github.com/NikaNats/Sentinel/actions/workflows/security-pipeline.yml/badge.svg?branch=main" alt="Sentinel Core CI on main"></a>
   <a href="https://github.com/NikaNats/Sentinel/actions/workflows/contract-validation.yml"><img src="https://github.com/NikaNats/Sentinel/actions/workflows/contract-validation.yml/badge.svg?branch=main" alt="Contract validation on main"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/NikaNats/Sentinel"><img src="https://api.scorecard.dev/projects/github.com/NikaNats/Sentinel/badge" alt="OpenSSF Scorecard"></a>
-  <a href="global.json"><img src="https://img.shields.io/badge/.NET-11-512BD4" alt=".NET 11"></a>
+  <a href="global.json"><img src="https://img.shields.io/badge/.NET-10%20LTS%20%7C%2011-512BD4" alt=".NET 10 LTS and .NET 11"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2675f9" alt="Apache License 2.0"></a>
 </p>
 
-**Sentinel is a set of .NET 11 security libraries for ASP.NET Core APIs.** Your identity provider signs users in and issues tokens. Sentinel runs inside your API and checks requests before they reach your endpoints.
+**Sentinel is a set of security libraries for ASP.NET Core APIs on .NET 10 (LTS) and .NET 11.** Your identity provider signs users in and issues tokens. Sentinel runs inside your API and checks requests before they reach your endpoints.
 
 ![The client gets a token from its identity provider. Sentinel checks each request inside ASP.NET Core and shares state across API replicas through Redis.](docs/assets/brand/request-flow.svg)
 
@@ -22,13 +22,27 @@
 
 ## Quick start
 
-From the repository root, run the demo with [.NET SDK 11.0.101](global.json), Docker Compose v2 (Linux containers), Python 3.10+, OpenSSL and access to NuGet.org.
+See it work with only the [.NET SDK 11.0.101](global.json). One process starts a protected API and calls it as the token's owner and as an attacker:
+
+```sh
+dotnet run --project samples/Sentinel.Sample.LocalDemo
+```
+
+```text
+ok   401  stolen token sent as Bearer
+ok   401  stolen token, attacker's own key
+ok   200  token with its owner's key
+ok   401  the same proof sent again
+ok   401  valid token after logout
+```
+
+The [local demo](samples/Sentinel.Sample.LocalDemo/README.md) replaces Redis and the identity provider with in-process stand-ins. For the real ones, run the full demo with Docker Compose v2 (Linux containers), Python 3.10+, OpenSSL and access to NuGet.org.
 
 ```sh
 python samples/demo/run.py
 ```
 
-The demo builds the packages locally, creates a temporary Keycloak realm and calls a protected HTTPS endpoint. It checks Bearer rejection, DPoP access, authorization code with PKCE and token refresh. Look for `Verified DPoP refresh_token against the protected API.`
+The full demo builds the packages locally, creates a temporary Keycloak realm and calls a protected HTTPS endpoint. It checks Bearer rejection, DPoP access, authorization code with PKCE and token refresh. Look for `Verified DPoP refresh_token against the protected API.`
 
 [Demo setup and cleanup](samples/demo/README.md) · [Standalone Compose template](templates/README.md) · [DPoP client example](samples/DpopClient/DpopGet.cs)
 
@@ -93,7 +107,7 @@ Each run used one warm connection and 100 sequential GETs after the initial chal
 
 | Task | Guides |
 | --- | --- |
-| Integrate a client | [Provider compatibility](docs/nuget-adoption.md#provider-compatibility) · [HTTP without the SDK](docs/SDK_LESS_INTEGRATION_GUIDE.md) · [Troubleshooting](docs/nuget-adoption.md#troubleshooting) |
+| Integrate a client | [Issuer interoperability test](tests/interop/README.md) · [Provider compatibility](docs/nuget-adoption.md#provider-compatibility) · [HTTP without the SDK](docs/SDK_LESS_INTEGRATION_GUIDE.md) · [Troubleshooting](docs/nuget-adoption.md#troubleshooting) |
 | Choose modules | [Why Sentinel](docs/why-sentinel.md) · [Package guide](src/README.nuget.md#packages) · [Architecture](docs/02-ARCHITECTURE.md) · [API reference](docs/04-API-REFERENCE.md) |
 | Deploy and operate | [Configuration](docs/05-CONFIGURATION-REFERENCE.md) · [Production rollout](docs/production-rollout.md) · [Operations](docs/08-OPERATIONS-RUNBOOK.md) |
 | Evaluate the release | [Performance](docs/performance.md) · [Threat model](docs/LIVING_THREAT_MODEL.md) · [Test strategy](docs/07-TESTING-AND-QUALITY-ASSURANCE.md) · [Load testing](docs/SRE_LOAD_TESTING_RUNBOOK.md) |

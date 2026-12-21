@@ -100,8 +100,8 @@ jobs:
           dotnet tool restore
           # EF design-time model generation requires dynamic code.
           dotnet build samples/Sentinel.Sample.MinimalApi -c Release --no-restore -p:PublishAot=false -p:SkipGetBuildVersion=true -p:NBGV_Disable=true
-          dotnet ef migrations script --no-build --configuration Release --project src/Sentinel.EntityFrameworkCore -c SentinelSecurityDbContext -o "$PWD/artifacts/Sentinel.EntityFrameworkCore.sql"
-          dotnet ef migrations script --no-build --configuration Release --project src/Sentinel.Infrastructure --startup-project samples/Sentinel.Sample.MinimalApi -c SentinelDbContext -o "$PWD/artifacts/Sentinel.Infrastructure.sql"
+          dotnet ef migrations script --framework net11.0 --no-build --configuration Release --project src/Sentinel.EntityFrameworkCore -c SentinelSecurityDbContext -o "$PWD/artifacts/Sentinel.EntityFrameworkCore.sql"
+          dotnet ef migrations script --framework net11.0 --no-build --configuration Release --project src/Sentinel.Infrastructure --startup-project samples/Sentinel.Sample.MinimalApi -c SentinelDbContext -o "$PWD/artifacts/Sentinel.Infrastructure.sql"
           python3 tests/scripts/verify_postgres_recovery.py
 
       - name: Upload test results

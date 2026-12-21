@@ -1,3 +1,4 @@
+# Tags are not pinned by digest here: a generated project has no Dependabot yet, so a digest would stop patches.
 FROM mcr.microsoft.com/dotnet/sdk:11.0.101 AS build
 WORKDIR /src
 COPY . .

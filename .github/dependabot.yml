@@ -21,3 +21,28 @@ updates:
     groups:
       load-tools:
         update-types: [minor, patch]
+  - package-ecosystem: docker
+    directories:
+      - /infra/dast
+      - /infra/dast/auth-proxy
+      - /samples/Sentinel.Sample.MinimalApi
+      - /tests/load
+    schedule:
+      interval: weekly
+    groups:
+      base-images:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /tests/interop/oidc-provider
+    schedule:
+      interval: weekly
+    groups:
+      interop:
+        update-types: [minor, patch]
+  - package-ecosystem: pip
+    directory: /build/requirements
+    schedule:
+      interval: weekly
+    groups:
+      ci-tools:
+        update-types: [minor, patch]

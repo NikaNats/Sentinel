@@ -55,6 +55,8 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
+          # The libraries also target .NET 10 (LTS); global.json pins the .NET 11 SDK that builds both.
+          dotnet-version: 10.0.x
           global-json-file: global.json
           cache: true
           cache-dependency-path: 'Directory.Packages.props'
@@ -158,6 +160,7 @@ jobs:
           python3 tests/scripts/verify_symbols.py ./artifacts/packages
           python3 tests/scripts/verify-nuget-consumer.py ./artifacts/packages
           python3 samples/demo/run.py ./artifacts/packages
+          dotnet run --project samples/Sentinel.Sample.LocalDemo -c Release --no-build
 
       - name: Pack and exercise the standalone project template
         run: |
@@ -272,6 +275,8 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
+          # The libraries also target .NET 10 (LTS); global.json pins the .NET 11 SDK that builds both.
+          dotnet-version: 10.0.x
           global-json-file: global.json
           cache: true
           cache-dependency-path: 'Directory.Packages.props'
@@ -319,6 +324,15 @@ jobs:
           echo "SUITE=${suite##*.}" >> "$GITHUB_ENV"
           python3 tests/scripts/collect_coverage.py "$DLL" "coverage/${suite##*.}"
 
+      - name: Test on .NET 10 (LTS)
+        if: >-
+          contains(fromJSON('["tests/Sentinel.Tests.DPoP/Sentinel.Tests.DPoP.csproj",
+          "tests/Sentinel.Tests.Session/Sentinel.Tests.Session.csproj",
+          "tests/Sentinel.Tests.SSF/Sentinel.Tests.SSF.csproj"]'), matrix.test-project)
+        run: |
+          dotnet vstest "$(dirname ${{ matrix.test-project }})/bin/Release/net10.0/$(basename ${{ matrix.test-project }} .csproj).dll" \
+            --Settings:tests/ci.runsettings --logger:"console;verbosity=normal"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.test-project != 'tests/Sentinel.Tests.Concurrency/Sentinel.Tests.Concurrency.csproj'
         with:
@@ -337,6 +351,38 @@ jobs:
             --configuration Release -p:RunCoyoteRewrite=true --no-restore --nologo
           dotnet vstest tests/Sentinel.Tests.Concurrency/bin/Release/net11.0/Sentinel.Tests.Concurrency.dll --Settings:tests/ci.runsettings \
             --logger:"console;verbosity=detailed"
+
+  issuer-interop:
+    name: Issuer Interoperability (node-oidc-provider)
+    runs-on: ubuntu-latest
+    needs: build-scan
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # Nerdbank.GitVersioning needs the full history
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+      - name: Setup NodeJS
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Install Redis
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends redis-server
+      - name: Build the QuickStart sample
+        run: |
+          dotnet restore samples/Sentinel.Sample.QuickStart --locked-mode
+          dotnet build samples/Sentinel.Sample.QuickStart -c Release --no-restore \
+            -p:SkipGetBuildVersion=true -p:NBGV_Disable=true
+      - name: Sign in and call the API
+        run: |
+          npm ci --ignore-scripts --prefix tests/interop/oidc-provider
+          npm test --prefix tests/interop/oidc-provider
 
   # A skipped matrix job never reports its per-entry check names, so this stand-in
   # reports them when nothing the suites consume has changed.
@@ -382,7 +428,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install Schemathesis CLI
-        run: pip install "schemathesis==4.23.0"
+        run: pip install --require-hashes -r build/requirements/schemathesis.txt
 
       - name: Build Test Host
         run: dotnet build tests/Sentinel.Tests.Load/AdversarialTestHost.csproj --configuration Release
@@ -626,6 +672,8 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
+          # The libraries also target .NET 10 (LTS); global.json pins the .NET 11 SDK that builds both.
+          dotnet-version: 10.0.x
           global-json-file: global.json
 
       - name: Restore Locked Dependencies

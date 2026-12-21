@@ -4,7 +4,7 @@
 
 Pass host configuration to the registration overload. Match the required ACR to the issuer policy and enforce authorization on the endpoint.
 
-Create a .NET 11 console project, install the package and replace `Program.cs` with the example below.
+Create a .NET 10 or .NET 11 console project, install the package and replace `Program.cs` with the example below.
 
 ```sh
 dotnet add package NikaNats.Sentinel.Application

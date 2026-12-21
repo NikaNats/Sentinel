@@ -15,9 +15,14 @@
 
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.IdentityModel.Dpop" />
+    <Compile Include="..\..\samples\DpopClient\DpopGet.cs" Link="DpopGet.cs" />
+    <Compile Include="..\..\samples\Sentinel.Sample.LocalDemo\InMemoryStores.cs" Link="InMemoryStores.cs" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Sentinel.AspNetCore\Sentinel.AspNetCore.csproj" />
     <ProjectReference Include="..\..\src\Sentinel.DPoP\Sentinel.DPoP.csproj" />
     <ProjectReference Include="..\..\src\Sentinel.SdJwt\Sentinel.SdJwt.csproj" />
     <ProjectReference Include="..\..\src\Sentinel.Security.Abstractions\Sentinel.Security.Abstractions.csproj" />

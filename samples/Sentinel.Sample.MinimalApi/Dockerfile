@@ -8,7 +8,7 @@
 # ==========================================
 # Stage 1: Compilation and Certificate Assembly
 # ==========================================
-FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01 AS build
 WORKDIR /src
 
 # Install CA certificate tools during the build stage
@@ -42,7 +42,7 @@ RUN dotnet publish samples/Sentinel.Sample.MinimalApi/Sentinel.Sample.MinimalApi
 # ==========================================
 # Stage 2: High-Assurance Secure Runtime (Chiseled)
 # ==========================================
-FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled@sha256:a6fc620aae47a926d932f1e076c5f0e97028e39ae3619ddffb8bdc7570b163d4 AS runtime
 WORKDIR /app
 
 ENV ASPNETCORE_URLS=http://+:8080
