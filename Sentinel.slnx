@@ -25,6 +25,7 @@
     <Project Path="src/Sentinel.SSF/Sentinel.SSF.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/interop/ssf-receiver/Sentinel.Interop.SsfReceiver.csproj" />
     <Project Path="tests/Sentinel.Contracts/Sentinel.Contracts.csproj" />
     <Project Path="tests/Sentinel.Tests.Acceptance/Sentinel.Tests.Acceptance.csproj"/>
     <Project Path="tests/Sentinel.Benchmarks/Sentinel.Benchmarks.csproj" />

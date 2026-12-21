@@ -81,7 +81,11 @@ internal sealed class SsfEventProcessorBridge(SecuritySsfProcessor inner) : Appl
         var result = await inner.ProcessAsync(setToken, ct);
         return result.IsSuccess
             ? SsfProcessResult.Success()
-            : SsfProcessResult.Invalid(result.ErrorMessage ?? "SSF processing failed") with { IsRetryable = result.IsRetryable };
+            : SsfProcessResult.Invalid(result.ErrorMessage ?? "SSF processing failed") with
+            {
+                IsRetryable = result.IsRetryable,
+                ErrorCode = result.ErrorCode
+            };
     }
 }
 

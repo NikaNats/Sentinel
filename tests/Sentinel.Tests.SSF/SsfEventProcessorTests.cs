@@ -268,16 +268,21 @@ public sealed class SsfEventProcessorTests
 
     // Helper: Creates a token with full control over temporal and event values
     [Fact]
-    public async Task ProcessAsync_RejectsMissingAndDuplicateJtiButScopesByIssuer()
+    public async Task ProcessAsync_RejectsMissingJtiAndAcknowledgesDuplicatesPerIssuer()
     {
-        var token = CreateToken([]);
+        var token = CreateToken(new Dictionary<string, JsonElement>
+        {
+            ["https://schemas.openid.net/secevent/caep/event-type/credential-change"] = JsonElement.Parse("{}")
+        });
         _validator.CustomResult = SsfValidationResult.Success(token with { Jti = " " });
         (await _sut.ProcessAsync("missing", TestCancellationToken)).IsSuccess.Should().BeFalse();
         _validator.CustomResult = SsfValidationResult.Success(token);
         (await _sut.ProcessAsync("first", TestCancellationToken)).IsSuccess.Should().BeTrue();
-        (await _sut.ProcessAsync("repeat", TestCancellationToken)).IsSuccess.Should().BeFalse();
+        (await _sut.ProcessAsync("first", TestCancellationToken)).IsSuccess.Should().BeTrue();
+        _revocation.RevocationCount.Should().Be(1, "a repeated SET must not repeat its effects");
         _validator.CustomResult = SsfValidationResult.Success(token with { Issuer = "https://other.example" });
         (await _sut.ProcessAsync("other", TestCancellationToken)).IsSuccess.Should().BeTrue();
+        _revocation.RevocationCount.Should().Be(2);
     }
 
     private static SsfEventToken CreateToken(

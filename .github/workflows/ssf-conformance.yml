@@ -1,0 +1,57 @@
+name: SSF receiver conformance
+
+# Runs the OpenID Foundation's Shared Signals and CAEP Interoperability receiver plans against
+# Sentinel's push endpoint. Both plans are alpha and not part of a certification program.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 2'
+  push:
+    branches: ["main"]
+    paths: &paths
+      - 'src/Sentinel.SSF/**'
+      - 'src/Sentinel.AspNetCore/Ssf/**'
+      - 'src/Sentinel.AspNetCore/Endpoints/Ssf*'
+      - 'src/Sentinel.Security.Abstractions/SSF/**'
+      - 'src/Sentinel.Redis/Stores/RedisJtiReplayCache.cs'
+      - 'tests/interop/ssf-receiver/**'
+      - '.github/workflows/ssf-conformance.yml'
+  pull_request:
+    branches: ["main"]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  receiver:
+    name: SSF receiver (OpenID conformance suite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+      - name: Build the receiver
+        run: |
+          dotnet restore tests/interop/ssf-receiver --locked-mode
+          dotnet build tests/interop/ssf-receiver -c Release --no-restore \
+            -p:SkipGetBuildVersion=true -p:NBGV_Disable=true
+      - name: Run the receiver plans
+        run: tests/interop/ssf-receiver/run.sh
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ssf-conformance-${{ github.sha }}
+          path: artifacts/ssf
+          retention-days: 30

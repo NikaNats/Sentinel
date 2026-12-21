@@ -104,14 +104,15 @@ Options-change reload (`IOptionsMonitor.OnChange` → volatile state swap). Refe
 
 | Key | Default | Consumer |
 |---|---|---|
-| `Ssf:Enabled` | `true` | `SsfEndpoints` (false ⇒ 404 route obfuscation) |
+| `Ssf:Enabled` | `false` | `SsfEndpoints` (false ⇒ 404 route obfuscation) |
 | `Ssf:AllowedClockSkewSeconds` | `300` | declared for SET timestamp validation |
 | `Ssf:SetTokenLifetimeSeconds` | `3600` | declared SET lifetime bound |
-| `Ssf:RequireAuthToken` | `false` | enables `SSF-Auth-Token` check |
+| `Ssf:RequireAuthToken` | `false` | requires `Ssf:AuthToken` in `Authorization: Bearer` or `SSF-Auth-Token` |
 | `Ssf:AuthToken` | `null` | shared webhook secret (constant-time compare) |
 | `Sentinel:Ssf:SessionRevocationTtlSeconds` | `28800` | blacklist TTL applied by `SsfEventProcessor` |
 | `Sentinel:Ssf:MaxEventAgeSeconds` | `300` | SET `iat` max age |
 | `Sentinel:Ssf:AllowedClockSkewSeconds` | `300` | temporal-bound skew |
+| `Sentinel:Ssf:TrustedSubjectIssuers` | `[]` | issuers, besides the SET issuer, whose `iss_sub` subjects name your users |
 
 ### 2.8 `SessionManagement` (`SessionManagementOptions`)
 

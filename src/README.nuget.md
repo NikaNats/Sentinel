@@ -103,6 +103,10 @@ builder.Services.AddSentinelSsfTokenValidation(issuer: keycloak["Authority"]!, a
 { "Ssf": { "Enabled": true, "RequireAuthToken": true, "AuthToken": "<from secret store>" } }
 ```
 
+`app.MapSentinelSsfReceiver()` maps only this endpoint. `SsfStreamClient` registers the stream at an SSF 1.0 transmitter. Alert on the log message
+`NOT APPLIED`: it means that an event named a subject your host could not map to a user. See the
+[API reference](https://github.com/NikaNats/Sentinel/blob/main/docs/04-API-REFERENCE.md).
+
 ## Production checklist
 
 - Test discovery, key rotation, Redis failover, session revocation and nonce retries in staging.

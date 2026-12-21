@@ -106,7 +106,7 @@ flowchart TD
 | `Sentinel.Redis` | Distributed security stores (production adapter) | `RedisConnectionProvider` (hardened `CommandMap`), `RedisJtiReplayCache`, `RedisDpopNonceStore` (Lua compare-and-delete), `RedisSessionBlacklistCache`, `RedisIdempotencyStore`, `EmailVerificationTokenStore`, `RedisOptionsValidator` |
 | `Sentinel.EntityFrameworkCore` | Relational adapter (PostgreSQL) | `SentinelSecurityDbContext` (+ migration `20260726212544_InitialSecurityDb`), `EfDpopNonceStore`, `EfJtiReplayCache`, `EfSessionBlacklistCache`, `HybridSessionBlacklistCache` (L1/L2/L3), `SecurityCacheCleanupService` (15-min BackgroundService) |
 | `Sentinel.Session` | Session lifecycle | `SessionManager` (fail-closed `revocation_unavailable`), `SessionContext`, `SessionManagementOptions` + startup validator |
-| `Sentinel.SSF` | RFC 8936 / CAEP event processing | `SsfEventProcessor`, `SsfProcessingOptions`, `SsfJsonContext` |
+| `Sentinel.SSF` | SSF 1.0 / CAEP / RISC event processing and stream registration | `SsfEventProcessor`, `SsfStreamClient`, `SsfVerificationState`, `SsfProcessingOptions`, `SsfJsonContext` |
 | `Sentinel.Rar` | RFC 9396 RAR validation | `RarValidator` (polymorphic matcher routing), `FinancialAuthorizationMatcher`, `RarExtractor`, `RarValidationOptions` |
 | `Sentinel.SdJwt` | SD-JWT (RFC 9901 per source annotation) | `SdJwtPresenter`, `SdJwtVerificationOptions`, `SdJwtVerificationResult` |
 | `Sentinel.Security.Diagnostics` | Telemetry & privacy | `AuthTelemetry` (meter `Sentinel.Auth.Metrics`, source `Sentinel.Auth.Tracing`), `SecurityEventEmitter`, `PrivacyPreservingHasher` (daily-keyed HMAC-SHA256), `SecurityContextHasher` |

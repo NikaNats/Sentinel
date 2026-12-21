@@ -19,6 +19,7 @@ namespace Sentinel.AspNetCore;
 [JsonSerializable(typeof(IReadOnlyCollection<UserSessionInfo>))]
 [JsonSerializable(typeof(List<UserSessionInfo>))]
 [JsonSerializable(typeof(UserSessionInfo[]))]
+[JsonSerializable(typeof(SsfEndpoints.DeliveryError))]
 [JsonSerializable(typeof(ProblemDetails))]
 [JsonSerializable(typeof(ValidationProblemDetails))]
 internal sealed partial class AspNetCoreJsonContext : JsonSerializerContext

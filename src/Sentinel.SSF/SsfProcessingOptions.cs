@@ -25,4 +25,10 @@ public sealed class SsfProcessingOptions
     ///     Default: 300 seconds (5 minutes).
     /// </summary>
     public int AllowedClockSkewSeconds { get; set; } = 300;
+
+    /// <summary>
+    ///     Gets the issuers, besides the SET issuer itself, whose <c>iss_sub</c> subject identifiers name the same
+    ///     users as the <c>sub</c> claim of your access tokens.
+    /// </summary>
+    public IList<string> TrustedSubjectIssuers { get; } = [];
 }
