@@ -14,9 +14,9 @@
       "markdown"
     ],
     "thresholds": {
-      "high": 85,
-      "low": 70,
-      "break": 70
+      "high": 95,
+      "low": 90,
+      "break": 90
     },
     "additional-timeout": 3000,
     "ignore-methods": [

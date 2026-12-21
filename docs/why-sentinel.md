@@ -28,7 +28,7 @@ RFC 9449 §4.3 and §7 require the API to check every request. A hand-written im
 | Downgrade from `DPoP` to `Bearer` refused for bound tokens | Yes, DPoP is the default and fallback policy |
 | Fail closed when the replay store is unavailable | Yes (HTTP 503) |
 
-In this repository the DPoP validator, its middleware and the Redis stores take about 1,800 lines of C#, covered by about 1,300 lines of dedicated DPoP tests plus DPoP cases in the unit and security suites, a SharpFuzz target and Stryker mutation testing with a break threshold of 70. A host adds four lines of code and one configuration section (see the [README](../README.md#add-sentinel-to-an-api)).
+In this repository the DPoP validator, its middleware and the Redis stores take about 1,800 lines of C#, covered by about 1,300 lines of dedicated DPoP tests plus DPoP cases in the unit and security suites, a SharpFuzz target and Stryker mutation testing that fails CI below 90% (the DPoP package scores 99.6%). A host adds four lines of code and one configuration section (see the [README](../README.md#add-sentinel-to-an-api)).
 
 ## Alternatives
 
