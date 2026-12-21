@@ -32,7 +32,7 @@ chmod 644 "$work"/*
 docker run -d --name ssf-mongo --network host mongo:7 --bind_ip 127.0.0.1 > /dev/null
 docker run -d --name ssf-redis --network host redis:7.4-alpine --bind 127.0.0.1 > /dev/null
 docker run -d --name ssf-suite --network host -v "$work:/tls:ro" \
-  -e MONGO_URI=mongodb://127.0.0.1:27017 \
+  -e MONGODB_HOST=127.0.0.1 \
   -e OPENID_MONGODB_TARGETFEATURECOMPATIBILITYVERSION=7.0 \
   -e SERVER_PORT=8443 -e BASE_URL="$SUITE_URL" \
   -e SPRING_PROFILES_ACTIVE=dev \
