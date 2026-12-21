@@ -27,6 +27,7 @@ public static class EntityFrameworkSecurityExtensions
         services.AddScoped<IJtiReplayCache, EfJtiReplayCache>();
         services.AddScoped<IDpopNonceStore, EfDpopNonceStore>();
         services.AddScoped<ISessionBlacklistCache, EfSessionBlacklistCache>();
+        services.AddScoped<ISubjectRevocationStore, EfSubjectRevocationStore>();
 
         // The singleton worker creates a separate scope per concurrent cleanup operation.
         services.AddHostedService<SecurityCacheCleanupService>();

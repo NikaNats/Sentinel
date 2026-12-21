@@ -33,7 +33,9 @@ public sealed class MtlsCertificateCache : IDisposable
     public void Set(string key, string thumbprint, TimeSpan expiration)
     {
         var options = new MemoryCacheEntryOptions()
-            .SetSlidingExpiration(expiration)
+            // Absolute, not sliding: a certificate in steady use must be re-validated (chain and
+            // revocation) when the entry expires, instead of staying trusted for as long as it is used.
+            .SetAbsoluteExpiration(expiration)
             .SetSize(1);
 
         _cache.Set(key, thumbprint, options);

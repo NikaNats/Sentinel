@@ -9,7 +9,17 @@ namespace Sentinel.SdJwt;
 /// </summary>
 public sealed class SdJwtPresenter : ISdJwtPresenter
 {
+    private const string KeyBindingTokenType = "kb+jwt";
+
     private static readonly JsonWebTokenHandler TokenHandler = new();
+
+    private static readonly string[] KeyBindingAlgorithms =
+    [
+        SecurityAlgorithms.EcdsaSha256, SecurityAlgorithms.EcdsaSha384, SecurityAlgorithms.EcdsaSha512,
+        SecurityAlgorithms.RsaSsaPssSha256, SecurityAlgorithms.RsaSsaPssSha384, SecurityAlgorithms.RsaSsaPssSha512,
+        SecurityAlgorithms.RsaSha256, SecurityAlgorithms.RsaSha384, SecurityAlgorithms.RsaSha512,
+        "EdDSA"
+    ];
     private readonly ILogger<SdJwtPresenter> _logger;
     private readonly SdJwtVerificationOptions _options;
     private readonly TimeProvider _timeProvider;
@@ -151,6 +161,13 @@ public sealed class SdJwtPresenter : ISdJwtPresenter
             return "Key binding token is malformed.";
         }
 
+        // RFC 9901 section 4.3: the KB-JWT is explicitly typed. Without this check any other JWT signed by the
+        // holder key that happens to carry the same claims could be replayed as a key binding.
+        if (!string.Equals(kbToken.Typ, KeyBindingTokenType, StringComparison.Ordinal))
+        {
+            return "Key binding token must have typ 'kb+jwt'.";
+        }
+
         // Extract jwk from header
         if (!kbToken.TryGetHeaderValue<object>("jwk", out var jwkObj) || jwkObj is null)
         {
@@ -174,6 +191,19 @@ public sealed class SdJwtPresenter : ISdJwtPresenter
             return "Key binding token 'jwk' is not a valid JWK.";
         }
 
+        // The holder key must be a public asymmetric key. A symmetric ('oct') key or one that carries private
+        // material is never a legitimate holder binding.
+        if ((!string.Equals(holderKey.Kty, JsonWebAlgorithmsKeyTypes.EllipticCurve, StringComparison.Ordinal)
+             && !string.Equals(holderKey.Kty, JsonWebAlgorithmsKeyTypes.RSA, StringComparison.Ordinal)
+             && !string.Equals(holderKey.Kty, "OKP", StringComparison.Ordinal))
+            || !string.IsNullOrEmpty(holderKey.D)
+            || !string.IsNullOrEmpty(holderKey.P)
+            || !string.IsNullOrEmpty(holderKey.Q)
+            || !string.IsNullOrEmpty(holderKey.K))
+        {
+            return "Key binding token 'jwk' must be a public asymmetric key.";
+        }
+
         // Validate key binding signature and audience via cryptographic handler
         // (not manual string comparison, which can be bypassed)
         var kbValidation = await TokenHandler.ValidateTokenAsync(kbJwt, new TokenValidationParameters
@@ -184,6 +214,11 @@ public sealed class SdJwtPresenter : ISdJwtPresenter
             ValidateAudience = true,
             ValidAudiences = [expectedAudience],
             ValidateLifetime = true,
+            // RFC 9901 does not require exp in a KB-JWT; freshness is enforced below from iat
+            // (KeyBindingMaxAgeSeconds), and an exp that is present is still validated (ValidateLifetime).
+            // nosemgrep: csharp.lang.security.ad.jwt-tokenvalidationparameters-no-expiry-validation.jwt-tokenvalidationparameters-no-expiry-validation
+            RequireExpirationTime = false,
+            ValidAlgorithms = KeyBindingAlgorithms,
             ClockSkew = TimeSpan.FromSeconds(Math.Max(0, _options.AllowedClockSkewSeconds))
         });
 
@@ -496,7 +531,7 @@ public sealed class SdJwtPresenter : ISdJwtPresenter
 
                 break;
 
-            // For other key types, kty is sufficient
+                // For other key types, kty is sufficient
         }
 
         // Construct canonical JSON via Utf8JsonWriter (zero-allocation, strict compliance)

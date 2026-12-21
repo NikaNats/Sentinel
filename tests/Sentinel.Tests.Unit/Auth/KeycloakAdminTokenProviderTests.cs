@@ -55,6 +55,35 @@ public sealed class KeycloakAdminTokenProviderTests
         Assert.Equal(2, handler.CallCount);
     }
 
+    [Fact]
+    public async Task Invalidate_DropsTheRejectedTokenSoTheNextCallFetchesANewOne()
+    {
+        using var handler = new CountingHandler(n => CreateTokenResponse($"token-{n}", 3600));
+        using var client = new HttpClient(handler);
+        using var provider = CreateProvider(client, new FakeTimeProvider(DateTimeOffset.UtcNow));
+
+        var first = await provider.GetAccessTokenAsync(CancellationToken.None);
+        provider.Invalidate(first!);
+        var second = await provider.GetAccessTokenAsync(CancellationToken.None);
+
+        Assert.Equal("token-1", first);
+        Assert.Equal("token-2", second);
+    }
+
+    [Fact]
+    public async Task Invalidate_WithAnOlderTokenKeepsTheNewerCachedToken()
+    {
+        using var handler = new CountingHandler(n => CreateTokenResponse($"token-{n}", 3600));
+        using var client = new HttpClient(handler);
+        using var provider = CreateProvider(client, new FakeTimeProvider(DateTimeOffset.UtcNow));
+
+        _ = await provider.GetAccessTokenAsync(CancellationToken.None);
+        provider.Invalidate("token-from-before-a-rotation");
+
+        Assert.Equal("token-1", await provider.GetAccessTokenAsync(CancellationToken.None));
+        Assert.Equal(1, handler.CallCount);
+    }
+
     private static KeycloakAdminTokenProvider CreateProvider(HttpClient client, TimeProvider timeProvider)
     {
         var options = Microsoft.Extensions.Options.Options.Create(new KeycloakOptions
@@ -74,11 +103,11 @@ public sealed class KeycloakAdminTokenProviderTests
         return new KeycloakAdminTokenProvider(factory, options, logger.Object, timeProvider);
     }
 
-private static HttpResponseMessage CreateTokenResponse(string token, int expiresIn) =>
-        new(HttpStatusCode.OK)
-        {
-            Content = JsonContent.Create(new TokenResponse(token, expiresIn), AdminTokenTestJsonContext.Default.TokenResponse)
-        };
+    private static HttpResponseMessage CreateTokenResponse(string token, int expiresIn) =>
+            new(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new TokenResponse(token, expiresIn), AdminTokenTestJsonContext.Default.TokenResponse)
+            };
 
     private sealed class StubHttpClientFactory(HttpClient client) : IHttpClientFactory
     {

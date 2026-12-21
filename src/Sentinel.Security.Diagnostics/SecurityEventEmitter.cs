@@ -55,9 +55,9 @@ public sealed class SecurityEventEmitter(
 
         TokenReplayAlert(
             logger,
-            privacyHasher.Hash(jti),
-            string.IsNullOrWhiteSpace(sub) ? "OPAQUE" : privacyHasher.Hash(sub),
-            string.IsNullOrWhiteSpace(clientId) ? "UNKNOWN" : privacyHasher.Hash(clientId),
+            SafeHash(jti),
+            string.IsNullOrWhiteSpace(sub) ? "OPAQUE" : SafeHash(sub),
+            string.IsNullOrWhiteSpace(clientId) ? "UNKNOWN" : SafeHash(clientId),
             ipHash,
             GetCorrelationId(),
             null);
@@ -74,7 +74,7 @@ public sealed class SecurityEventEmitter(
         DpopFailureEvent(
             logger,
             reason,
-            privacyHasher.Hash(thumbprint),
+            SafeHash(thumbprint),
             ipHash,
             GetCorrelationId(),
             null);
@@ -86,8 +86,8 @@ public sealed class SecurityEventEmitter(
     public void EmitSessionRevoked(string sessionId, string? sub) =>
         SessionRevokedEvent(
             logger,
-            privacyHasher.Hash(sessionId),
-            string.IsNullOrWhiteSpace(sub) ? "OPAQUE" : privacyHasher.Hash(sub),
+            SafeHash(sessionId),
+            string.IsNullOrWhiteSpace(sub) ? "OPAQUE" : SafeHash(sub),
             GetCorrelationId(),
             null);
 
@@ -96,6 +96,22 @@ public sealed class SecurityEventEmitter(
     /// </summary>
     public void EmitConfigurationChange(string component, string changeType, string details) =>
         ConfigChangeEvent(logger, component, changeType, details, GetCorrelationId(), null);
+
+    /// <summary>
+    ///     Hashes an identifier for logging. If the privacy key is unavailable the identifier is
+    ///     replaced with a placeholder rather than logged in clear or dropping the security event.
+    /// </summary>
+    private string SafeHash(string value)
+    {
+        try
+        {
+            return privacyHasher.Hash(value);
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            return "UNAVAILABLE";
+        }
+    }
 
     /// <summary>
     ///     Gets the correlation ID from the current Activity (W3C Trace Context).

@@ -4,13 +4,13 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Sentinel.SSF;
-using Sentinel.Tests.Shared;
 using FluentAssertions;
 using FluentAssertions.Execution;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Reqnroll;
+using Sentinel.SSF;
+using Sentinel.Tests.Shared;
 using Sentinel.Tests.Shared.Fixtures;
 
 namespace Sentinel.Tests.Acceptance.Steps;
@@ -226,6 +226,7 @@ public sealed class SessionRevocationSteps(ScenarioContext scenarioContext) : ID
 
         var descriptor = new SecurityTokenDescriptor
         {
+            TokenType = "secevent+jwt",
             Issuer = "https://localhost:8443/realms/sentinel",
             Audience = "sentinel-api",
             Claims = claims,

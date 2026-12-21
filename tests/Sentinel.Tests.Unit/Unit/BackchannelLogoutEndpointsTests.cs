@@ -60,9 +60,9 @@ public sealed class BackchannelLogoutEndpointsTests : IClassFixture<BackchannelL
         });
 
         _factory.ValidatorMock
-            .Setup(x => x.ValidateAndExtractSessionIdAsync("forged-or-invalid-jwt-token",
+            .Setup(x => x.ValidateAsync("forged-or-invalid-jwt-token",
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string?)null);
+            .ReturnsAsync((LogoutTokenClaims?)null);
 
         // Act
         using var response = await client.PostAsync("/v1/auth/backchannel-logout", content,
@@ -88,8 +88,8 @@ public sealed class BackchannelLogoutEndpointsTests : IClassFixture<BackchannelL
         });
 
         _factory.ValidatorMock
-            .Setup(x => x.ValidateAndExtractSessionIdAsync("valid-backchannel-jwt", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(targetSid);
+            .Setup(x => x.ValidateAsync("valid-backchannel-jwt", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutTokenClaims(targetSid, null));
 
         _factory.BlacklistCacheMock
             .Setup(x => x.BlacklistSessionAsync(targetSid, It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
@@ -118,9 +118,9 @@ public sealed class BackchannelLogoutEndpointsTests : IClassFixture<BackchannelL
         });
 
         _factory.ValidatorMock
-            .Setup(x => x.ValidateAndExtractSessionIdAsync("valid-token-but-cache-fails",
+            .Setup(x => x.ValidateAsync("valid-token-but-cache-fails",
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(targetSid);
+            .ReturnsAsync(new LogoutTokenClaims(targetSid, null));
 
         _factory.BlacklistCacheMock
             .Setup(x => x.BlacklistSessionAsync(targetSid, It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))

@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Sentinel.Application.Common.Abstractions;
 using Sentinel.Keycloak;
 using Sentinel.Security.Abstractions.Exceptions;
+using ISubjectRevocationStore = Sentinel.Security.Abstractions.Session.ISubjectRevocationStore;
 
 namespace Sentinel.AspNetCore.Endpoints;
 
@@ -43,6 +45,7 @@ internal static class BackchannelLogoutEndpoints
         [FromServices] ISessionBlacklistCache blacklistCache,
         [FromServices] IOptions<KeycloakOptions> options,
         [FromServices] ILoggerFactory loggerFactory,
+        HttpContext httpContext,
         CancellationToken ct)
     {
         var logger = loggerFactory.CreateLogger(nameof(BackchannelLogoutEndpoints));
@@ -54,18 +57,37 @@ internal static class BackchannelLogoutEndpoints
 
         try
         {
-            var sessionId = await validator.ValidateAndExtractSessionIdAsync(logoutToken, ct);
+            var claims = await validator.ValidateAsync(logoutToken, ct);
 
-            if (string.IsNullOrWhiteSpace(sessionId))
+            if (claims is null)
             {
                 logger.LogWarning("Invalid backchannel logout token received. Token validation failed.");
                 return TypedResults.Ok();
             }
 
-            var keycloakOptions = options.Value;
-            await blacklistCache.BlacklistSessionAsync(sessionId, keycloakOptions.ResolveSessionBlacklistTtl(), ct);
+            var ttl = options.Value.ResolveSessionBlacklistTtl();
 
-            logger.LogInformation("Session blacklisted via backchannel logout.");
+            if (!string.IsNullOrWhiteSpace(claims.SessionId))
+            {
+                await blacklistCache.BlacklistSessionAsync(claims.SessionId, ttl, ct);
+                logger.LogInformation("Session blacklisted via backchannel logout.");
+                return TypedResults.Ok();
+            }
+
+            // sub without sid: the user was logged out of every session at the IdP. Their session ids are no
+            // longer known, so revoke every token issued up to now; tokens from a later login keep working.
+            var subjectRevocations = httpContext.RequestServices.GetService<ISubjectRevocationStore>();
+            if (subjectRevocations is null)
+            {
+                logger.LogError(
+                    "Back-channel logout without sid cannot be honoured: no ISubjectRevocationStore is registered.");
+                return TypedResults.BadRequest();
+            }
+
+            var now = (httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
+            await subjectRevocations.RevokeTokensIssuedBeforeAsync(claims.Subject!, now, now + ttl, ct);
+
+            logger.LogInformation("All tokens of the subject revoked via backchannel logout.");
             return TypedResults.Ok();
         }
         catch (SecurityInfrastructureException ex)

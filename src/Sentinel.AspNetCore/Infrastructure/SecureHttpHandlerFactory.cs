@@ -29,6 +29,11 @@ public static class SecureHttpHandlerFactory
             {
                 if (errors == SslPolicyErrors.None) return true;
 
+                // The private root may only excuse an untrusted chain. A host name mismatch or a missing
+                // certificate must still fail: otherwise any certificate issued by this CA, for any host,
+                // would be accepted for every connection.
+                if (errors != SslPolicyErrors.RemoteCertificateChainErrors || cert is null) return false;
+
                 using var trustedCa = X509Certificate2.CreateFromPem(pemContent);
                 using var customChain = new X509Chain();
 

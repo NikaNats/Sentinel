@@ -243,6 +243,27 @@ public sealed class KeycloakServicesTests : IDisposable
         hasAccess.Should().BeFalse("All infrastructure failures must fail closed.");
     }
 
+    [Theory(DisplayName = "🔒 UMA: '#' or ',' in resource or scope cannot rewrite the checked permission")]
+    [InlineData("document-123#document:read", "document:delete")]
+    [InlineData("document-123", "document:read,document:write")]
+    [InlineData("document-123,other-doc", "document:read")]
+    [InlineData("document-123", "document:read#x")]
+    [InlineData(" ", "document:read")]
+    [InlineData("document-123", "")]
+    public async Task HasAccessAsync_WithReservedCharacters_DeniesWithoutCallingKeycloak(string resourceId, string scope)
+    {
+        // Arrange: Keycloak would grant anything, so a "true" can only come from a rewritten permission.
+        SetupMockHttpResponse(HttpMethod.Post, "/realms/sentinel/protocol/openid-connect/token", HttpStatusCode.OK, new Dictionary<string, string>());
+        var sut = new KeycloakUmaPermissionService(_httpClient, _options, NullLogger<KeycloakUmaPermissionService>.Instance);
+
+        // Act
+        var hasAccess = await sut.HasAccessAsync("valid-token", resourceId, scope, TestContext.Current.CancellationToken);
+
+        // Assert
+        hasAccess.Should().BeFalse();
+        _handlerMock.Protected().Verify("SendAsync", Times.Never(), ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>());
+    }
+
     // --- Mocks Setup Helpers ---
 
     private void SetupMockHttpResponse<T>(HttpMethod method, string path, HttpStatusCode statusCode, T? responseBody) where T : class

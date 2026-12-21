@@ -22,6 +22,7 @@ public sealed class TokenValidationService
     private readonly IJtiReplayCache? _replayCache;
     private readonly ISecurityEventEmitter? _securityEventEmitter;
     private readonly bool _jtiReplayEnforcementEnabled;
+    private readonly ISubjectRevocationStore? _subjectRevocations;
 
     /// <summary>
     ///     Primary constructor with explicit dependencies injection.
@@ -35,8 +36,10 @@ public sealed class TokenValidationService
         TimeProvider? timeProvider = null,
         IJtiReplayCache? replayCache = null,
         ISecurityEventEmitter? securityEventEmitter = null,
-        IConfiguration? configuration = null)
-        : this(null, sessionBlacklist, logger, timeProvider, replayCache, securityEventEmitter, configuration)
+        IConfiguration? configuration = null,
+        ISubjectRevocationStore? subjectRevocations = null)
+        : this(null, sessionBlacklist, logger, timeProvider, replayCache, securityEventEmitter, configuration,
+            subjectRevocations)
     {
     }
 
@@ -48,8 +51,10 @@ public sealed class TokenValidationService
         TimeProvider? timeProvider = null,
         IJtiReplayCache? replayCache = null,
         ISecurityEventEmitter? securityEventEmitter = null,
-        IConfiguration? configuration = null)
+        IConfiguration? configuration = null,
+        ISubjectRevocationStore? subjectRevocations = null)
     {
+        _subjectRevocations = subjectRevocations;
         _sessionBlacklist = sessionBlacklist ?? throw new ArgumentNullException(nameof(sessionBlacklist));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -100,10 +105,15 @@ public sealed class TokenValidationService
 
             var subjectCheckTask = Task.FromResult(false);
             var sessionCheckTask = Task.FromResult(false);
+            var revokedBeforeTask = Task.FromResult<DateTimeOffset?>(null);
 
             if (!string.IsNullOrWhiteSpace(sub))
             {
                 subjectCheckTask = _sessionBlacklist.IsBlacklistedAsync(sub, ct);
+                if (_subjectRevocations is not null)
+                {
+                    revokedBeforeTask = _subjectRevocations.GetTokensRevokedBeforeAsync(sub, ct);
+                }
             }
 
             if (!string.IsNullOrWhiteSpace(sid))
@@ -111,12 +121,18 @@ public sealed class TokenValidationService
                 sessionCheckTask = _sessionBlacklist.IsBlacklistedAsync(sid, ct);
             }
 
-            await Task.WhenAll(subjectCheckTask, sessionCheckTask).ConfigureAwait(false);
+            await Task.WhenAll(subjectCheckTask, sessionCheckTask, revokedBeforeTask).ConfigureAwait(false);
 
             if (await subjectCheckTask)
             {
                 _logSecurityAlert(_logger, "Subject (user) globally revoked or locked.", null);
                 return TokenValidationOutcome.Fail("User account has been globally revoked or locked.");
+            }
+
+            if (await revokedBeforeTask is { } revokedBefore && IssuedAtOrBefore(principal, revokedBefore))
+            {
+                _logSecurityAlert(_logger, "Token was issued before the subject's last global logout.", null);
+                return TokenValidationOutcome.Fail("Session has been terminated.");
             }
 
             if (_jtiReplayEnforcementEnabled && _replayCache is not null)
@@ -167,6 +183,23 @@ public sealed class TokenValidationService
             _logCriticalFailure(_logger, "Fail-closed triggered due to session store unavailability.", ex);
             return TokenValidationOutcome.Fail(ex);
         }
+    }
+
+    /// <summary>
+    ///     True when the token's <c>iat</c> is at or before <paramref name="revokedBefore" />. A token without a
+    ///     readable <c>iat</c> cannot prove it was issued after the revocation and is treated as revoked.
+    /// </summary>
+    private static bool IssuedAtOrBefore(ClaimsPrincipal principal, DateTimeOffset revokedBefore)
+    {
+        var iat = principal.FindFirst("iat")?.Value;
+        if (!long.TryParse(iat, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var issuedAt))
+        {
+            return true;
+        }
+
+        // iat has whole-second precision: a token issued in the same second as the logout is revoked.
+        return issuedAt <= revokedBefore.ToUnixTimeSeconds();
     }
 
     #region High-Performance Logging (Zero-Allocation Logging Messages)

@@ -110,6 +110,7 @@ public sealed class ResourceServerTests
         builder.Services.AddSingleton(nonces.Object);
         builder.Services.AddSingleton(replay.Object);
         builder.Services.AddSingleton(Mock.Of<ISessionBlacklistCache>());
+        builder.Services.AddSingleton(Mock.Of<ISubjectRevocationStore>());
         await using var app = builder.Build();
         app.UseSentinel().UseSentinel();
         app.MapGet("/private", () => "protected");
@@ -128,11 +129,14 @@ public sealed class ResourceServerTests
         var handler = new JsonWebTokenHandler();
         var token = handler.CreateToken(new SecurityTokenDescriptor
         {
-            Issuer = Issuer, Audience = "api",
+            Issuer = Issuer,
+            Audience = "api",
             SigningCredentials = new SigningCredentials(issuerKey, "ES256"),
             Claims = new Dictionary<string, object>
             {
-                ["sub"] = "alice", ["sid"] = "session", ["acr"] = "acr3",
+                ["sub"] = "alice",
+                ["sid"] = "session",
+                ["acr"] = "acr3",
                 ["cnf"] = new Dictionary<string, string> { ["jkt"] = Base64UrlEncoder.Encode(clientKey.ComputeJwkThumbprint()) }
             }
         });
@@ -149,13 +153,17 @@ public sealed class ResourceServerTests
             {
                 ["jwk"] = new Dictionary<string, string>
                 {
-                    ["kty"] = "EC", ["crv"] = "P-256",
-                    ["x"] = Base64UrlEncoder.Encode(q.X), ["y"] = Base64UrlEncoder.Encode(q.Y)
+                    ["kty"] = "EC",
+                    ["crv"] = "P-256",
+                    ["x"] = Base64UrlEncoder.Encode(q.X),
+                    ["y"] = Base64UrlEncoder.Encode(q.Y)
                 }
             },
             Claims = new Dictionary<string, object>
             {
-                ["htu"] = Target, ["htm"] = "GET", ["nonce"] = "challenge",
+                ["htu"] = Target,
+                ["htm"] = "GET",
+                ["nonce"] = "challenge",
                 ["jti"] = Guid.NewGuid().ToString("N"),
                 ["ath"] = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(token)))
             }

@@ -159,9 +159,25 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
                 if (inbox != null) break;
             }
 
+            // Without a resumable inbox the SET was reserved up front. A failed revocation must not stay
+            // reserved, otherwise the transmitter's retry is rejected as a replay and the revocation is lost.
+            // Revocations are idempotent, so re-running events that already succeeded is safe.
+            var released = false;
+            if (failed && inbox == null)
+            {
+                try
+                {
+                    released = await _replayCache.TryReleaseAsync(key, CancellationToken.None);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogError(ex, "Failed to release SET reservation after a failed revocation.");
+                }
+            }
+
             return failed
                 ? SecurityResult.Failure("One or more events failed to process due to infrastructure errors.")
-                    with { IsRetryable = inbox != null }
+                    with { IsRetryable = inbox != null || released }
                 : SecurityResult.CreateSuccess();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

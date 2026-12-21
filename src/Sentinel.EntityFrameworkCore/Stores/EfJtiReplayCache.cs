@@ -59,6 +59,28 @@ internal sealed class EfJtiReplayCache : IJtiReplayCache
     }
 
     /// <summary>
+    ///     Removes a reservation so a failed operation guarded by it can be retried.
+    /// </summary>
+    public async Task<bool> TryReleaseAsync(string jti, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(jti);
+
+        try
+        {
+            await using var context = _contextFactory.CreateDbContext();
+            var removed = await context.JtiReplayCache
+                .Where(e => e.Jti == jti)
+                .ExecuteDeleteAsync(cancellationToken);
+            return removed > 0;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Database unavailable while releasing JTI reservation");
+            return false;
+        }
+    }
+
+    /// <summary>
     ///     Removes expired JTI entries from the database (garbage collection).
     /// </summary>
     public async Task CleanupExpiredAsync(CancellationToken cancellationToken = default)

@@ -103,6 +103,7 @@ public class SdJwtPresenterBenchmark : IDisposable
     {
         var descriptor = new SecurityTokenDescriptor
         {
+            TokenType = "kb+jwt",
             Audience = audience,
             Claims = new Dictionary<string, object>
             {

@@ -106,6 +106,30 @@ internal sealed class KeycloakUserService(
         return response.IsSuccessStatusCode;
     }
 
+    public async Task<bool> UpdatePasswordByUserIdAsync(string userId, string newPassword,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(userId) || userId is "." or ".." || string.IsNullOrWhiteSpace(newPassword))
+        {
+            return false;
+        }
+
+        var payload = new KeycloakAdminPasswordResetPayload
+        {
+            Type = "password",
+            Value = newPassword,
+            Temporary = false
+        };
+
+        using var response = await httpClient.PutAsJsonAsync(
+            $"users/{Uri.EscapeDataString(userId)}/reset-password",
+            payload,
+            KeycloakJsonContext.Default.KeycloakAdminPasswordResetPayload,
+            cancellationToken);
+
+        return response.IsSuccessStatusCode;
+    }
+
     public Task<SecurityResult<string>> CreateUserAsync(
         IdentityRegistration registration,
         string password,
@@ -209,7 +233,8 @@ internal sealed class KeycloakUserService(
         {
             return IPAddress.TryParse(ipAddress, out var parsedIp) ? privacyHasher.HashIpAddress(parsedIp) : "[error]";
         }
-        catch (Exception ex) when (ex is FormatException or ArgumentException)
+        catch (Exception ex) when (ex is FormatException or ArgumentException
+                                       or System.Security.Cryptography.CryptographicException)
         {
             return "[error]";
         }

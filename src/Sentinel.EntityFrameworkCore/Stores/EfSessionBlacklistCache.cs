@@ -43,11 +43,40 @@ internal sealed class EfSessionBlacklistCache : ISessionBlacklistCache
 
             _logger.LogInformation("Session blacklisted");
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex)
         {
-            // Provider-agnostic UNIQUE constraint violation detection.
-            // The SessionId column has a unique constraint; if we reach here, it's already blacklisted.
-            _logger.LogInformation("Session already blacklisted");
+            // A failed insert is only harmless when a row for this session really exists and covers the
+            // requested lifetime. DbUpdateException also wraps deadlocks, timeouts and other write failures,
+            // and an existing row may already be expired (IsBlacklistedAsync ignores expired rows), so
+            // assuming "already blacklisted" would silently drop the revocation.
+            try
+            {
+                await using var context = _contextFactory.CreateDbContext();
+                var existing = await context.SessionBlacklist
+                    .FirstOrDefaultAsync(e => e.SessionId == sessionId, cancellationToken);
+
+                if (existing is null)
+                {
+                    throw new SessionBlacklistUnavailableException(
+                        "Database write failure during session blacklist.", ex);
+                }
+
+                if (existing.ExpiresAt < expiresAt)
+                {
+                    existing.ExpiresAt = expiresAt;
+                    context.Entry(existing).State = EntityState.Modified;
+                    await context.SaveChangesAsync(cancellationToken);
+                }
+
+                _logger.LogInformation("Session already blacklisted");
+            }
+            catch (Exception inner) when (inner is not SessionBlacklistUnavailableException
+                                              and not OperationCanceledException)
+            {
+                _logger.LogError(inner, "Database unavailable while confirming session blacklist");
+                throw new SessionBlacklistUnavailableException(
+                    "Database is unavailable for session blacklist.", inner);
+            }
         }
         catch (Exception ex)
         {

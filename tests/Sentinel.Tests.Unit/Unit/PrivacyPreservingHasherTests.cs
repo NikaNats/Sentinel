@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -15,7 +16,7 @@ public sealed class PrivacyPreservingHasherTests
     public void HashIpAddress_OnDifferentDays_YieldsDifferentHashes()
     {
         // Arrange
-        var keyManager = new FakePrivacyKeyManager(new byte[32]);
+        var keyManager = new FakePrivacyKeyManager(RandomNumberGenerator.GetBytes(32));
 
         var timeProvider = new FakeTimeProvider();
         timeProvider.SetUtcNow(new DateTimeOffset(2026, 6, 6, 0, 0, 0, TimeSpan.Zero));
@@ -42,7 +43,7 @@ public sealed class PrivacyPreservingHasherTests
     public void HashIpAddress_SameDay_YieldsIdenticalHashes()
     {
         // Arrange
-        var keyManager = new FakePrivacyKeyManager(new byte[32]);
+        var keyManager = new FakePrivacyKeyManager(RandomNumberGenerator.GetBytes(32));
 
         var timeProvider = new FakeTimeProvider();
         timeProvider.SetUtcNow(new DateTimeOffset(2026, 6, 6, 10, 0, 0, TimeSpan.Zero));
@@ -97,6 +98,89 @@ public sealed class PrivacyPreservingHasherTests
         // Clean up
         cancellationTokenSource.Cancel();
         await keyManager.StopAsync(default);
+    }
+
+    [Theory(DisplayName = "🔒 Fail-closed: a missing, short or all-zero pepper is never used as an HMAC key")]
+    [InlineData(0)]
+    [InlineData(16)]
+    [InlineData(31)]
+    public void Hashing_WithShortPepper_Throws(int length)
+    {
+        var hasher = new PrivacyPreservingHasher(new FakePrivacyKeyManager(new byte[length]));
+
+        hasher.Invoking(h => h.HashIpAddress(IPAddress.Loopback)).Should().Throw<CryptographicException>();
+        hasher.Invoking(h => h.Hash("subject-1")).Should().Throw<CryptographicException>();
+    }
+
+    [Fact(DisplayName = "🔒 Fail-closed: an all-zero pepper is rejected because the derived key would be public")]
+    public void Hashing_WithAllZeroPepper_Throws()
+    {
+        var hasher = new PrivacyPreservingHasher(new FakePrivacyKeyManager(new byte[32]));
+
+        hasher.Invoking(h => h.HashIpAddress(IPAddress.Loopback)).Should().Throw<CryptographicException>();
+        hasher.Invoking(h => h.Hash("subject-1")).Should().Throw<CryptographicException>();
+    }
+
+    [Fact(DisplayName = "🔒 Output never equals an HMAC under a well-known all-zero key, even before the pepper loads")]
+    public void Hashing_BeforePepperLoads_DoesNotUseAZeroKey()
+    {
+        var keyManager = new MutablePrivacyKeyManager();
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 6, 6, 0, 0, 0, TimeSpan.Zero));
+        var hasher = new PrivacyPreservingHasher(keyManager, time);
+
+        hasher.Invoking(h => h.Hash("subject-1")).Should().Throw<CryptographicException>();
+
+        keyManager.Pepper = RandomNumberGenerator.GetBytes(32);
+        var zeroKeyHash = Convert.ToHexString(HMACSHA256.HashData(new byte[32], "subject-1"u8));
+        hasher.Hash("subject-1").Should().MatchRegex("^[0-9A-F]{64}$").And.NotBe(zeroKeyHash);
+    }
+
+    [Fact(DisplayName = "🔑 Rotation: peppers longer than 32 bytes are accepted")]
+    public void Hashing_WithLongerPepper_Works()
+    {
+        var hasher = new PrivacyPreservingHasher(new FakePrivacyKeyManager(RandomNumberGenerator.GetBytes(64)));
+
+        hasher.Hash("subject-1").Should().MatchRegex("^[0-9A-F]{64}$");
+        hasher.HashIpAddress(IPAddress.IPv6Loopback).Should().MatchRegex("^[0-9A-F]{64}$");
+    }
+
+    [Fact(DisplayName = "🔑 PrivacyKeyManager starts with a 64-byte pepper (consistent with refresh)")]
+    public async Task PrivacyKeyManager_AcceptsLongerPepperAtStartup()
+    {
+        var secrets = new Mock<ISecretProvider>();
+        secrets.Setup(x => x.GetSecretAsync("sentinel/privacy", "MasterPepper", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Convert.ToBase64String(RandomNumberGenerator.GetBytes(64)));
+        var keyManager = new PrivacyKeyManager(secrets.Object, NullLogger<PrivacyKeyManager>.Instance);
+
+        await keyManager.StartAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            keyManager.GetMasterPepper().Length.Should().Be(64);
+        }
+        finally
+        {
+            await keyManager.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact(DisplayName = "🔒 PrivacyKeyManager refuses to start with an all-zero pepper")]
+    public async Task PrivacyKeyManager_RejectsAllZeroPepperAtStartup()
+    {
+        var secrets = new Mock<ISecretProvider>();
+        secrets.Setup(x => x.GetSecretAsync("sentinel/privacy", "MasterPepper", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Convert.ToBase64String(new byte[32]));
+        var keyManager = new PrivacyKeyManager(secrets.Object, NullLogger<PrivacyKeyManager>.Instance);
+
+        var act = () => keyManager.StartAsync(TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowAsync<CryptographicException>();
+    }
+
+    private sealed class MutablePrivacyKeyManager : IPrivacyKeyManager
+    {
+        public byte[] Pepper { get; set; } = [];
+
+        public ReadOnlySpan<byte> GetMasterPepper() => Pepper;
     }
 
     private sealed class FakePrivacyKeyManager(byte[] pepper) : IPrivacyKeyManager

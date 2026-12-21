@@ -120,4 +120,28 @@ public sealed class SecurityContextHasherTests : IDisposable
 
         public ReadOnlySpan<byte> GetMasterPepper() => _pepper;
     }
+
+    [Fact(DisplayName = "🔒 Fail-closed: an unavailable privacy key yields 'unknown', not the raw IP, and is not cached")]
+    public void HashIp_WhenPrivacyKeyUnavailable_ReturnsUnknownWithoutCaching()
+    {
+        var keyManager = new SwitchablePrivacyKeyManager();
+        var services = new ServiceCollection();
+        services.AddSingleton<IPrivacyKeyManager>(keyManager);
+        services.AddSingleton<IPrivacyPreservingHasher, PrivacyPreservingHasher>();
+        using var provider = services.BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = provider };
+        context.Connection.RemoteIpAddress = IPAddress.Parse("203.0.113.7");
+
+        SecurityContextHasher.HashIp(context).Should().Be("unknown");
+
+        keyManager.Pepper = StaticMasterPepper;
+        SecurityContextHasher.HashIp(context).Should().MatchRegex("^[0-9A-F]{64}$");
+    }
+
+    private sealed class SwitchablePrivacyKeyManager : IPrivacyKeyManager
+    {
+        public byte[] Pepper { get; set; } = new byte[32];
+
+        public ReadOnlySpan<byte> GetMasterPepper() => Pepper;
+    }
 }

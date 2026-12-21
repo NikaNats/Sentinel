@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
+using Sentinel.Application.Auth;
 using Sentinel.Application.Auth.Interfaces;
 using Sentinel.Application.Common.Abstractions;
 using Sentinel.AspNetCore.Errors;
@@ -181,13 +182,10 @@ internal static class AuthEndpoints
             return TypedResults.Unauthorized();
         }
 
-        // Select identifier required for Keycloak (Username > Email > Sub)
-        var loginIdentifier = user.FindFirst("preferred_username")?.Value
-                              ?? user.FindFirst("email")?.Value
-                              ?? sub;
-
-        // 4. Update password in Identity Provider (Keycloak)
-        var updated = await identityProvider.UpdatePasswordAsync(loginIdentifier, request.NewPassword, ct);
+        // 4. Update password in Identity Provider (Keycloak), addressed by the immutable subject id.
+        // Never resolve the account from preferred_username/email: those are mutable and a value that
+        // matches another account's email would reset that account's password.
+        var updated = await identityProvider.UpdatePasswordByUserIdAsync(sub, request.NewPassword, ct);
         if (!updated)
         {
             return TypedResults.Problem(
@@ -200,7 +198,9 @@ internal static class AuthEndpoints
         // 5. Security purge
         // a) Revoke all other sessions
         // This protects the user if their account was accessed from another device
-        var otherSessionsRevoked = await revocationService.RevokeAllSessionsAsync(sub, ct);
+        var blacklistTtl = optionsMonitor.CurrentValue.ResolveSessionBlacklistTtl();
+        var otherSessionsRevoked = await revocationService.RevokeAllSessionsAndBlacklistAsync(
+            sub, (sessionId, token) => blacklistCache.BlacklistSessionAsync(sessionId, blacklistTtl, token), ct);
 
         // b) Add current session to blacklist
         // After changing the password, the user must re-authenticate with the new password
@@ -330,7 +330,11 @@ internal static class AuthEndpoints
             await blacklistCache.BlacklistSessionAsync(sid, keycloakOptions.ResolveSessionBlacklistTtl(), ct);
         }
 
-        var success = await revocationService.RevokeAllSessionsAsync(sub, ct);
+        var success = await revocationService.RevokeAllSessionsAndBlacklistAsync(
+            sub,
+            (sessionId, token) => blacklistCache.BlacklistSessionAsync(
+                sessionId, keycloakOptions.ResolveSessionBlacklistTtl(), token),
+            ct);
         if (!success)
         {
             return TypedResults.Problem(
@@ -365,7 +369,11 @@ internal static class AuthEndpoints
 
         // Revoke all other sessions. Fail closed before deleting: once the account is gone a retry
         // can no longer reach its still-live sessions.
-        if (!await revocationService.RevokeAllSessionsAsync(sub, ct))
+        if (!await revocationService.RevokeAllSessionsAndBlacklistAsync(
+                sub,
+                (sessionId, token) => blacklistCache.BlacklistSessionAsync(
+                    sessionId, keycloakOptions.ResolveSessionBlacklistTtl(), token),
+                ct))
         {
             return TypedResults.Problem(
                 type: ErrorCodes.InternalServerError,

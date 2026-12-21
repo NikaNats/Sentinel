@@ -17,31 +17,35 @@ public sealed class KeycloakAuthRevocationService(
     private readonly KeycloakOptions keycloakOptions = options.Value;
 
     public async Task<IReadOnlyCollection<UserSessionInfo>> GetActiveSessionsAsync(string subjectId,
+        CancellationToken ct) => await TryGetActiveSessionsAsync(subjectId, ct) ?? [];
+
+    public async Task<IReadOnlyCollection<UserSessionInfo>?> TryGetActiveSessionsAsync(string subjectId,
         CancellationToken ct)
     {
-        var adminHttpClient = httpClientFactory.CreateClient("keycloak-admin");
         var adminContext = await TryResolveAdminContextAsync(ct);
         if (adminContext is null)
         {
-            return [];
+            return null;
         }
 
         var sessionsEndpoint = new Uri(adminContext.AdminRealmEndpoint,
             $"users/{Uri.EscapeDataString(subjectId)}/sessions");
-        using var request = new HttpRequestMessage(HttpMethod.Get, sessionsEndpoint);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", adminContext.AdminToken);
 
         try
         {
-            using var response = await adminHttpClient.SendAsync(request, ct);
+            using var response = await SendAdminAsync(HttpMethod.Get, sessionsEndpoint, adminContext.AdminToken, ct);
             if (!response.IsSuccessStatusCode)
             {
-                return [];
+                return null;
             }
 
             var sessions = await response.Content.ReadFromJsonAsync(
                 KeycloakJsonContext.Default.ListKeycloakSessionResponse,
-                ct) ?? [];
+                ct);
+            if (sessions is null)
+            {
+                return null;
+            }
 
             return sessions
                 .Where(x => !string.IsNullOrWhiteSpace(x.Id))
@@ -53,11 +57,11 @@ public sealed class KeycloakAuthRevocationService(
                     x.Clients.Keys.ToArray()))
                 .ToArray();
         }
-#pragma warning disable CA1031 // Intentional catch-all: admin API failures should fail closed and return empty session list.
+#pragma warning disable CA1031 // Intentional catch-all: admin API failures are reported as "unknown" (null).
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to list active sessions.");
-            return [];
+            return null;
         }
 #pragma warning restore CA1031
     }
@@ -77,7 +81,6 @@ public sealed class KeycloakAuthRevocationService(
             return false;
         }
 
-        var adminHttpClient = httpClientFactory.CreateClient("keycloak-admin");
         var adminContext = await TryResolveAdminContextAsync(ct);
         if (adminContext is null)
         {
@@ -85,12 +88,10 @@ public sealed class KeycloakAuthRevocationService(
         }
 
         var endpoint = new Uri(adminContext.AdminRealmEndpoint, $"sessions/{Uri.EscapeDataString(sessionId)}");
-        using var request = new HttpRequestMessage(HttpMethod.Delete, endpoint);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", adminContext.AdminToken);
 
         try
         {
-            using var response = await adminHttpClient.SendAsync(request, ct);
+            using var response = await SendAdminAsync(HttpMethod.Delete, endpoint, adminContext.AdminToken, ct);
             return response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NoContent;
         }
 #pragma warning disable CA1031 // Intentional catch-all: session revocation failures should be surfaced as unsuccessful result, not throw.
@@ -164,13 +165,9 @@ public sealed class KeycloakAuthRevocationService(
 
         var adminLogoutEndpoint = new Uri(adminRealmEndpoint, $"users/{Uri.EscapeDataString(subjectId)}/logout");
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, adminLogoutEndpoint);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", adminAccessToken);
-
         try
         {
-            var adminHttpClient = httpClientFactory.CreateClient("keycloak-admin");
-            using var response = await adminHttpClient.SendAsync(request, ct);
+            using var response = await SendAdminAsync(HttpMethod.Post, adminLogoutEndpoint, adminAccessToken, ct);
             if (response.IsSuccessStatusCode)
             {
                 logger.LogInformation("Global logout executed.");
@@ -208,13 +205,9 @@ public sealed class KeycloakAuthRevocationService(
         }
 
         var deleteEndpoint = new Uri(adminRealmEndpoint, $"users/{Uri.EscapeDataString(subjectId)}");
-        using var request = new HttpRequestMessage(HttpMethod.Delete, deleteEndpoint);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", adminAccessToken);
-
         try
         {
-            var adminHttpClient = httpClientFactory.CreateClient("keycloak-admin");
-            using var response = await adminHttpClient.SendAsync(request, ct);
+            using var response = await SendAdminAsync(HttpMethod.Delete, deleteEndpoint, adminAccessToken, ct);
             if (response.IsSuccessStatusCode)
             {
                 logger.LogInformation("User deleted from Keycloak.");
@@ -231,6 +224,39 @@ public sealed class KeycloakAuthRevocationService(
             return false;
         }
 #pragma warning restore CA1031
+    }
+
+    /// <summary>
+    ///     Sends an admin API request. A 401 means the cached admin token was revoked or rotated before its
+    ///     expiry: drop it and retry once with a fresh token instead of failing every admin call until expiry.
+    /// </summary>
+    private async Task<HttpResponseMessage> SendAdminAsync(HttpMethod method, Uri endpoint, string adminToken,
+        CancellationToken ct)
+    {
+        var adminHttpClient = httpClientFactory.CreateClient("keycloak-admin");
+        var response = await SendWithTokenAsync(adminHttpClient, method, endpoint, adminToken, ct);
+        if (response.StatusCode != HttpStatusCode.Unauthorized)
+        {
+            return response;
+        }
+
+        adminTokenProvider.Invalidate(adminToken);
+        var freshToken = await adminTokenProvider.GetAccessTokenAsync(ct);
+        if (string.IsNullOrWhiteSpace(freshToken) || string.Equals(freshToken, adminToken, StringComparison.Ordinal))
+        {
+            return response;
+        }
+
+        response.Dispose();
+        return await SendWithTokenAsync(adminHttpClient, method, endpoint, freshToken, ct);
+    }
+
+    private static async Task<HttpResponseMessage> SendWithTokenAsync(HttpClient client, HttpMethod method,
+        Uri endpoint, string token, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(method, endpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await client.SendAsync(request, ct);
     }
 
     private async Task<AdminContext?> TryResolveAdminContextAsync(CancellationToken ct)

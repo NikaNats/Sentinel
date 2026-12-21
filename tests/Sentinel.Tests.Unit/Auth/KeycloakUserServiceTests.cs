@@ -252,6 +252,26 @@ public sealed class KeycloakUserServiceTests
         paths[^1].Should().Be("DELETE /admin/realms/test/users/uid");
     }
 
+    [Fact]
+    public async Task UpdatePasswordByUserIdTargetsThatUserWithoutAnyLookup()
+    {
+        var paths = new List<string>();
+        using var handler = new StubHttpMessageHandler(request =>
+        {
+            paths.Add($"{request.Method} {request.RequestUri!.PathAndQuery}");
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        });
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("https://idp/admin/realms/test/") };
+        var sut = new KeycloakUserService(client, PrivacyHasherMock.Object, NullLogger);
+        var ct = TestContext.Current.CancellationToken;
+
+        (await sut.UpdatePasswordByUserIdAsync("uid-1", "test-only", ct)).Should().BeTrue();
+        (await sut.UpdatePasswordByUserIdAsync("..", "test-only", ct)).Should().BeFalse();
+        (await sut.UpdatePasswordByUserIdAsync(" ", "test-only", ct)).Should().BeFalse();
+
+        paths.Should().Equal("PUT /admin/realms/test/users/uid-1/reset-password");
+    }
+
     [Theory]
     [InlineData(" ", "secret", 0)]
     [InlineData("alice@example.com", "", 0)]
