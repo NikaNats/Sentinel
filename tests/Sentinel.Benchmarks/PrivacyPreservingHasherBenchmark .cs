@@ -52,10 +52,10 @@ public class PrivacyPreservingHasherBenchmark : IDisposable
         _ipv6Address = IPAddress.Parse("2001:db8:85a3:8d3:1319:8a2e:370:7348");
     }
 
-    [Benchmark(Description = "Hash IPv4 Address (Zero-Allocation)")]
+    [Benchmark(Description = "Hash IPv4 Address")]
     public string HashIPv4() => _hasher!.HashIpAddress(_ipv4Address!);
 
-    [Benchmark(Description = "Hash IPv6 Address (Zero-Allocation)")]
+    [Benchmark(Description = "Hash IPv6 Address")]
     public string HashIPv6() => _hasher!.HashIpAddress(_ipv6Address!);
 
     private sealed class FakePrivacyKeyManager(byte[] pepper) : IPrivacyKeyManager

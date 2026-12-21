@@ -12,8 +12,8 @@ This roadmap lists what is planned, not what is promised. Dates are left out on 
 
 - Qualify more issuers end to end: Microsoft Entra ID, Auth0 and Okta, with the same checks as the Keycloak reference.
 - A development profile that runs the quick start without Docker, while keeping production startup checks unchanged.
-- Benchmarks that compare Sentinel with a hand-written `JwtBearer` + DPoP setup on the same hardware.
-- Extend mutation testing from `Sentinel.DPoP` to the session and SSF packages.
+- End-to-end benchmarks through ASP.NET Core and Redis, next to the in-process numbers in `docs/performance.md`.
+- Extend the mutation gate from DPoP, Session and SSF to SD-JWT and RAR.
 
 ## Later
 

@@ -19,7 +19,10 @@ public class DpopValidatorBenchmark : IDisposable
 {
     private bool _disposed;
     private ECDsa? _ecdsa;
+    private readonly JsonWebTokenHandler _handler = new();
+    private string? _proof;
     private FastInMemoryJtiCache? _replayCache;
+    private TokenValidationParameters? _signatureOnly;
     private DpopValidationRequest? _request;
     private DpopProofValidator? _validator;
 
@@ -60,6 +63,16 @@ public class DpopValidatorBenchmark : IDisposable
         };
 
         var proof = CreateDpopProof(securityKey, jwkObject);
+        _proof = proof;
+        _signatureOnly = new TokenValidationParameters
+        {
+            ValidateIssuer = false,
+            ValidateAudience = false,
+            ValidateLifetime = false,
+            RequireExpirationTime = false,
+            IssuerSigningKey = new ECDsaSecurityKey(ECDsa.Create(_ecdsa.ExportParameters(false))),
+            ValidTypes = ["dpop+jwt"]
+        };
 
         _replayCache = new FastInMemoryJtiCache();
 
@@ -72,12 +85,23 @@ public class DpopValidatorBenchmark : IDisposable
 
         _validator = new DpopProofValidator(_replayCache, options);
         _request = new DpopValidationRequest(proof, "POST", new Uri("https://api.sentinel.io/v1/auth"));
+
+        // Fail fast if the fixture is wrong, so a rejected proof is never reported as a fast validation.
+        if (!_validator.ValidateAsync(_request, CancellationToken.None).GetAwaiter().GetResult().IsSuccess)
+        {
+            throw new InvalidOperationException("The benchmark DPoP proof must validate successfully.");
+        }
     }
 
-    [IterationCleanup]
-    public void IterationCleanup()
+    /// <summary>
+    ///     The minimum a hand-written check needs: parse the proof and verify its signature with the embedded key.
+    ///     It does not check htm, htu, iat, jti, the algorithm allow-list or the key binding.
+    /// </summary>
+    [Benchmark(Baseline = true, Description = "Signature only (JsonWebTokenHandler)")]
+    public async Task<bool> ValidateSignatureOnly()
     {
-        _replayCache?.Clear();
+        var result = await _handler.ValidateTokenAsync(_proof!, _signatureOnly!);
+        return result.IsValid;
     }
 
     [Benchmark(Description = "DPoP Proof Cryptographic Validation")]
@@ -108,18 +132,15 @@ public class DpopValidatorBenchmark : IDisposable
         return handler.CreateToken(descriptor);
     }
 
+    /// <summary>
+    ///     Accepts every jti so the same proof can be validated repeatedly. The replay store's own cost
+    ///     (one Redis round trip in production) is deliberately excluded from this measurement.
+    /// </summary>
     private sealed class FastInMemoryJtiCache : IJtiReplayCache
     {
-        private readonly HashSet<string> _jtis = new(StringComparer.Ordinal);
-
         public Task<bool> TryMarkUsedAsync(string jti, DateTimeOffset expiresAt,
-            CancellationToken cancellationToken = default)
-        {
-            return Task.FromResult(_jtis.Add(jti));
-        }
+            CancellationToken cancellationToken = default) => Task.FromResult(true);
 
         public Task CleanupExpiredAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        public void Clear() => _jtis.Clear();
     }
 }
