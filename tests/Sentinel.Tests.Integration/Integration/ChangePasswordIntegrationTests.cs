@@ -5,7 +5,6 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Sentinel.Tests.Shared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -23,6 +22,7 @@ using Sentinel.AspNetCore.Errors;
 using Sentinel.DPoP;
 using Sentinel.Infrastructure.Auth;
 using Sentinel.Security.Abstractions.Identity;
+using Sentinel.Tests.Shared;
 
 namespace Sentinel.Tests.Integration.Integration;
 

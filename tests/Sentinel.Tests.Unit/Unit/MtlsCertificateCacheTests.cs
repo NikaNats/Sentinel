@@ -1,8 +1,8 @@
-﻿using FluentAssertions;
+﻿using System.Security.Cryptography;
+using System.Text;
+using FluentAssertions;
 using Microsoft.IdentityModel.Tokens;
 using Sentinel.AspNetCore.Stores;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace Sentinel.Tests.Unit.Unit;
 
