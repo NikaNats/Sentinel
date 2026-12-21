@@ -18,7 +18,9 @@ Needs Node.js 22, OpenSSL and a `redis-server` built with TLS. Keys, certificate
 
 The issuer needs one setting beyond DPoP: put `sid` and `acr` into the access token (`extraTokenClaims` in `issuer.mjs`), because Sentinel's default policy requires both.
 
-This covers sign-in, key binding, replay, nonce rotation, audience and signature checks. It does not cover back-channel logout, key rotation at the issuer or load.
+This covers sign-in, key binding, replay, nonce rotation, audience and signature checks. It does not cover back-channel logout or key rotation at the issuer.
+
+`npm run replicas` starts three copies of the quick start that share one Redis. It rotates requests between them, then sends each of 50 proofs to all copies at once, eight requests per proof. Exactly one request per proof may succeed. The test also prints requests per second, but has no throughput threshold.
 
 # Shared Signals receiver
 

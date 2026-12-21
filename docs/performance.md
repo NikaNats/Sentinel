@@ -50,6 +50,21 @@ The cost is dominated by signature verification; each additional disclosure adds
 
 The 152 bytes are the returned hash string.
 
+### Several replicas sharing one Redis
+
+`npm run replicas` in [`tests/interop/oidc-provider`](../tests/interop/README.md) sends signed-in requests over HTTP to copies of the quick start that share one Redis. Measured on 2026-12-21 on the same 4-core machine, which also ran Redis and the client. Each replica was pinned to one core (`PIN=1`).
+
+| Replicas | Users | Requests/s | p50 | p95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 16 | 605 | 26 ms | 33 ms |
+| 2 | 16 | 552 | 29 ms | 40 ms |
+| 1 | 64 | 740 | 86 ms | 109 ms |
+| 2 | 64 | 769 | 86 ms | 131 ms |
+
+**This does not show that throughput grows with replicas.** With two replicas each core was only about half busy, and thread samples showed idle workers rather than blocked Sentinel code. We have not found what limits this setup. Test scaling on separate machines before you plan capacity.
+
+The run does show that replay protection holds across replicas: with three replicas, each of 50 proofs sent eight times at once was accepted exactly once.
+
 ## Run the benchmarks
 
 ```sh

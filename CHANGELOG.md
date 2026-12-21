@@ -10,6 +10,7 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 - `SsfStreamClient` registers and manages the stream at an SSF 1.0 transmitter. `MapSentinelSsfReceiver()` maps only the SSF endpoint.
 - `AddSentinelSsfTokenValidation(SsfTokenValidationOptions)`: transmitter metadata (`/.well-known/ssf-configuration`) and opt-in RS256 for SETs.
 - CI runs the OpenID Foundation's SSF and CAEP receiver plans.
+- CI sends the same DPoP proofs to three replicas at once and checks that each is accepted exactly once.
 - All packages now target .NET 10 (LTS) as well as .NET 11.
 - `samples/Sentinel.Sample.LocalDemo`: shows the DPoP checks with one `dotnet run`, without Docker, Redis or an identity provider.
 - CI signs in at node-oidc-provider and calls the unmodified quick start, as the second tested issuer after Keycloak.
