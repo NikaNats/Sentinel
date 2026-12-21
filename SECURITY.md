@@ -5,7 +5,7 @@
 Sentinel is a high-assurance, FAPI 2.0-oriented security gateway enforcing
 sender-constrained token validation (DPoP per RFC 9449, mTLS binding, replay
 protection, and strict JWT validation). The [release workflow](.github/workflows/security-pipeline.yml)
-requires independent assessment evidence before publication. Check the evidence
+requires independent assessment evidence before a stable version is published. Check the evidence
 for the exact version you deploy.
 
 ## Supported Versions
@@ -19,6 +19,12 @@ Only the latest `1.0.x` release line receives security fixes, on each .NET versi
 Microsoft still supports.
 Older versions are unsupported and should be upgraded. If you are unsure
 which version you are running, run `dotnet package list --include-transitive` in the consuming application.
+
+### Preview versions
+
+Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+The load test, DAST and the FAPI conformance run may not have run for them either. Every other release
+check is required. Only the latest preview receives fixes, in a new preview.
 
 ## Reporting a Vulnerability
 

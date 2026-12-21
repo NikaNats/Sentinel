@@ -18,6 +18,7 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 - OpenSSF Scorecard results are published, with a README badge.
 - Startup error codes SNT001–SNT008 documented in the consumer guide's troubleshooting section.
 - Package metadata: copyright, release-notes link and `EnablePackageValidation` for all packages; DPoP/FAPI tags and a clearer description for `NikaNats.Sentinel.AspNetCore`.
+- The release workflow accepts `-preview.N` versions from a tag with the same suffix, without the penetration test, FAPI, DAST and load evidence. Package READMEs and `SECURITY.md` say so. Stable releases need every check they needed before.
 
 ### Changed
 - SD-JWT key binding no longer lists EdDSA or OKP holder keys as accepted. They could never verify, because the token handler has no OKP key support; such presentations are now rejected with a clear message instead of a signature failure.

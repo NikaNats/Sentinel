@@ -1,5 +1,7 @@
 # NikaNats.Sentinel.Infrastructure
 
+> Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
 ## Resolve envelope encryption
 
 The example generates a disposable key for one process. Store versioned keys in a secret manager and retain old keys for decryption during rotation.

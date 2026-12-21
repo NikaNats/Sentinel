@@ -612,14 +612,20 @@ jobs:
     timeout-minutes: 135
     permissions:
       actions: read
+      contents: read
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Require successful release checks for this exact commit
         shell: bash
         run: |
           set -euo pipefail
-          for workflow in pentest-gate.yml fapi-conformance-gate.yml dast-release-gate.yml chaos-gate.yml contract-validation.yml migration-gate.yml sre-load-gate.yml; do
+          # A vX.Y.Z-preview.N tag needs fewer checks. Every other ref needs all of them.
+          workflows=$(python3 tests/scripts/release_gates.py "$GITHUB_REF")
+          for workflow in $workflows; do
             endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=push&head_sha=$GITHUB_SHA&per_page=100"
             while true; do
               status=$(gh api "$endpoint" | jq -r --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF" '

@@ -1,5 +1,7 @@
 # NikaNats.Sentinel.EntityFrameworkCore
 
+> Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
 ## Inspect the PostgreSQL schema offline
 
 Use the design factory only for schema tooling. Review migrations before applying them with a separate deployment identity.

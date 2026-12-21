@@ -1,5 +1,7 @@
 # NikaNats.Sentinel.DPoP
 
+> Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
 ## Compute a proof key thumbprint
 
 Use the proof validator and shared replay storage for authentication. A thumbprint alone only identifies the public key.
