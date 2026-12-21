@@ -176,6 +176,95 @@ public sealed class LogoutTokenValidatorTests
         (await sut.ValidateAndExtractSessionIdAsync(token, CancellationToken.None)).Should().Be("session-from-metadata");
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ValidateAndExtractSessionIdAsync_WhenTokenIsBlank_ReturnsNull(string token)
+    {
+        (await _sut.ValidateAndExtractSessionIdAsync(token, CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ValidateAndExtractSessionIdAsync_WhenSignedByAnotherKey_ReturnsNull()
+    {
+        using var attackerKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var forged = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Claims = new Dictionary<string, object>
+            {
+                ["iss"] = "https://issuer",
+                ["sid"] = "victim-session",
+                ["events"] = new Dictionary<string, object>
+                {
+                    ["http://schemas.openid.net/event/backchannel-logout"] = true
+                }
+            },
+            Expires = DateTime.UtcNow.AddHours(1),
+            SigningCredentials = new SigningCredentials(new ECDsaSecurityKey(attackerKey) { KeyId = "test-key" },
+                SecurityAlgorithms.EcdsaSha256)
+        });
+
+        (await _sut.ValidateAndExtractSessionIdAsync(forged, CancellationToken.None)).Should()
+            .BeNull("a logout token signed by an unknown key must never revoke a session");
+    }
+
+    [Fact]
+    public async Task ValidateAndExtractSessionIdAsync_WhenTokenIsExpired_ReturnsNull()
+    {
+        var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Claims = new Dictionary<string, object>
+            {
+                ["sid"] = "session-123",
+                ["events"] = new Dictionary<string, object>
+                {
+                    ["http://schemas.openid.net/event/backchannel-logout"] = true
+                }
+            },
+            NotBefore = DateTime.UtcNow.AddHours(-2),
+            IssuedAt = DateTime.UtcNow.AddHours(-2),
+            Expires = DateTime.UtcNow.AddHours(-1),
+            SigningCredentials = new SigningCredentials(_securityKey, SecurityAlgorithms.EcdsaSha256)
+        });
+
+        (await _sut.ValidateAndExtractSessionIdAsync(token, CancellationToken.None)).Should()
+            .BeNull("lifetime validation is forced on even when the host disabled it for access tokens");
+    }
+
+    [Fact]
+    public async Task ValidateAndExtractSessionIdAsync_WhenMetadataComesFromACustomConfigurationManager_ReturnsSid()
+    {
+        var metadata = new OpenIdConnectConfiguration { Issuer = "https://issuer" };
+        metadata.SigningKeys.Add(_securityKey);
+        var manager = new Mock<IConfigurationManager<OpenIdConnectConfiguration>>();
+        manager.Setup(m => m.GetConfigurationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(metadata);
+        var options = new JwtBearerOptions
+        {
+            ConfigurationManager = manager.Object,
+            TokenValidationParameters = new TokenValidationParameters
+            {
+                ValidateIssuerSigningKey = true,
+                ValidIssuer = "https://issuer",
+                ValidAudience = "api"
+            }
+        };
+        var monitor = new Mock<IOptionsMonitor<JwtBearerOptions>>();
+        monitor.Setup(m => m.Get(JwtBearerDefaults.AuthenticationScheme)).Returns(options);
+        var sut = new LogoutTokenValidator(monitor.Object, NullLogger<LogoutTokenValidator>.Instance);
+
+        var token = CreateToken(new Dictionary<string, object>
+        {
+            ["sid"] = "session-from-custom-manager",
+            ["events"] = new Dictionary<string, object>
+            {
+                ["http://schemas.openid.net/event/backchannel-logout"] = true
+            }
+        });
+
+        (await sut.ValidateAndExtractSessionIdAsync(token, CancellationToken.None)).Should()
+            .Be("session-from-custom-manager");
+    }
+
     private string CreateToken(Dictionary<string, object> customClaims)
     {
         var claims = new Dictionary<string, object>
