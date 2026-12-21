@@ -59,7 +59,20 @@ public sealed class SsfEventProcessorInboxTests
     private static JsonElement Sub(string sub) => MockSsfTokenValidator.CreateCaepPayload(new SubPayload(sub));
 
     [Fact]
-    public async Task InboxThatAlreadyCompletedTheSetReportsAReplay()
+    public async Task SetThatWasAlreadyCompletedIsAcknowledgedWithoutRepeatingItsEffects()
+    {
+        GivenEvents((SessionRevokedUri, Sid("s1")));
+        _inbox.Cursor = ISsfReplayCache.Completed;
+
+        var result = await Create(_inbox).ProcessAsync("set", Ct);
+
+        result.IsSuccess.Should().BeTrue("RFC 8935 section 2 requires the same answer as the first time");
+        (await _blacklist.IsBlacklistedAsync("s1", Ct)).Should().BeFalse();
+        _inbox.Checkpoints.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SetThatConflictsWithAnEarlierOneIsRejected()
     {
         GivenEvents((SessionRevokedUri, Sid("s1")));
         _inbox.Cursor = null;
@@ -67,7 +80,9 @@ public sealed class SsfEventProcessorInboxTests
         var result = await Create(_inbox).ProcessAsync("set", Ct);
 
         result.IsSuccess.Should().BeFalse();
-        result.ErrorMessage.Should().Be("SET replay detected.");
+        result.IsRetryable.Should().BeFalse();
+        result.ErrorCode.Should().Be("invalid_request");
+        result.ErrorMessage.Should().Be("SET is expired or its jti was used for a different SET.");
         (await _blacklist.IsBlacklistedAsync("s1", Ct)).Should().BeFalse();
         _inbox.Checkpoints.Should().BeEmpty();
     }

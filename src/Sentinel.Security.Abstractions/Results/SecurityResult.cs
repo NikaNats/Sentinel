@@ -8,6 +8,11 @@ public readonly record struct SecurityResult
     public bool IsRetryable { get; init; }
 
     /// <summary>
+    ///     Gets a machine-readable code for the failure, when the protocol defines one.
+    /// </summary>
+    public string? ErrorCode { get; init; }
+
+    /// <summary>
     ///     A shared pre-constructed successful result.
     /// </summary>
 #pragma warning disable CA1805 // Exception for intentional default initialization

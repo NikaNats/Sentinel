@@ -1,8 +1,9 @@
-﻿using FluentAssertions;
+using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Sentinel.Redis;
 using Sentinel.Redis.Extensions;
+using Sentinel.Security.Abstractions.Replay;
 using Sentinel.Security.Abstractions.Token;
 using StackExchange.Redis;
 using Testcontainers.Redis;
@@ -65,7 +66,8 @@ public sealed class RedisConnectionProviderIntegrationTests : IAsyncLifetime
         Assert.Equal(1, await cache.BeginAsync("ssf:a", "hash", "B", expiry, ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() => cache.CheckpointAsync("ssf:a", "A", 2, true, true, ct));
         await cache.CheckpointAsync("ssf:a", "B", 2, true, true, ct);
-        Assert.Null(await cache.BeginAsync("ssf:a", "hash", "C", expiry, ct));
+        Assert.Equal(ISsfReplayCache.Completed, await cache.BeginAsync("ssf:a", "hash", "C", expiry, ct));
+        Assert.Null(await cache.BeginAsync("ssf:a", "different", "C", expiry, ct));
     }
 
     [Theory]

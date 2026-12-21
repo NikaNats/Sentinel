@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using FluentAssertions;
@@ -121,8 +121,10 @@ public sealed class SsfEndpointsTests : IClassFixture<SsfEndpointsTests.LocalTes
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
-    [Fact(DisplayName = "🔴 SSF: Processor validation failure returns 400 Bad Request with ProblemDetails")]
-    public async Task ReceiveEvent_WhenProcessorFails_Returns400BadRequest()
+    [Theory(DisplayName = "🔴 SSF: Processor validation failure returns 400 with the RFC 8935 error body")]
+    [InlineData("invalid_key", "invalid_key")]
+    [InlineData(null, "invalid_request")]
+    public async Task ReceiveEvent_WhenProcessorFails_Returns400BadRequest(string? errorCode, string expected)
     {
         // Arrange
         using var client = _factory.CreateClient();
@@ -133,16 +135,73 @@ public sealed class SsfEndpointsTests : IClassFixture<SsfEndpointsTests.LocalTes
 
         _factory.ProcessorMock
             .Setup(x => x.ProcessAsync(rawJwt, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SecurityResult.Failure("Invalid SET signature."));
+            .ReturnsAsync(SecurityResult.Failure("Invalid SET signature.") with { ErrorCode = errorCode });
 
         // Act
         using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var body = await response.Content.ReadAsStringAsync();
-        body.Should().Contain("/errors/ssf-processing-failed");
-        body.Should().Contain("Invalid SET signature.");
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/json");
+        response.Content.Headers.ContentLanguage.Should().Equal("en");
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        body.Should().Be($$"""{"err":"{{expected}}","description":"Invalid SET signature."}""");
+    }
+
+    [Theory(DisplayName = "SSF: the stream's authorization_header authenticates the transmitter")]
+    [InlineData("Bearer " + ValidAuthToken, HttpStatusCode.Accepted)]
+    [InlineData("bearer " + ValidAuthToken, HttpStatusCode.Accepted)]
+    [InlineData("Bearer wrong", HttpStatusCode.NotFound)]
+    [InlineData("Bearer ", HttpStatusCode.NotFound)]
+    [InlineData("Basic " + ValidAuthToken, HttpStatusCode.NotFound)]
+    [InlineData(ValidAuthToken, HttpStatusCode.NotFound)]
+    public async Task ReceiveEvent_WithAuthorizationHeader(string authorization, HttpStatusCode expected)
+    {
+        using var client = _factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/ssf/events");
+        request.Content = new StringContent("jwt", Encoding.UTF8, "application/secevent+jwt");
+        request.Headers.TryAddWithoutValidation("Authorization", authorization).Should().BeTrue();
+        _factory.ProcessorMock
+            .Setup(x => x.ProcessAsync("jwt", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SecurityResult.CreateSuccess());
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(expected);
+    }
+
+    [Fact(DisplayName = "🔴 SSF: an event that could not be applied asks the transmitter to retry")]
+    public async Task ReceiveEvent_WhenRetryable_Returns503Problem()
+    {
+        using var client = _factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/ssf/events");
+        request.Content = new StringContent("jwt", Encoding.UTF8, "application/secevent+jwt");
+        request.Headers.Add("SSF-Auth-Token", ValidAuthToken);
+        _factory.ProcessorMock
+            .Setup(x => x.ProcessAsync("jwt", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SecurityResult.Failure("store down") with { IsRetryable = true });
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        response.Headers.RetryAfter!.Delta.Should().Be(TimeSpan.FromSeconds(5));
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
+            .Should().NotContain("store down");
+    }
+
+    [Fact(DisplayName = "🔴 SSF: a wrong SSF-Auth-Token is not rescued by a valid Authorization header")]
+    public async Task ReceiveEvent_WithConflictingCredentials_Returns404()
+    {
+        using var client = _factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/ssf/events");
+        request.Content = new StringContent("jwt", Encoding.UTF8, "application/secevent+jwt");
+        request.Headers.Add("SSF-Auth-Token", "wrong");
+        request.Headers.Add("Authorization", $"Bearer {ValidAuthToken}");
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Theory(DisplayName = "🔴 SSF: Malformed JSON shapes return 400, never a host 5xx")]

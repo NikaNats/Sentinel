@@ -24,11 +24,18 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
     private const string CredentialChangeEventType =
         "https://schemas.openid.net/secevent/caep/event-type/credential-change";
 
+    // RISC 1.0 events that end the account's or its credentials' trustworthiness.
+    private const string RiscPrefix = "https://schemas.openid.net/secevent/risc/event-type/";
+
+    private const string StreamEventPrefix = "https://schemas.openid.net/secevent/ssf/event-type/";
+
     private readonly IAuthRevocationService _authRevocationService;
     private readonly ISessionBlacklistCache _blacklistCache;
+    private readonly ISsfEventHandler[] _handlers;
     private readonly ILogger<SsfEventProcessor> _logger;
     private readonly SsfProcessingOptions _options;
     private readonly IJtiReplayCache _replayCache;
+    private readonly ISsfSubjectResolver? _subjectResolver;
     private readonly TimeProvider _timeProvider;
     private readonly ISsfTokenValidator _tokenValidator;
 
@@ -42,6 +49,8 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
     /// <param name="logger">Logger for diagnostics and security events.</param>
     /// <param name="replayCache">Shared store for issuer-scoped SET identifiers.</param>
     /// <param name="timeProvider">Time provider for testability; defaults to System.</param>
+    /// <param name="handlers">Host-supplied handlers for individual event types.</param>
+    /// <param name="subjectResolver">Maps subject identifiers such as an email address to a local subject.</param>
     /// <remarks>
     ///     ✅ FIX: Strict DI injection, no nullable options, use TimeProvider for testability.
     ///     All parameters must be provided by the container (see SsfServiceCollectionExtensions).
@@ -53,7 +62,9 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
         IOptions<SsfProcessingOptions> options,
         ILogger<SsfEventProcessor> logger,
         IJtiReplayCache replayCache,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IEnumerable<ISsfEventHandler>? handlers = null,
+        ISsfSubjectResolver? subjectResolver = null)
     {
         _tokenValidator = tokenValidator ?? throw new ArgumentNullException(nameof(tokenValidator));
         _blacklistCache = blacklistCache ?? throw new ArgumentNullException(nameof(blacklistCache));
@@ -64,6 +75,8 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _replayCache = replayCache ?? throw new ArgumentNullException(nameof(replayCache));
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _handlers = handlers?.ToArray() ?? [];
+        _subjectResolver = subjectResolver;
     }
 
     /// <summary>
@@ -92,7 +105,7 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
     {
         if (string.IsNullOrWhiteSpace(setToken))
         {
-            return SecurityResult.Failure("SET token is required.");
+            return Reject("SET token is required.");
         }
 
         try
@@ -100,7 +113,8 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
             var validation = await _tokenValidator.ValidateAsync(setToken, cancellationToken);
             if (!validation.IsValid || validation.Token is null)
             {
-                return SecurityResult.Failure(validation.Error ?? "SET token validation failed.");
+                return Reject(validation.Error ?? "SET token validation failed.",
+                    validation.ErrorCode ?? SsfErrorCodes.InvalidRequest);
             }
 
             // ✅ FIX: Temporal Bounding / Replay Prevention
@@ -113,14 +127,14 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
                 _logger.LogWarning(
                     "CRITICAL: SET token rejected due to temporal bounds. Age: {Age}, Max: {MaxAge}, Min: {MinAge}",
                     age, maxAge, minAge);
-                return SecurityResult.Failure("SET token is stale or violates clock skew boundaries.");
+                return Reject("SET token is stale or violates clock skew boundaries.");
             }
 
             // ✅ FIX: Eliminate inline magic numbers, trust Options
             var token = validation.Token;
             if (string.IsNullOrWhiteSpace(token.Issuer) || string.IsNullOrWhiteSpace(token.Jti))
             {
-                return SecurityResult.Failure("SET issuer and jti are required.");
+                return Reject("SET issuer and jti are required.");
             }
 
             // Reserve before any revocation. A partial failure must not replay completed side effects.
@@ -134,28 +148,30 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
             {
                 var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(setToken)));
                 var start = await inbox.BeginAsync(key, digest, owner, expiry, cancellationToken);
-                if (!start.HasValue) return SecurityResult.Failure("SET replay detected.");
+                if (!start.HasValue) return Reject("SET is expired or its jti was used for a different SET.");
+                if (start.Value == ISsfReplayCache.Completed) return AcknowledgeRepeat();
                 cursor = start.Value;
                 if (token.Events.Count == 0)
                     await inbox.CheckpointAsync(key, owner, 0, false, true, cancellationToken);
             }
             else if (!await _replayCache.TryMarkUsedAsync(key, expiry, cancellationToken))
             {
-                return SecurityResult.Failure("SET replay detected.");
+                return AcknowledgeRepeat();
             }
 
             var ttl = TimeSpan.FromSeconds(_options.SessionRevocationTtlSeconds);
-            var failed = false;
+            var failure = SecurityResult.CreateSuccess();
             var index = 0;
             foreach (var (eventType, payload) in token.Events)
             {
                 if (index++ < cursor) continue;
-                var success = await ProcessEventAsync(eventType, payload, token, ttl, cancellationToken);
+                var outcome = await ProcessEventAsync(eventType, payload, token, ttl, cancellationToken);
+                var success = outcome.IsSuccess;
                 if (inbox != null)
                     await inbox.CheckpointAsync(key, owner, success ? index : index - 1,
                         !success, success && index == token.Events.Count, cancellationToken);
                 if (success) continue;
-                failed = true;
+                if (failure.IsSuccess || outcome.IsRetryable) failure = outcome;
                 if (inbox != null) break;
             }
 
@@ -163,7 +179,7 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
             // reserved, otherwise the transmitter's retry is rejected as a replay and the revocation is lost.
             // Revocations are idempotent, so re-running events that already succeeded is safe.
             var released = false;
-            if (failed && inbox == null)
+            if (!failure.IsSuccess && inbox == null)
             {
                 try
                 {
@@ -175,10 +191,10 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
                 }
             }
 
-            return failed
+            return failure.IsRetryable
                 ? SecurityResult.Failure("One or more events failed to process due to infrastructure errors.")
                     with { IsRetryable = inbox != null || released }
-                : SecurityResult.CreateSuccess();
+                : failure;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -187,15 +203,22 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
         }
     }
 
+    private static SecurityResult Reject(string error, string errorCode = SsfErrorCodes.InvalidRequest) =>
+        SecurityResult.Failure(error) with { ErrorCode = errorCode };
+
+    // RFC 8935 section 2: a repeated SET gets the answer it would get if it had not been received before. Its
+    // effects are not repeated.
+    private SecurityResult AcknowledgeRepeat()
+    {
+        _logger.LogInformation("Acknowledged a SET that was already processed.");
+        return SecurityResult.CreateSuccess();
+    }
+
     /// <summary>
-    ///     Processes a single event, returning success/failure to allow partial batches
-    ///     while ensuring infrastructure failures propagate correctly.
+    ///     Applies one event. An infrastructure failure is retryable so that the transmitter does not get a false
+    ///     acknowledgement; a malformed payload is not, because a retry would fail the same way.
     /// </summary>
-    /// <remarks>
-    ///     ✅ FIX: Returns bool instead of void to enable fail-closed retry semantics.
-    ///     Exceptions are caught, logged, and surface to the caller to prevent false-positive ACKs.
-    /// </remarks>
-    private async Task<bool> ProcessEventAsync(
+    private async Task<SecurityResult> ProcessEventAsync(
         string eventType,
         JsonElement payload,
         SsfEventToken token,
@@ -204,62 +227,128 @@ public sealed class SsfEventProcessor : ISsfEventProcessor
     {
         try
         {
+            var known = true;
             switch (eventType)
             {
                 case SessionRevokedEventType:
-                    // ✅ FIX: Zero-allocation Native AOT deserialization. Reads directly from JsonElement.
                     var sessionData = payload.Deserialize(SsfJsonContext.Default.SessionRevokedPayload);
                     if (sessionData is null)
                     {
-                        return false;
+                        return Reject("The event payload must be a JSON object.");
                     }
 
-                    if (!string.IsNullOrWhiteSpace(sessionData.SessionId))
-                    {
-                        // ✅ FIX: Signature mismatch resolved (passing correct DateTimeOffset expiry).
-                        var expiresAt = _timeProvider.GetUtcNow().Add(ttl);
-                        await _blacklistCache.BlacklistSessionAsync(sessionData.SessionId, expiresAt, ct);
-                    }
-                    else if (!string.IsNullOrWhiteSpace(sessionData.Subject ?? token.Subject))
-                    {
-                        await _authRevocationService.RevokeAllSessionsAsync(sessionData.Subject ?? token.Subject!, ct);
-                    }
-
+                    await RevokeSessionAsync(sessionData, token, ttl, ct);
                     break;
 
                 case UserStatusChangedEventType:
-                    var statusData = payload.Deserialize(SsfJsonContext.Default.UserStatusChangedPayload);
-                    var statusSub = statusData?.Subject ?? token.Subject;
-                    if (!string.IsNullOrWhiteSpace(statusSub))
-                    {
-                        await _authRevocationService.RevokeAllSessionsAsync(statusSub, ct);
-                    }
-
+                    await RevokeUserAsync(eventType,
+                        payload.Deserialize(SsfJsonContext.Default.UserStatusChangedPayload)?.Subject, token, ct);
                     break;
 
                 case CredentialChangeEventType:
-                    var credData = payload.Deserialize(SsfJsonContext.Default.CredentialChangePayload);
-                    var credSub = credData?.Subject ?? token.Subject;
-                    if (!string.IsNullOrWhiteSpace(credSub))
-                    {
-                        await _authRevocationService.RevokeAllSessionsAsync(credSub, ct);
-                    }
+                    await RevokeUserAsync(eventType,
+                        payload.Deserialize(SsfJsonContext.Default.CredentialChangePayload)?.Subject, token, ct);
+                    break;
 
+                case RiscPrefix + "account-disabled":
+                case RiscPrefix + "account-purged":
+                case RiscPrefix + "account-credential-change-required":
+                case RiscPrefix + "credential-compromise":
+                case RiscPrefix + "sessions-revoked":
+                    await RevokeUserAsync(eventType, null, token, ct);
                     break;
 
                 default:
-                    // ✅ FIX: Do not silently drop unknown events. Log for observability.
-                    _logger.LogWarning("Ignored unknown CAEP event type: {EventType}", eventType);
+                    known = eventType.StartsWith(StreamEventPrefix, StringComparison.Ordinal);
                     break;
             }
 
-            return true;
+            foreach (var handler in _handlers)
+            {
+                if (!string.Equals(handler.EventType, eventType, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                known = true;
+                var handled = await handler.HandleAsync(payload, token, ct);
+                if (!handled.IsSuccess)
+                {
+                    return handled;
+                }
+            }
+
+            if (!known)
+            {
+                // ✅ FIX: Do not silently drop unknown events. Log for observability.
+                _logger.LogWarning("Ignored unknown CAEP event type: {EventType}", eventType);
+            }
+
+            return SecurityResult.CreateSuccess();
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "Rejected malformed payload for event type: {EventType}", eventType);
+            return Reject("The event payload is malformed.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // ✅ FIX: Exceptions are caught, logged, and surface to the caller to prevent false-positive ACKs.
             _logger.LogError(ex, "Failed to execute revocation for event type: {EventType}", eventType);
-            return false;
+            return SecurityResult.Failure("The event could not be applied.") with { IsRetryable = true };
         }
+    }
+
+    private async Task RevokeSessionAsync(SessionRevokedPayload payload, SsfEventToken token, TimeSpan ttl,
+        CancellationToken ct)
+    {
+        var sessionId = payload.SessionId;
+        if (string.IsNullOrWhiteSpace(sessionId) && string.IsNullOrWhiteSpace(payload.Subject)
+            && token.SubjectId is { } subjectId)
+        {
+            sessionId = SsfSubjects.FindSessionId(subjectId);
+            if (sessionId is null && SsfSubjects.NamesSession(subjectId))
+            {
+                // The event ends one session that this receiver cannot identify. Ending all of the user's sessions
+                // also ends that one, and is the safe direction.
+                _logger.LogWarning("The session in a session-revoked event is not an opaque identifier; revoking all sessions of its user.");
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(sessionId))
+        {
+            // ✅ FIX: Signature mismatch resolved (passing correct DateTimeOffset expiry).
+            await _blacklistCache.BlacklistSessionAsync(sessionId, _timeProvider.GetUtcNow().Add(ttl), ct);
+            return;
+        }
+
+        await RevokeUserAsync(SessionRevokedEventType, payload.Subject, token, ct);
+    }
+
+    private async Task RevokeUserAsync(string eventType, string? payloadSubject, SsfEventToken token,
+        CancellationToken ct)
+    {
+        var subject = payloadSubject;
+        if (string.IsNullOrWhiteSpace(subject) && token.SubjectId is { } subjectId)
+        {
+            subject = await SsfSubjects.ResolveUserAsync(subjectId, token, _options.TrustedSubjectIssuers.AsReadOnly(),
+                _subjectResolver, ct);
+        }
+
+        if (string.IsNullOrWhiteSpace(subject))
+        {
+            subject = token.Subject;
+        }
+
+        if (string.IsNullOrWhiteSpace(subject))
+        {
+            // Acknowledged, because the SET itself is valid and a retry cannot help. Loud, because nothing was revoked.
+            _logger.LogError(
+                "NOT APPLIED: event {EventType} names a subject this host cannot map to a user. Register an ISsfSubjectResolver or add the issuer to Sentinel:Ssf:TrustedSubjectIssuers.",
+                eventType);
+            return;
+        }
+
+        await _authRevocationService.RevokeAllSessionsAsync(subject, ct);
     }
 }

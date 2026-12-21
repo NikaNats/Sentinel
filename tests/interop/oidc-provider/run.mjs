@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const sample = process.argv[2] ??
   join(here, '../../../samples/Sentinel.Sample.QuickStart/bin/Release/net11.0/Sentinel.Sample.QuickStart.dll');
+const scenario = process.env.SCENARIO ?? 'client.mjs';
+const replicas = Number(process.env.REPLICAS ?? 1);
 const work = mkdtempSync(join(tmpdir(), 'sentinel-interop-'));
 const children = [];
 
@@ -22,6 +24,11 @@ async function freePort() {
   server.close();
   await once(server, 'close');
   return port;
+}
+
+/** With PIN=1 (Linux) each replica gets one CPU core, so the rate shows how replicas scale. */
+function onOneCore(core, command, args) {
+  return process.env.PIN ? ['taskset', ['-c', String(core), command, ...args]] : [command, args];
 }
 
 /** Starts a process and waits until it prints the expected line. */
@@ -50,13 +57,16 @@ try {
     '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost',
     '-keyout', key, '-out', cert], { stdio: 'ignore' });
 
-  const [issuerPort, apiPort, redisPort] = [await freePort(), await freePort(), await freePort()];
+  const [issuerPort, redisPort] = [await freePort(), await freePort()];
+  const apiPorts = [];
+  for (let i = 0; i < replicas; i++) apiPorts.push(await freePort());
   const redisPassword = randomBytes(24).toString('hex');
   const shared = {
     ISSUER: `https://localhost:${issuerPort}`,
     CLIENT_ID: 'interop-client',
     REDIRECT_URI: 'https://localhost/callback',
-    API_URL: `https://localhost:${apiPort}/private`,
+    API_URL: `https://localhost:${apiPorts[0]}/private`,
+    API_URLS: apiPorts.map((port) => `https://localhost:${port}/private`).join(' '),
     AUDIENCE: 'https://api.example/orders',
     NO_PROXY: 'localhost',
     no_proxy: 'localhost',
@@ -67,30 +77,35 @@ try {
     '--requirepass', redisPassword, '--save', '', '--appendonly', 'no'], 'Ready to accept connections');
   await start('issuer', process.execPath, [join(here, 'issuer.mjs')], 'issuer ready',
     { ...shared, TLS_CERT: cert, TLS_KEY: key });
-  const apiLog = await start('api', 'dotnet', [sample], 'Application started', {
-    ...shared,
-    SSL_CERT_FILE: cert,
-    ASPNETCORE_URLS: `https://localhost:${apiPort}`,
-    Kestrel__Certificates__Default__Path: cert,
-    Kestrel__Certificates__Default__KeyPath: key,
-    Sentinel__Authority: shared.ISSUER,
-    Sentinel__Audience: shared.AUDIENCE,
-    Sentinel__Redis__EndPoint: `localhost:${redisPort}`,
-    Sentinel__Redis__UseSsl: 'true',
-    Sentinel__Redis__Password: redisPassword,
-    Sentinel__PrivacyPepper: randomBytes(32).toString('base64'),
-  });
+  const apiLogs = [];
+  const pepper = randomBytes(32).toString('base64');
+  for (const apiPort of apiPorts) {
+    apiLogs.push(await start('api', ...onOneCore(apiLogs.length, 'dotnet', [sample]), 'Application started', {
+      ...shared,
+      SSL_CERT_FILE: cert,
+      ASPNETCORE_URLS: `https://localhost:${apiPort}`,
+      Kestrel__Certificates__Default__Path: cert,
+      Kestrel__Certificates__Default__KeyPath: key,
+      Sentinel__Authority: shared.ISSUER,
+      Sentinel__Audience: shared.AUDIENCE,
+      Sentinel__Redis__EndPoint: `localhost:${redisPort}`,
+      Sentinel__Redis__UseSsl: 'true',
+      Sentinel__Redis__Password: redisPassword,
+      Sentinel__PrivacyPepper: pepper,
+      'Logging__LogLevel__Microsoft.AspNetCore': 'Warning',
+    }));
+  }
 
-  const client = spawn(process.execPath, [join(here, 'client.mjs')], {
+  const client = spawn(process.execPath, [join(here, scenario)], {
     env: { ...process.env, ...shared, NODE_EXTRA_CA_CERTS: cert },
     stdio: 'inherit',
   });
   const [code] = await once(client, 'exit');
   if (code !== 0) {
-    console.error(`\nAPI log:\n${apiLog()}`);
+    console.error(`\nAPI log:\n${apiLogs.map((log) => log()).join('\n')}`);
     process.exitCode = 1;
   } else {
-    console.log('\nSentinel accepted and rejected the tokens of node-oidc-provider as expected.');
+    console.log(`\n${scenario} passed.`);
   }
 } finally {
   for (const child of children) {

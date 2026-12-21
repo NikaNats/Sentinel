@@ -383,6 +383,8 @@ jobs:
         run: |
           npm ci --ignore-scripts --prefix tests/interop/oidc-provider
           npm test --prefix tests/interop/oidc-provider
+      - name: Send the same proofs to three replicas
+        run: npm run replicas --prefix tests/interop/oidc-provider
 
   # A skipped matrix job never reports its per-entry check names, so this stand-in
   # reports them when nothing the suites consume has changed.

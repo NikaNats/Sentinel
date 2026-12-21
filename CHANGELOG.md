@@ -6,6 +6,11 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 ## [Unreleased]
 
 ### Added
+- SSF receiver: standard subjects (`sub_id`, RFC 9493), RISC account events, stream verification, `ISsfEventHandler` for other event types and `ISsfSubjectResolver` for subjects such as an email address.
+- `SsfStreamClient` registers and manages the stream at an SSF 1.0 transmitter. `MapSentinelSsfReceiver()` maps only the SSF endpoint.
+- `AddSentinelSsfTokenValidation(SsfTokenValidationOptions)`: transmitter metadata (`/.well-known/ssf-configuration`) and opt-in RS256 for SETs.
+- CI runs the OpenID Foundation's SSF and CAEP receiver plans.
+- CI sends the same DPoP proofs to three replicas at once and checks that each is accepted exactly once.
 - All packages now target .NET 10 (LTS) as well as .NET 11.
 - `samples/Sentinel.Sample.LocalDemo`: shows the DPoP checks with one `dotnet run`, without Docker, Redis or an identity provider.
 - CI signs in at node-oidc-provider and calls the unmodified quick start, as the second tested issuer after Keycloak.
@@ -28,6 +33,7 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 - Findings F-04, F-05 and F-08 are recorded as resolved; coverage is enforced in CI.
 
 ### Security
+- **SSF events with a standard `sub_id` subject are now applied.** Before, the receiver answered 202 but revoked nothing, because it read only `sid` and `sub`. An event whose subject cannot be mapped is now logged as an error.
 - Logout-all, change password, account deletion and SSF subject revocation no longer log the user out at Keycloak
   when the session list cannot be read; the operation fails so it can be retried, instead of leaving the access
   tokens of unlisted sessions valid. New `IAuthRevocationService.TryGetActiveSessionsAsync` (null = unknown).
@@ -44,6 +50,8 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 - EF blacklist, private-CA TLS validation and mTLS certificate cache hardening.
 
 ### Changed (behavior)
+- The SSF endpoint answers a rejected SET with the RFC 8935 body `{"err","description"}` as `application/json` instead of a problem document, and a repeated SET with 202 instead of 400. It also accepts the shared secret as `Authorization: Bearer`, which is what transmitters send.
+- `ISsfReplayCache.BeginAsync` returns `ISsfReplayCache.Completed` for a SET that was already processed; `null` now means expired or conflicting.
 - `ILogoutTokenValidator.ValidateAsync` returns `LogoutTokenClaims` (sid and/or sub);
   `ValidateAndExtractSessionIdAsync` remains as a default interface method.
 - New EF Core migration `AddSubjectRevocation` (`security_cache.subject_revocation`). Apply it before deploying.

@@ -1,12 +1,15 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Sentinel.Application.Auth.Interfaces;
 using Sentinel.Security.Abstractions.Options;
+using Sentinel.Security.Abstractions.SSF;
+using ISsfEventProcessor = Sentinel.Application.Auth.Interfaces.ISsfEventProcessor;
 
 namespace Sentinel.AspNetCore.Endpoints;
 
@@ -24,8 +27,8 @@ internal static class SsfEndpoints
         ssfGroup.MapPost("/events", ReceiveEventAsync)
             .AllowAnonymous()
             .Produces(StatusCodes.Status202Accepted)
-            .Produces(StatusCodes.Status503ServiceUnavailable)
-            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .Produces<DeliveryError>(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
@@ -59,9 +62,8 @@ internal static class SsfEndpoints
         var setToken = await ReadSecurityEventTokenAsync(request, ct);
         if (string.IsNullOrWhiteSpace(setToken))
         {
-            return TypedResults.Problem(
-                "SET token is required. Provide as raw JWT with Content-Type application/secevent+jwt or as 'set' property in JSON.",
-                statusCode: StatusCodes.Status400BadRequest);
+            return RejectDelivery(request.HttpContext, SsfErrorCodes.InvalidRequest,
+                "SET token is required. Provide as raw JWT with Content-Type application/secevent+jwt or as 'set' property in JSON.");
         }
 
         // Resolved only after the feature flag and webhook auth checks: a disabled or unauthenticated
@@ -71,7 +73,10 @@ internal static class SsfEndpoints
         if (result.IsRetryable)
         {
             request.HttpContext.Response.Headers.RetryAfter = "5";
-            return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            return TypedResults.Problem(
+                type: "/errors/service-unavailable",
+                detail: "The event was not applied. Deliver it again.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
         if (result.IsSuccess)
@@ -87,18 +92,31 @@ internal static class SsfEndpoints
                 type: "/errors/ssf-unauthorized",
                 detail: result.Error ?? "Invalid SET signature or issuer.",
                 statusCode: StatusCodes.Status401Unauthorized)
-            : TypedResults.Problem(
-                type: "/errors/ssf-processing-failed",
-                detail: result.Error ?? "SET processing failed.",
-                statusCode: StatusCodes.Status400BadRequest);
+            : RejectDelivery(request.HttpContext, result.ErrorCode ?? SsfErrorCodes.InvalidRequest,
+                result.Error ?? "SET processing failed.");
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
     // Helpers
     // ─────────────────────────────────────────────────────────────────────────────
 
+    /// <summary>The body of a rejected delivery (RFC 8935 section 2.3).</summary>
+    internal sealed record DeliveryError(string Err, string Description);
+
+    // RFC 8935 section 2.3 defines this shape. Transmitters read "err", so it is not a problem document.
+    private static JsonHttpResult<DeliveryError> RejectDelivery(HttpContext context, string errorCode,
+        string description)
+    {
+        context.Response.Headers.ContentLanguage = "en";
+        return TypedResults.Json(new DeliveryError(errorCode, description),
+            AspNetCoreJsonContext.Default.DeliveryError,
+            contentType: "application/json",
+            statusCode: StatusCodes.Status400BadRequest);
+    }
+
     /// <summary>
-    ///     Validates SSF-Auth-Token header using secure, zero-allocation SHA-256 length normalization
+    ///     Validates the credential in <c>Authorization: Bearer</c>, which an SSF transmitter sends when the stream
+    ///     sets <c>authorization_header</c>, or in the SSF-Auth-Token header, using secure, zero-allocation SHA-256 length normalization
     ///     and constant-time comparison to mathematically eliminate timing side-channel attacks.
     /// </summary>
     private static bool IsAuthTokenValid(HttpRequest request, SsfOptions ssfOptions)
@@ -110,6 +128,13 @@ internal static class SsfEndpoints
         }
 
         var suppliedToken = request.Headers["SSF-Auth-Token"].ToString();
+        if (suppliedToken.Length == 0
+            && request.Headers.Authorization is [{ } authorization]
+            && authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            suppliedToken = authorization["Bearer ".Length..].Trim();
+        }
+
         if (string.IsNullOrWhiteSpace(suppliedToken))
         {
             return false;

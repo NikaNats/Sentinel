@@ -24,6 +24,11 @@ public interface ISsfTokenValidator
 public sealed record SsfValidationResult(bool IsValid, SsfEventToken? Token, string? Error)
 {
     /// <summary>
+    ///     Gets the Security Event Token error code (<see cref="SsfErrorCodes" />) to report to the transmitter.
+    /// </summary>
+    public string? ErrorCode { get; init; }
+
+    /// <summary>
     ///     Creates a successful validation result.
     /// </summary>
     public static SsfValidationResult Success(SsfEventToken token) => new(true, token, null);
@@ -32,4 +37,10 @@ public sealed record SsfValidationResult(bool IsValid, SsfEventToken? Token, str
     ///     Creates a failed validation result.
     /// </summary>
     public static SsfValidationResult Fail(string error) => new(false, null, error);
+
+    /// <summary>
+    ///     Creates a failed validation result with the error code to report to the transmitter.
+    /// </summary>
+    public static SsfValidationResult Fail(string error, string errorCode) =>
+        new(false, null, error) { ErrorCode = errorCode };
 }
