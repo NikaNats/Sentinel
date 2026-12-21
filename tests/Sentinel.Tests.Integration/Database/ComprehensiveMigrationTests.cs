@@ -98,7 +98,8 @@ public sealed class ComprehensiveMigrationTests(MigrationTestFixture fixture, IT
         {
             "dpop_nonce_store",
             "jti_replay_cache",
-            "session_blacklist"
+            "session_blacklist",
+            "subject_revocation"
         }, "all security cache tables must exist");
     }
 
@@ -614,6 +615,7 @@ public sealed class ComprehensiveMigrationTests(MigrationTestFixture fixture, IT
         entityTypes.Should().Contain(e => e.GetTableName() == "dpop_nonce_store");
         entityTypes.Should().Contain(e => e.GetTableName() == "jti_replay_cache");
         entityTypes.Should().Contain(e => e.GetTableName() == "session_blacklist");
+        entityTypes.Should().Contain(e => e.GetTableName() == "subject_revocation");
 
         _output.WriteLine($"Model snapshot verified: {entityTypes.Count} entity types");
     }

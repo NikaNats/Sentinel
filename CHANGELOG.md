@@ -25,6 +25,7 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 - `ILogoutTokenValidator.ValidateAsync` returns `LogoutTokenClaims` (sid and/or sub);
   `ValidateAndExtractSessionIdAsync` remains as a default interface method.
 - New EF Core migration `AddSubjectRevocation` (`security_cache.subject_revocation`). Apply it before deploying.
+- EF Core migrations on PostgreSQL now hold one advisory lock for the whole run, so several instances migrating at once no longer apply the same migration twice when more than one is pending.
 - Back-channel logout without `sid` returns 400 when no `ISubjectRevocationStore` is registered, and 503 when the
   store is unavailable, so the identity provider retries.
 

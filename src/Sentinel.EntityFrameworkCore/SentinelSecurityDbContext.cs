@@ -1,3 +1,9 @@
+// NpgsqlOptionsExtension is a provider-internal API; the provider version is pinned by the central package lock.
+#pragma warning disable EF1001
+
+using Microsoft.EntityFrameworkCore.Migrations;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure.Internal;
+using Sentinel.EntityFrameworkCore.Migrations.Locking;
 using Sentinel.EntityFrameworkCore.Models;
 
 namespace Sentinel.EntityFrameworkCore;
@@ -11,6 +17,19 @@ public sealed class SentinelSecurityDbContext(DbContextOptions<SentinelSecurityD
     public DbSet<DpopNonceEntry> DpopNonceStore { get; set; } = null!;
     public DbSet<SessionBlacklistEntry> SessionBlacklist { get; set; } = null!;
     public DbSet<SubjectRevocationEntry> SubjectRevocations { get; set; } = null!;
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        ArgumentNullException.ThrowIfNull(optionsBuilder);
+        base.OnConfiguring(optionsBuilder);
+
+        // Hold one advisory lock for the whole migration run so concurrent instances cannot
+        // apply the same migration twice (see SentinelNpgsqlHistoryRepository).
+        if (optionsBuilder.Options.FindExtension<NpgsqlOptionsExtension>() is not null)
+        {
+            optionsBuilder.ReplaceService<IHistoryRepository, SentinelNpgsqlHistoryRepository>();
+        }
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
