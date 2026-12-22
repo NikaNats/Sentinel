@@ -186,46 +186,6 @@ public sealed class KeycloakAuthRevocationService(
 #pragma warning restore CA1031
     }
 
-    public async Task<bool> DeleteAccountAsync(string subjectId, CancellationToken ct)
-    {
-        var authority = keycloakOptions.Authority.TrimEnd('/');
-        if (string.IsNullOrWhiteSpace(authority)
-            || !KeycloakAuthorityEndpoints.TryBuild(authority, out _, out var adminRealmEndpoint))
-        {
-            logger.LogWarning(
-                "Account deletion skipped because Keycloak authority configuration is missing or invalid.");
-            return false;
-        }
-
-        var adminAccessToken = await adminTokenProvider.GetAccessTokenAsync(ct);
-        if (string.IsNullOrWhiteSpace(adminAccessToken))
-        {
-            logger.LogWarning("Account deletion skipped because Keycloak admin token could not be acquired.");
-            return false;
-        }
-
-        var deleteEndpoint = new Uri(adminRealmEndpoint, $"users/{Uri.EscapeDataString(subjectId)}");
-        try
-        {
-            using var response = await SendAdminAsync(HttpMethod.Delete, deleteEndpoint, adminAccessToken, ct);
-            if (response.IsSuccessStatusCode)
-            {
-                logger.LogInformation("User deleted from Keycloak.");
-                return true;
-            }
-
-            logger.LogWarning("Keycloak returned status {StatusCode} during account deletion.", (int)response.StatusCode);
-            return false;
-        }
-#pragma warning disable CA1031 // Intentional catch-all: account deletion failures should be reported as unsuccessful result.
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "Failed to delete account.");
-            return false;
-        }
-#pragma warning restore CA1031
-    }
-
     /// <summary>
     ///     Sends an admin API request. A 401 means the cached admin token was revoked or rotated before its
     ///     expiry: drop it and retry once with a fresh token instead of failing every admin call until expiry.

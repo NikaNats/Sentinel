@@ -21,8 +21,6 @@ namespace Sentinel.Tests.Shared;
 [JsonSerializable(typeof(RarTransferPayload))]
 [JsonSerializable(typeof(DocumentCreatePayload))]
 [JsonSerializable(typeof(KeycloakIdentityProviderPayload))]
-[JsonSerializable(typeof(ChangePasswordRequestPayload))]
-[JsonSerializable(typeof(TokenExchangeRequestPayload))]
 [JsonSerializable(typeof(SessionRevokedPayload))]
 [JsonSerializable(typeof(SsfSetPayload))]
 [JsonSerializable(typeof(ProblemDetails))]
@@ -45,12 +43,6 @@ public sealed record RarTransferPayload(string TransactionId, decimal Amount, st
 
 /// <summary>Wire shape of the documents API create payload.</summary>
 public sealed record DocumentCreatePayload(string Title, string Content);
-
-/// <summary>Wire shape of the change-password request (matches <c>AuthEndpoints.ChangePasswordRequest</c>).</summary>
-public sealed record ChangePasswordRequestPayload(string NewPassword);
-
-/// <summary>Wire shape of the token-exchange request (matches <c>TokenExchangeEndpoints.TokenExchangeRequest</c>).</summary>
-public sealed record TokenExchangeRequestPayload(string ExternalToken, string ProviderName, string CodeVerifier);
 
 /// <summary>Wire shape of a Keycloak identity-provider instance payload (admin API).</summary>
 public sealed record KeycloakIdentityProviderPayload(

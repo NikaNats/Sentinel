@@ -11,7 +11,6 @@ using Sentinel.Keycloak.Dpop;
 using Sentinel.Keycloak.Handlers;
 using Sentinel.Keycloak.Services;
 using Sentinel.Security.Abstractions.DependencyInjection;
-using Sentinel.Security.Abstractions.Identity;
 using ApplicationAuthRevocationService = Sentinel.Application.Auth.Interfaces.IAuthRevocationService;
 
 namespace Sentinel.Keycloak.Extensions;
@@ -32,8 +31,6 @@ public static class KeycloakModuleBuilderExtensions
 
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<KeycloakOptions>, KeycloakAnnotations>());
         _ = builder.Services.AddKeycloakOptions().ValidateOnStart();
-
-        _ = builder.Services.Configure<SocialFederationOptions>(configuration.GetSection("SocialFederation"));
 
         _ = builder.Services.AddSingleton<IConfigurationManager<OpenIdConnectConfiguration>>(sp =>
         {
@@ -60,57 +57,10 @@ public static class KeycloakModuleBuilderExtensions
         _ = builder.Services.AddHttpClient<ITokenRefreshService, KeycloakTokenRefreshService>()
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .AddHttpMessageHandler<DpopProofDelegatingHandler>();
-        _ = builder.Services.AddHttpClient<ITokenExchangeService, KeycloakTokenExchangeService>()
-            .AddHttpMessageHandler<DpopProofDelegatingHandler>();
-        _ = builder.Services.AddHttpClient<IIdentityRegistry, KeycloakUserService>((sp, client) =>
-            {
-                var keycloakOptions = sp.GetRequiredService<IOptions<KeycloakOptions>>().Value;
-                if (!KeycloakAuthorityEndpoints.TryBuild(keycloakOptions.Authority.TrimEnd('/'), out _,
-                        out var adminRealmEndpoint))
-                {
-                    throw new InvalidOperationException("Keycloak authority is missing or invalid.");
-                }
-
-                client.BaseAddress = adminRealmEndpoint;
-            })
-            .AddHttpMessageHandler<KeycloakAdminCircuitBreakerHandler>()
-            .AddHttpMessageHandler<KeycloakAdminAuthHandler>();
-        _ = builder.Services.AddScoped<IIdentityProvider>(sp =>
-            (IIdentityProvider)sp.GetRequiredService<IIdentityRegistry>());
-        _ = builder.Services.AddHttpClient<IUserProfileManager, KeycloakProfileService>((sp, client) =>
-            {
-                var keycloakOptions = sp.GetRequiredService<IOptions<KeycloakOptions>>().Value;
-                if (!KeycloakAuthorityEndpoints.TryBuild(keycloakOptions.Authority.TrimEnd('/'), out _,
-                        out var adminRealmEndpoint))
-                {
-                    throw new InvalidOperationException("Keycloak authority is missing or invalid.");
-                }
-
-                client.BaseAddress = adminRealmEndpoint;
-            })
-            .AddHttpMessageHandler<KeycloakAdminCircuitBreakerHandler>()
-            .AddHttpMessageHandler<KeycloakAdminAuthHandler>();
-        // The startup configurator is a singleton. Create a named client per federation operation.
-        builder.Services.TryAddSingleton<IIdentityFederationProvider, KeycloakFederationService>();
-        _ = builder.Services.AddHttpClient(nameof(IIdentityFederationProvider), (sp, client) =>
-            {
-                var keycloakOptions = sp.GetRequiredService<IOptions<KeycloakOptions>>().Value;
-                if (!KeycloakAuthorityEndpoints.TryBuild(keycloakOptions.Authority.TrimEnd('/'), out _,
-                        out var adminRealmEndpoint))
-                {
-                    throw new InvalidOperationException("Keycloak authority is missing or invalid.");
-                }
-
-                client.BaseAddress = adminRealmEndpoint;
-            })
-            .AddHttpMessageHandler<KeycloakAdminCircuitBreakerHandler>()
-            .AddHttpMessageHandler<KeycloakAdminAuthHandler>();
         _ = builder.Services.AddHttpClient("keycloak-admin")
             .AddHttpMessageHandler<KeycloakAdminCircuitBreakerHandler>()
             .AddHttpMessageHandler<DpopProofDelegatingHandler>();
         _ = builder.Services.AddHttpClient<ApplicationAuthRevocationService, KeycloakAuthRevocationService>();
-        builder.Services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<IHostedService, SocialFederationConfiguratorHostedService>());
 
         return builder;
     }

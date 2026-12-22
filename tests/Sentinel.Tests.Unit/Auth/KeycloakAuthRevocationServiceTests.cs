@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -236,12 +236,10 @@ public sealed class KeycloakAuthRevocationServiceTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         (await service.RevokeCurrentSessionAsync("refresh", ct)).Should().Be(success);
         (await service.RevokeAllSessionsAsync("alice", ct)).Should().Be(success);
-        (await service.DeleteAccountAsync("alice", ct)).Should().Be(success);
-        requests.Select(r => r.Method).Should().Equal(HttpMethod.Post, HttpMethod.Post, HttpMethod.Delete);
+        requests.Select(r => r.Method).Should().Equal(HttpMethod.Post, HttpMethod.Post);
         requests.Select(r => r.RequestUri!.AbsolutePath).Should().Equal(
             "/realms/sentinel/protocol/openid-connect/revoke",
-            "/admin/realms/sentinel/users/alice/logout",
-            "/admin/realms/sentinel/users/alice");
+            "/admin/realms/sentinel/users/alice/logout");
         requests.Skip(1).Should().OnlyContain(r => r.Headers.Authorization!.Scheme == "Bearer");
     }
 }

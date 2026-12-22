@@ -16,7 +16,6 @@ namespace AdversarialTestHost;
 [JsonSerializable(typeof(ProblemDetails))]
 [JsonSerializable(typeof(RefreshRequest))]
 [JsonSerializable(typeof(RefreshResponse))]
-[JsonSerializable(typeof(ChangePasswordRequest))]
 [JsonSerializable(typeof(RevokeRequest))]
 [JsonSerializable(typeof(DocumentSummaryDto))]
 [JsonSerializable(typeof(DocumentDetailDto))]
@@ -24,8 +23,6 @@ namespace AdversarialTestHost;
 [JsonSerializable(typeof(SecurityContextDto))]
 [JsonSerializable(typeof(SampleInfoResponse))]
 [JsonSerializable(typeof(EndpointMap))]
-[JsonSerializable(typeof(TokenExchangeRequest))]
-[JsonSerializable(typeof(TokenExchangeResponse))]
 [JsonSerializable(typeof(object[]))]
 [JsonSerializable(typeof(DocumentSummaryDto[]))]
 [JsonSerializable(typeof(ShowcaseTestResponse))]
@@ -58,7 +55,6 @@ public sealed record RefreshResponse(
     [property: JsonPropertyName("refresh_token")]
     string RefreshToken);
 
-public sealed record ChangePasswordRequest(string NewPassword);
 
 public sealed record RevokeRequest(string RefreshToken);
 
@@ -93,21 +89,6 @@ public sealed record EndpointMap(
     string Finance,
     string Showcase);
 
-public sealed record TokenExchangeRequest(
-    string ExternalToken,
-    string ProviderName,
-    string CodeVerifier);
-
-public sealed record TokenExchangeResponse(
-    [property: JsonPropertyName("access_token")]
-    string AccessToken,
-    [property: JsonPropertyName("refresh_token")]
-    string? RefreshToken,
-    [property: JsonPropertyName("token_type")]
-    string TokenType,
-    [property: JsonPropertyName("expires_in")]
-    int ExpiresIn,
-    [property: JsonPropertyName("scope")] string? Scope);
 
 internal sealed class SampleSdJwtTokenValidator : ISdJwtTokenValidator
 {
@@ -149,8 +130,5 @@ internal sealed class SampleAuthRevocationService : IAuthRevocationService
         => Task.FromResult(true);
 
     public Task<bool> RevokeAllSessionsAsync(string subjectId, CancellationToken ct)
-        => Task.FromResult(true);
-
-    public Task<bool> DeleteAccountAsync(string subjectId, CancellationToken ct)
         => Task.FromResult(true);
 }

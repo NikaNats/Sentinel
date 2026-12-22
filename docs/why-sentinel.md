@@ -30,6 +30,21 @@ RFC 9449 §4.3 and §7 require the API to check every request. Any implementatio
 
 A host adds four lines of code and one configuration section (see the [README](../README.md#add-sentinel-to-an-api)). The DPoP code has dedicated tests, a SharpFuzz target and Stryker mutation testing that fails CI below 90% (the DPoP package scores 97.9%).
 
+## What Keycloak already does, and what stays with your API
+
+Checked on 2026-12-22 against the [Keycloak DPoP guide](https://www.keycloak.org/securing-apps/dpop) and the [Keycloak SSF guide](https://www.keycloak.org/securing-apps/ssf-support).
+
+| Concern | Keycloak | Sentinel |
+| --- | --- | --- |
+| Issue DPoP-bound access and refresh tokens (`cnf.jkt`), require DPoP per client, validate proofs at its own token, UserInfo, logout and admin endpoints | Yes, officially documented (since 26.4) | Not our job. We rely on it. |
+| Validate the DPoP proof on **your API's** requests: `htm`, `htu`, `ath`, `cnf.jkt` match, replay detection, nonces across replicas | No. The guide says "the Resource Server" performs this check. | Yes. This is the core of Sentinel. |
+| Standard token exchange (RFC 8693), password change, account deletion, user and profile management, social login brokering | Yes (token exchange, Account API, Admin API, identity brokering) | **Removed.** Sentinel no longer wraps these. Use Keycloak directly. |
+| Send security events (CAEP/RISC) as a Shared Signals transmitter | Experimental, and the guide says not to use it in production. Receiver role is only on its roadmap. | Receives and acts on events: revokes sessions and tokens immediately. |
+| Revoke a session so that **every API replica** rejects it at once | Ends the session at Keycloak. Access tokens stay valid until they expire unless the API checks. | Yes: blacklist shared through Redis, back-channel logout, SSF events, `sid` check on each request. |
+| Step-up (`acr`, `auth_time`) enforcement on sensitive endpoints | Issues the claims | Enforces them per endpoint |
+
+So Sentinel is the API-side half of what Keycloak issues. It keeps what the identity provider cannot do for a resource server (proof checks, shared replay state, immediate session rejection, step-up enforcement) and no longer ships admin wrappers that Keycloak already provides.
+
 ## Sentinel or Microsoft's validator?
 
 [Microsoft.IdentityModel.Dpop](https://www.nuget.org/packages/Microsoft.IdentityModel.Dpop) is a good, MIT-licensed proof validator from the team behind the ASP.NET Core token handlers. It covers the proof rows of the table above and fails closed when no replay protection is configured. It is a building block: it has no ASP.NET Core middleware, no shared replay store and no nonce issuance (checked in version 8.25.0).

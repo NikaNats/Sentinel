@@ -8,7 +8,7 @@ namespace Sentinel.AspNetCore.Endpoints;
 ///     Provides clean, AOT-compatible endpoint mapping for consuming applications.
 ///     The host application controls the routing prefix entirely:
 ///     app.MapSentinelSecurity("api/v1/identity");
-///     // Routes: POST /api/v1/identity/auth/refresh, /auth/change-password, etc.
+///     // Routes: POST /api/v1/identity/auth/refresh, /auth/logout, etc.
 ///     Benefits over MVC Controllers:
 ///     - Zero reflection (AOT-compatible)
 ///     - Microsecond startup (no route table scan)
@@ -19,7 +19,7 @@ namespace Sentinel.AspNetCore.Endpoints;
 public static class SentinelEndpointExtensions
 {
     /// <summary>
-    ///     Maps Sentinel Framework Security Endpoints (Auth, Token Exchange, SSF, Backchannel Logout) into the host
+    ///     Maps Sentinel Framework Security Endpoints (Auth, SSF, Backchannel Logout) into the host
     ///     application.
     /// </summary>
     /// <param name="routes">The endpoint route builder.</param>
@@ -31,7 +31,6 @@ public static class SentinelEndpointExtensions
 
         group.MapAuthEndpoints();
         group.MapSsfEndpoints();
-        group.MapTokenExchangeEndpoints();
         group.MapBackchannelLogoutEndpoints();
 
         return group;

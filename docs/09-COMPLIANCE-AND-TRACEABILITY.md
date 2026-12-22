@@ -56,9 +56,9 @@
 
 `BackchannelLogoutEndpoints` (anonymous, form `logout_token`), `LogoutTokenValidator` (signature/events/sid extraction), blacklist TTL = `SsoSessionMaxLifespanSeconds` (8 h default), 200-on-invalid non-disclosure, 503 on persistence failure. Tests: `BackchannelLogoutEndpointsTests`, `LogoutTokenValidatorTests`, `BackchannelLogoutContractTests` (+ `backchannel-logout-token.schema.json`), acceptance `SessionRevocation.feature`.
 
-### 1.8 OAuth Token Exchange & refresh rotation
+### 1.8 Refresh rotation
 
-`KeycloakTokenExchangeService` posts `grant_type=urn:ietf:params:oauth:grant-type:token-exchange` with `subject_token_type`/`requested_token_type = urn:ietf:params:oauth:token-type:access_token`; `KeycloakTokenRefreshService` performs `grant_type=refresh_token` and returns the optional rotated refresh token when present; heuristic reuse detection surfaces `/errors/token-theft-detected`, but is not independent proof of reuse or provider-side revocation. Tests: `TokenExchangeWithRealKeycloakTests`, `TokenResponseContractTests` (+ schema), `KeycloakServicesTests`.
+Token exchange is left to Keycloak's standard token exchange. `KeycloakTokenRefreshService` performs `grant_type=refresh_token` and returns the optional rotated refresh token when present; heuristic reuse detection surfaces `/errors/token-theft-detected`, but is not independent proof of reuse or provider-side revocation. Tests: `TokenResponseContractTests` (+ schema), `KeycloakServicesTests`.
 
 ### 1.9 NIST SP 800-63B — authenticator assurance & step-up
 
@@ -121,7 +121,6 @@ Severity scale: **Info** (documented trade-off), **Low** (hardening opportunity)
 |---|---|---|---|---|
 | F-01 | Resolved | The sample requires an external pepper outside Development | `SampleSecrets.Create` | Supply 32 random bytes as Base64 in `Sentinel:PrivacyPepper` through a secret provider |
 | F-02 | Resolved | EdDSA is excluded from the DPoP algorithm list | `DpopProofValidator.GloballyAllowedAlgorithms` | Remove EdDSA from existing configurations before upgrading |
-| F-03 | Info | MFA/TOTP + recovery-code endpoints are mapped but return 501 | `AuthEndpoints.cs` (`Produces(StatusCodes.Status501NotImplemented)` ×5) | Documented as stubs; gate client expectations (OpenAPI marks them 501) |
 | F-04 | Resolved | `docs/02-ARCHITECTURE.md` now states the 120 ms failure floor that matches `TargetFailureFloorMs = 120` | `DpopValidationMiddleware.cs`, `docs/02-ARCHITECTURE.md` | None |
 | F-05 | Resolved | Code-coverage thresholds (80% global, 90% critical files) are enforced in CI | `security-pipeline.yml` job `coverage` → `tests/scripts/coverage_gate.py --enforce` | None; raise thresholds as coverage grows |
 | F-06 | Info | `DPoPOptions.RequireNonce` defaults to `false` (nonce enforced on challenge rather than always-required) | `DPoPOptions.cs` | For FAPI Advanced deployments consider `true`; Helm prod currently ships defaults + algorithm pins only |

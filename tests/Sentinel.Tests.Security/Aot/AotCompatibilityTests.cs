@@ -25,47 +25,6 @@ namespace Sentinel.Tests.Security.Aot;
 public sealed class AotCompatibilityTests
 {
     /// <summary>
-    ///     Test: TokenExchangeResult (OAuth2 token response) can round-trip through JSON.
-    ///     Security Impact: If TokenExchangeResult cannot deserialize in AOT, token
-    ///     exchanges will fail at runtime with cryptic exceptions. Critical path.
-    /// </summary>
-    [Fact]
-    public void Verify_TokenExchangeResult_IsTrimSafe()
-    {
-        // Arrange: Create instance representing a successful token exchange
-        var instance = new TokenExchangeResult
-        {
-            AccessToken = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
-            TokenType = "DPoP",
-            ExpiresIn = 3600,
-            RefreshToken = "refresh_token_...",
-            Scope = "openid profile email"
-        };
-
-        // Act: Serialize with source-generated context
-        var json = JsonSerializer.Serialize(
-            instance,
-            typeof(TokenExchangeResult),
-            ApplicationJsonContext.Default);
-
-        // Act: Deserialize with source-generated context
-        var deserialized = JsonSerializer.Deserialize(
-            json,
-            typeof(TokenExchangeResult),
-            ApplicationJsonContext.Default);
-
-        // Assert
-        deserialized.Should().NotBeNull("Deserialization must succeed in AOT");
-        deserialized.Should().BeOfType<TokenExchangeResult>();
-
-        var result = (TokenExchangeResult)deserialized!;
-        result.AccessToken.Should().Be(instance.AccessToken,
-            "Token data must survive serialization round-trip");
-        result.TokenType.Should().Be("DPoP");
-        result.ExpiresIn.Should().Be(3600);
-    }
-
-    /// <summary>
     ///     Test: AuthorizationDetail (RAR) can round-trip through JSON using RarJsonContext.
     ///     Security Impact: Rich Authorization Requests require deserialization of
     ///     AuthorizationDetail objects. AOT trimming must preserve this type.
@@ -215,9 +174,9 @@ public sealed class AotCompatibilityTests
             "ApplicationJsonContext.Default must be initialized (check partial class implementation)");
 
         // Verify context has expected type info
-        var typeInfo = context.GetTypeInfo(typeof(TokenExchangeResult));
+        var typeInfo = context.GetTypeInfo(typeof(Dictionary<string, object>));
         typeInfo.Should().NotBeNull(
-            "TokenExchangeResult type info must be available in context");
+            "Dictionary<string, object> type info must be available in context");
     }
 
     /// <summary>
@@ -231,11 +190,6 @@ public sealed class AotCompatibilityTests
         // Arrange: Collection of types that MUST be trim-safe
         var testCases = new (Type Type, object Instance, JsonSerializerContext Context)[]
         {
-            (
-                typeof(TokenExchangeResult),
-                new TokenExchangeResult { AccessToken = "test", TokenType = "Bearer", ExpiresIn = 3600 },
-                ApplicationJsonContext.Default
-            ),
             (
                 typeof(AuthorizationDetail),
                 new AuthorizationDetail("test") { TransactionId = "txn", Amount = 1m, Currency = "USD" },
@@ -280,68 +234,4 @@ public sealed class AotCompatibilityTests
         }
     }
 
-    /// <summary>
-    ///     Integration Test: Full OAuth2 Token Exchange flow with AOT constraints.
-    ///     Scenario: Client exchanges authorization code for access token.
-    ///     All objects must be trim-safe for the full flow to work.
-    /// </summary>
-    [Fact]
-    public void Verify_FullTokenExchangeFlow_IsTrimSafe()
-    {
-        // Arrange: Simulate token exchange response
-        var tokenResponse = new TokenExchangeResult
-        {
-            AccessToken = "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImstMSJ9...",
-            TokenType = "DPoP",
-            ExpiresIn = 3600,
-            RefreshToken = "refresh_...",
-            Scope = "openid profile"
-            // Additional claims
-        };
-
-        var authDetails = new[]
-        {
-            new AuthorizationDetail("urn:openbanking:params:acr:value:financial")
-            {
-                TransactionId = "transactions_flow_123",
-                Amount = 50_000m,
-                Currency = "USD"
-            }
-        };
-
-        // Act 1: Serialize token response
-        var tokenJson = JsonSerializer.Serialize(
-            tokenResponse,
-            typeof(TokenExchangeResult),
-            ApplicationJsonContext.Default);
-
-        // Act 2: Serialize authorization details with RAR-owned context
-        var detailsJson = JsonSerializer.Serialize(
-            authDetails,
-            typeof(AuthorizationDetail[]),
-            RarJsonContext.Default);
-
-        // Act 3: Deserialize back
-        var tokenDeserialized = JsonSerializer.Deserialize(
-            tokenJson,
-            typeof(TokenExchangeResult),
-            ApplicationJsonContext.Default);
-
-        var detailsDeserialized = JsonSerializer.Deserialize(
-            detailsJson,
-            typeof(AuthorizationDetail[]),
-            RarJsonContext.Default);
-
-        // Assert: Full flow works
-        tokenDeserialized.Should().NotBeNull();
-        detailsDeserialized.Should().NotBeNull();
-
-        var token = (TokenExchangeResult)tokenDeserialized!;
-        var details = (AuthorizationDetail[])detailsDeserialized!;
-
-        token.AccessToken.Should().NotBeEmpty("Token must be present");
-        token.TokenType.Should().Be("DPoP");
-        details.Should().HaveCount(1);
-        details[0].Amount.Should().Be(50_000m, "Financial amount must survive round-trip");
-    }
 }

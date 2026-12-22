@@ -20,7 +20,6 @@ using Sentinel.AspNetCore.Errors;
 using Sentinel.AspNetCore.Stores;
 using Sentinel.Keycloak;
 using Sentinel.Security.Abstractions.Idempotency;
-using Sentinel.Security.Abstractions.Identity;
 
 namespace Sentinel.Tests.Unit.Unit;
 
@@ -34,8 +33,6 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
     private const string Sid = "sid-current";
 
     private readonly Mock<ISessionBlacklistCache> _blacklist = new();
-    private readonly Mock<IIdentityProvider> _identity = new();
-    private readonly Mock<IPasswordStrengthValidator> _passwords = new();
     private readonly Mock<ITokenRefreshService> _refresh = new();
     private readonly Mock<IAuthRevocationService> _revocation = new() { CallBase = true };
     private WebApplication _app = null!;
@@ -43,7 +40,6 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _passwords.Setup(x => x.Validate(It.IsAny<string>())).Returns(PasswordStrengthValidationResult.Success());
         _revocation.Setup(x => x.GetActiveSessionsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
@@ -59,8 +55,6 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<IIdempotencyStore>(new InMemoryIdempotencyStore());
         builder.Services.AddSingleton(_blacklist.Object);
-        builder.Services.AddSingleton(_identity.Object);
-        builder.Services.AddSingleton(_passwords.Object);
         builder.Services.AddSingleton(_refresh.Object);
         builder.Services.AddSingleton(_revocation.Object);
 
@@ -138,129 +132,6 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
             .Should().Contain(ErrorCodes.TokenTheftDetected);
-    }
-
-    // ── change password ──────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task ChangePassword_RequiresAuthentication()
-    {
-        using var response = await SendAsync(HttpMethod.Post, "/v1/auth/change-password", null,
-            """{"newPassword":"Strong$SecurePass9513"}""");
-
-        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-    }
-
-    [Fact]
-    public async Task ChangePassword_WithoutStepUp_IsRejectedBeforeAnyChange()
-    {
-        using var response = await SendAsync(HttpMethod.Post, "/v1/auth/change-password",
-            $"sub={Sub};sid={Sid};acr=acr1", """{"newPassword":"Strong$SecurePass9513"}""");
-
-        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        _identity.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task ChangePassword_EmptyPassword_Returns400()
-    {
-        using var response = await SendAsync(HttpMethod.Post, "/v1/auth/change-password", SteppedUp(),
-            """{"newPassword":" "}""");
-
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
-            .Should().Contain(ErrorCodes.InvalidRequest);
-        _identity.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task ChangePassword_WeakPassword_Returns400AndDoesNotTouchTheIdentityProvider()
-    {
-        _passwords.Setup(x => x.Validate("weak")).Returns(new PasswordStrengthValidationResult(false, "too weak"));
-
-        using var response = await SendAsync(HttpMethod.Post, "/v1/auth/change-password", SteppedUp(),
-            """{"newPassword":"weak"}""");
-
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
-            .Should().Contain(ErrorCodes.WeakPassword).And.Contain("too weak");
-        _identity.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task ChangePassword_WeakPasswordWithoutReason_UsesTheGenericDetail()
-    {
-        _passwords.Setup(x => x.Validate("weak")).Returns(new PasswordStrengthValidationResult(false, null));
-
-        using var response = await SendAsync(HttpMethod.Post, "/v1/auth/change-password", SteppedUp(),
-            """{"newPassword":"weak"}""");
-
-        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
-            .Should().Contain("does not meet security standards");
-    }
-
-    [Fact]
-    public async Task ChangePassword_IdentityProviderFailure_Returns500AndRevokesNothing()
-    {
-        _identity.Setup(x => x.UpdatePasswordByUserIdAsync(Sub, "Strong$SecurePass9513", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-
-        using var response = await SendAsync(HttpMethod.Post, "/v1/auth/change-password", SteppedUp(),
-            """{"newPassword":"Strong$SecurePass9513"}""");
-
-        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
-        _revocation.Verify(x => x.RevokeAllSessionsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task ChangePassword_Success_TargetsTheSubjectAndRevokesEverySession()
-    {
-        _identity.Setup(x => x.UpdatePasswordByUserIdAsync(Sub, "Strong$SecurePass9513", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        _revocation.Setup(x => x.GetActiveSessionsAsync(Sub, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new UserSessionInfo("sid-other", null, null, null, [])]);
-        _revocation.Setup(x => x.RevokeAllSessionsAsync(Sub, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-
-        // preferred_username deliberately looks like someone else's e-mail: it must not be used for the lookup.
-        using var response = await SendAsync(HttpMethod.Post, "/v1/auth/change-password",
-            SteppedUp() + ";preferred_username=victim@example.com", """{"newPassword":"Strong$SecurePass9513"}""");
-
-        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        _identity.Verify(x => x.UpdatePasswordAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-        VerifyBlacklisted("sid-other");
-        VerifyBlacklisted(Sid);
-    }
-
-    [Fact]
-    public async Task ChangePassword_WhenOtherSessionsCannotBeRevoked_FailsClosedButStillBlacklistsTheCurrentOne()
-    {
-        _identity.Setup(x => x.UpdatePasswordByUserIdAsync(Sub, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        _revocation.Setup(x => x.RevokeAllSessionsAsync(Sub, It.IsAny<CancellationToken>())).ReturnsAsync(false);
-
-        using var response = await SendAsync(HttpMethod.Post, "/v1/auth/change-password", SteppedUp(),
-            """{"newPassword":"Strong$SecurePass9513"}""");
-
-        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
-        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
-            .Should().Contain("other sessions could not be revoked");
-        VerifyBlacklisted(Sid);
-    }
-
-    [Fact]
-    public async Task ChangePassword_WithoutSid_StillSucceeds()
-    {
-        _identity.Setup(x => x.UpdatePasswordByUserIdAsync(Sub, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        _revocation.Setup(x => x.RevokeAllSessionsAsync(Sub, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-
-        using var response = await SendAsync(HttpMethod.Post, "/v1/auth/change-password",
-            $"sub={Sub};acr=acr3;auth_time={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}",
-            """{"newPassword":"Strong$SecurePass9513"}""");
-
-        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        _blacklist.VerifyNoOtherCalls();
     }
 
     // ── logout ───────────────────────────────────────────────────────────────
@@ -364,33 +235,6 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
         using var response = await SendAsync(HttpMethod.Post, "/v1/auth/logout-all", $"sub={Sub}");
 
         response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
-    }
-
-    // ── delete account ───────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task DeleteAccount_WhenSessionsCannotBeRevoked_DoesNotDelete()
-    {
-        _revocation.Setup(x => x.RevokeAllSessionsAsync(Sub, It.IsAny<CancellationToken>())).ReturnsAsync(false);
-
-        using var response = await SendAsync(HttpMethod.Delete, "/v1/auth/account", $"sub={Sub};sid={Sid}");
-
-        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
-        VerifyBlacklisted(Sid);
-        _revocation.Verify(x => x.DeleteAccountAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Theory]
-    [InlineData(true, HttpStatusCode.NoContent)]
-    [InlineData(false, HttpStatusCode.InternalServerError)]
-    public async Task DeleteAccount_ReportsTheDeletionOutcome(bool deleted, HttpStatusCode expected)
-    {
-        _revocation.Setup(x => x.RevokeAllSessionsAsync(Sub, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        _revocation.Setup(x => x.DeleteAccountAsync(Sub, It.IsAny<CancellationToken>())).ReturnsAsync(deleted);
-
-        using var response = await SendAsync(HttpMethod.Delete, "/v1/auth/account", $"sub={Sub}");
-
-        response.StatusCode.Should().Be(expected);
     }
 
     // ── idempotency on the mutating endpoints ────────────────────────────────

@@ -70,12 +70,6 @@ Route group: `{prefix}` with tag "Sentinel Security API"; sub-groups `/auth`, `/
 - **401**: "Invalid refresh token".
 - **Client IP is privacy-hashed** (`SecurityContextHasher.HashIp`) before being passed to the service; the current refresh service does not consume that argument.
 
-### 2.2 `POST {prefix}/auth/change-password` — `ChangePassword`
-
-- **Auth**: required + `.RequireAcrStepUp("acr3", 5 min)` + `.RequireIdempotency()`.
-- **Request**: `{ "newPassword": "…" }` (`ChangePasswordRequest`).
-- **204** on success; **400** invalid payload; **401** step-up challenge (`/errors/insufficient-acr` or `/errors/session-too-old` + `WWW-Authenticate`); **409** idempotency in-progress; **503** idempotency store unavailable; **500** ("Operation partially failed") when the password changed but other sessions could not be revoked — the current session is still blacklisted, and the client should retry global logout. (`Produces` metadata: 204/400/401/409/503.)
-
 ### 2.3 `POST {prefix}/auth/logout` — `Logout`
 
 - **Auth**: required + idempotency.
@@ -95,24 +89,6 @@ Route group: `{prefix}` with tag "Sentinel Security API"; sub-groups `/auth`, `/
 - **Auth**: required + idempotency.
 - Behavior (verbatim from `AuthEndpoints.GlobalLogoutAsync`): blacklists the current session (`sid`) with `ResolveSessionBlacklistTtl()`, then `IAuthRevocationService.RevokeAllSessionsAsync(sub)` (Keycloak admin `POST users/{sub}/logout`).
 - **204** on success; **500 `/errors/internal-server-error`** ("Failed to process global logout.") when the IdP revocation reports failure; **401** without `sub`; **409/503** per idempotency state machine.
-
-### 2.7 `DELETE {prefix}/auth/account` — `DeleteAccount`
-
-- **Auth**: required + idempotency.
-- Behavior: blacklists the current `sid`; revokes all sessions and returns **500** ("Failed to revoke sessions before account deletion.") without deleting if that fails; then **soft-deletes** the account via `IAuthRevocationService.DeleteAccountAsync(sub)` (Keycloak adapter issues `DELETE users/{sub}`).
-- **204** on success; **500 `/errors/internal-server-error`** ("Failed to delete account.") when the delete reports failure; **401/409/503** as above.
-
-### 2.8 MFA surface (stubs)
-
-`POST {prefix}/auth/mfa/totp/setup`, `POST …/totp/verify`, `DELETE …/totp`, `GET …/recovery-codes`, `POST …/recovery-codes/regenerate` are mapped with `RequireAuthorization()` and return **501 Not Implemented** (`StatusCodes.Status501NotImplemented` declared in `Produces` metadata). Tracked as finding **F-03** in [09 §4](./09-COMPLIANCE-AND-TRACEABILITY.md).
-
-### 2.9 `POST {prefix}/auth/token-exchange` — `ExchangeExternalToken`
-
-- **Auth**: `AllowAnonymous` (the external token is the credential), with a mandatory `DPoP` proof header; missing proof ⇒ **400** type `/errors/missing-dpop-proof` ("DPoP proof is required."). The endpoint requires the field before service invocation; whether the downstream token is accepted as sender-constrained is an external/Keycloak verification result, not established by this local gate alone.
-- **Request**: `{ "externalToken": "…", "providerName": "…", "codeVerifier": "…" }` (`TokenExchangeRequest`); any blank field ⇒ **400**.
-- **Success 200**: `TokenExchangeResponseDto` — `{ "access_token", "refresh_token", "token_type", "expires_in", "scope" }`; `token_type` defaults to `"DPoP"` when the IdP omits it.
-- **401**: exchange produced no access token ("Token exchange failed.").
-- The configured outbound `DpopProofDelegatingHandler` preserves a caller-supplied proof or generates one when absent. The generated two-argument factory path does not add `ath`; live end-to-end sender-constrained acceptance and refresh binding are not established by the local gate.
 
 ### 2.10 `POST {prefix}/auth/backchannel-logout` — `BackchannelLogout`
 

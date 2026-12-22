@@ -77,7 +77,6 @@ public sealed class KeycloakAuthRevocationFailClosedTests : IDisposable
         (await service.GetActiveSessionsAsync("alice", Ct)).Should().BeEmpty();
         (await service.RevokeSessionAsync("alice", "sid-1", Ct)).Should().BeFalse();
         (await service.RevokeAllSessionsAsync("alice", Ct)).Should().BeFalse();
-        (await service.DeleteAccountAsync("alice", Ct)).Should().BeFalse();
         _requests.Should().BeEmpty();
     }
 
@@ -100,7 +99,6 @@ public sealed class KeycloakAuthRevocationFailClosedTests : IDisposable
         (await service.GetActiveSessionsAsync("alice", Ct)).Should().BeEmpty();
         (await service.RevokeSessionAsync("alice", "sid-1", Ct)).Should().BeFalse();
         (await service.RevokeAllSessionsAsync("alice", Ct)).Should().BeFalse();
-        (await service.DeleteAccountAsync("alice", Ct)).Should().BeFalse();
         _requests.Should().BeEmpty();
     }
 

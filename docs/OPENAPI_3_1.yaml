@@ -186,41 +186,6 @@ components:
       properties:
         refreshToken:
           type: string
-    ChangePasswordRequest:
-      type: object
-      required:
-      - newPassword
-      properties:
-        newPassword:
-          type: string
-    TokenExchangeRequest:
-      type: object
-      required:
-      - externalToken
-      - providerName
-      - codeVerifier
-      properties:
-        externalToken:
-          type: string
-        providerName:
-          type: string
-        codeVerifier:
-          type: string
-    TokenExchangeResponse:
-      type: object
-      required:
-      - access_token
-      properties:
-        access_token:
-          type: string
-        refresh_token:
-          type: string
-        token_type:
-          type: string
-        expires_in:
-          type: integer
-        scope:
-          type: string
     SecurityEventTokenError:
       type: object
       required:
@@ -397,36 +362,6 @@ paths:
           $ref: '#/components/responses/Problem400'
         '401':
           $ref: '#/components/responses/Problem401'
-  /api/system/security/auth/change-password:
-    post:
-      tags:
-      - Authentication
-      summary: Change current user password
-      operationId: changePassword
-      security:
-      - BearerAuth: []
-        DPoPProof: []
-      parameters:
-      - $ref: '#/components/parameters/IdempotencyKeyHeader'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ChangePasswordRequest'
-      responses:
-        '204':
-          description: Password changed
-        '400':
-          $ref: '#/components/responses/Problem400'
-        '401':
-          $ref: '#/components/responses/Problem401'
-        '409':
-          $ref: '#/components/responses/Problem409'
-        '500':
-          $ref: '#/components/responses/Problem500'
-        '503':
-          $ref: '#/components/responses/Problem503'
   /api/system/security/auth/logout:
     post:
       tags:
@@ -523,53 +458,6 @@ paths:
           $ref: '#/components/responses/Problem500'
         '503':
           $ref: '#/components/responses/Problem503'
-  /api/system/security/auth/account:
-    delete:
-      tags:
-      - Authentication
-      summary: Delete current account
-      operationId: deleteAccount
-      security:
-      - BearerAuth: []
-        DPoPProof: []
-      parameters:
-      - $ref: '#/components/parameters/IdempotencyKeyHeader'
-      responses:
-        '204':
-          description: Account deleted
-        '401':
-          $ref: '#/components/responses/Problem401'
-        '409':
-          $ref: '#/components/responses/Problem409'
-        '500':
-          $ref: '#/components/responses/Problem500'
-        '503':
-          $ref: '#/components/responses/Problem503'
-  /api/system/security/auth/token-exchange:
-    post:
-      tags:
-      - Token Exchange
-      summary: Exchange external token for Sentinel token pair
-      operationId: exchangeExternalToken
-      parameters:
-      - $ref: '#/components/parameters/DPoPHeader'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TokenExchangeRequest'
-      responses:
-        '200':
-          description: Exchange succeeded
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TokenExchangeResponse'
-        '400':
-          $ref: '#/components/responses/Problem400'
-        '401':
-          $ref: '#/components/responses/Problem401'
   /api/system/security/auth/backchannel-logout:
     post:
       tags:

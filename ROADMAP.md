@@ -9,6 +9,10 @@ This roadmap lists what is planned, not what is promised. Dates are left out on 
 - Publish [preview packages](docs/nuget-adoption.md#preview-versions). The workflow is ready; the `nuget-release` environment and keys are not.
 - Apply for the [OpenSSF Best Practices](https://www.bestpractices.dev/) badge.
 
+## Focus
+
+Sentinel is the API-side half of a sender-constrained setup: proof validation, shared replay state, immediate session rejection and step-up enforcement. Identity providers such as Keycloak (DPoP issuance since 26.4) now cover token issuance and account management, so Sentinel does not wrap those. SD-JWT and RAR stay optional modules and are reviewed for upkeep cost once real users exist. Reassess if ASP.NET Core ships DPoP resource-server validation ([dotnet/aspnetcore#58016](https://github.com/dotnet/aspnetcore/issues/58016)).
+
 ## Next: wider adoption
 
 - Qualify hosted issuers end to end: Microsoft Entra ID, Auth0 and Okta. Keycloak and node-oidc-provider already run in CI.
@@ -19,7 +23,6 @@ This roadmap lists what is planned, not what is promised. Dates are left out on 
 
 - OpenID Foundation FAPI 2.0 conformance run for a reference deployment.
 - An independent security assessment, with the report summary published.
-- Implement or remove the MFA/TOTP endpoints that return 501 today (finding F-03).
 
 ## Not planned
 
