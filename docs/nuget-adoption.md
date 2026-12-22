@@ -72,6 +72,16 @@ using var response = await api.SendAsync(http, accessToken, cancellationToken);
 response.EnsureSuccessStatusCode();
 ```
 
+### Move clients in stages (migration mode)
+
+If you cannot switch every client at once, set `Sentinel:Migration:AllowUnboundBearer` to `true` on the new deployment. It is off by default.
+
+- A request with `Authorization: Bearer <token>` is accepted only when the token has **no** `cnf` claim. Your identity provider must therefore issue DPoP-bound tokens only to clients that have moved. Revocation, session and step-up checks still run for these requests.
+- A token with any `cnf` claim (DPoP or mTLS) is refused as Bearer, so a stolen bound token gains nothing. A request that carries both a Bearer header and a `DPoP` header is also refused.
+- Every accepted Bearer request increments the counter `auth.bearer.unbound_accepted` (meter `Sentinel.Auth.Metrics`). When it stays at zero for longer than your longest token lifetime, remove the setting.
+
+Unbound Bearer tokens are exactly what DPoP protects against, so treat this mode as temporary.
+
 Reuse the client and serialize calls per proof key. The example retries one GET after a nonce challenge. It does not acquire tokens or replay writes. Keep tokens, proofs, passwords and private keys out of logs.
 
 ## Troubleshooting
@@ -99,6 +109,7 @@ Reuse the client and serialize calls per proof key. The example retries one GET 
 | SNT006 | A required key is missing | Supply the key named in the message, for secrets through a secret provider. |
 | SNT007 | The host started without `UseSentinel()` | Call `app.UseSentinel()` before mapping routes. |
 | SNT008 | `Sentinel:PrivacyPepper` is not 32 random bytes in Base64 | Generate one with `openssl rand -base64 32` and share it across replicas. |
+| SNT009 | `Sentinel:Migration:AllowUnboundBearer` is not `true` or `false` | Use a boolean, or remove the key. |
 
 ## Support and operations
 
