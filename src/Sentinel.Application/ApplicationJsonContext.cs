@@ -11,6 +11,7 @@ namespace Sentinel.Application;
 [JsonSerializable(typeof(UserSessionInfo))]
 [JsonSerializable(typeof(IReadOnlyCollection<UserSessionInfo>))]
 [JsonSerializable(typeof(Dictionary<string, object>))]
+[JsonSerializable(typeof(int))]
 public sealed partial class ApplicationJsonContext : JsonSerializerContext
 {
 }
