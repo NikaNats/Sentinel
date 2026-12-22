@@ -128,15 +128,11 @@ check "profile"        GET  "/api/v1/showcase/profile"          "^200$"
 # DTO-bound POST endpoints (anonymous / auth-required).
 # The mock endpoints return 200 (no real token flow is wired in this host); the
 # contract asserted here is "no 5xx, correct status, no serializer failures".
-check "token-exchange" POST "/api/system/security/auth/token-exchange" \
-  "^200$" '{"externalToken":"fake","providerName":"google","codeVerifier":"abc"}'
 check "refresh"        POST "/api/system/security/auth/refresh" \
   "^200$" '{"refreshToken":"mock"}'
 check "backchannel"    POST "/api/system/security/auth/backchannel-logout" "^200$"
 
 # Auth-required endpoints MUST be rejected with 401/403/400, never 5xx.
-check "change-password" POST "/api/system/security/auth/change-password" \
-  "^40[013]$" '{"newPassword":"Strong$Secure9513"}'
 check "logout"         POST "/api/system/security/auth/logout" \
   "^40[013]$" '{"refreshToken":"mock"}'
 check "sessions"       GET  "/api/system/security/auth/sessions" "^40[013]$"

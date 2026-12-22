@@ -25,6 +25,9 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 - Package metadata: copyright, release-notes link and `EnablePackageValidation` for all packages; DPoP/FAPI tags and a clearer description for `NikaNats.Sentinel.AspNetCore`.
 - The release workflow accepts `-preview.N` versions from a tag with the same suffix, without the penetration test, FAPI, DAST and load evidence. Package READMEs and `SECURITY.md` say so. Stable releases need every check they needed before.
 
+### Removed
+- Identity-provider administration that Keycloak already offers: `POST /auth/token-exchange`, `POST /auth/change-password`, `DELETE /auth/account`, the social federation configurator (`AddSocialFederation`, `SocialFederationOptions`), `IIdentityProvider`, `IIdentityRegistry`, `IIdentityFederationProvider`, `IUserProfileManager`, `ITokenExchangeService`, `IPasswordStrengthValidator` with `PasswordPolicyOptions`, and `IAuthRevocationService.DeleteAccountAsync`. Use Keycloak's standard token exchange, Account API and Admin API. Nothing was published to NuGet, so this is not a breaking change for released versions.
+
 ### Changed
 - SD-JWT key binding no longer lists EdDSA or OKP holder keys as accepted. They could never verify, because the token handler has no OKP key support; such presentations are now rejected with a clear message instead of a signature failure.
 - Benchmarks run in-process, so they work on .NET 11 (BenchmarkDotNet 0.15.8 could not build an out-of-process project for `net11.0`); the SD-JWT benchmark no longer crashes in setup.

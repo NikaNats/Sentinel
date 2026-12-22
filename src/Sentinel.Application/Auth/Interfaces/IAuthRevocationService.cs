@@ -16,5 +16,4 @@ public interface IAuthRevocationService
     Task<bool> RevokeSessionAsync(string subjectId, string sessionId, CancellationToken ct);
     Task<bool> RevokeCurrentSessionAsync(string refreshToken, CancellationToken ct);
     Task<bool> RevokeAllSessionsAsync(string subjectId, CancellationToken ct);
-    Task<bool> DeleteAccountAsync(string subjectId, CancellationToken ct);
 }

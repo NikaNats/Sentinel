@@ -94,15 +94,6 @@ public sealed class KeycloakAdminTokenRetryTests : IDisposable
     }
 
     [Fact]
-    public async Task AccountDeletionRetriesOnceWithAFreshTokenAfter401()
-    {
-        var (service, _) = Create(bearer => RejectFirstToken(bearer, HttpStatusCode.NoContent));
-
-        (await service.DeleteAccountAsync("alice", Ct)).Should().BeTrue();
-        _adminAuthorizations.Should().Equal("admin-token-1", "admin-token-2");
-    }
-
-    [Fact]
     public async Task PersistentUnauthorizedIsReportedAsFailureAfterExactlyOneRetry()
     {
         var (service, _) = Create(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));

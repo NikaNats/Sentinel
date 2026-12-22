@@ -36,7 +36,6 @@ using Sentinel.Redis.Extensions;
 using Sentinel.Sample.MinimalApi;
 using Sentinel.Sample.MinimalApi.Endpoints;
 using Sentinel.SdJwt;
-using Sentinel.Security.Abstractions.Identity;
 using Sentinel.Security.Abstractions.SSF;
 using IPNetwork = System.Net.IPNetwork;
 using ISsfEventProcessor = Sentinel.Security.Abstractions.SSF.ISsfEventProcessor;

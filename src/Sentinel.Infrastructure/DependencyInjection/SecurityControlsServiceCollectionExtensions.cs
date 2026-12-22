@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Sentinel.Application.Auth.Interfaces;
 using Sentinel.Application.Auth.Options;
@@ -14,12 +14,6 @@ public static class SecurityControlsServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
-
-        // 1. Register password policy options and validator
-        services.Configure<PasswordPolicyOptions>(
-            configuration.GetSection(PasswordPolicyOptions.SectionName));
-
-        services.AddSingleton<IPasswordStrengthValidator, EnterprisePasswordStrengthValidator>();
 
         // 2. Validate CAPTCHA options at startup (Fail-Fast)
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<CaptchaOptions>, CaptchaAnnotations>());

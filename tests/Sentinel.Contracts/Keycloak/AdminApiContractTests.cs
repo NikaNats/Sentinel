@@ -21,36 +21,6 @@ public sealed class AdminApiContractTests(KeycloakContractFixture fixture)
 {
     private readonly KeycloakContractFixture _fixture = fixture;
 
-    [Fact(DisplayName = "CONTRACT: GET /users returns schema-valid user representations")]
-    public async Task AdminApi_GetUsers_ReturnsExpectedUserSchema()
-    {
-        var response = await _fixture.SendAdminAsync(HttpMethod.Get, "/users", cancellationToken: TestContext.Current.CancellationToken);
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var content = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var document = JsonDocument.Parse(content);
-
-        document.RootElement.ValueKind.Should().Be(JsonValueKind.Array, "GET /users must return a JSON array");
-
-        if (document.RootElement.GetArrayLength() > 0)
-        {
-            var schema = EmbeddedResourceReader.Read("admin-user.schema.json");
-            foreach (var user in document.RootElement.EnumerateArray())
-            {
-                var result = SchemaValidator.Validate(schema, user.GetRawText());
-                result.IsValid.Should().BeTrue(
-                    $"user drifted from the pinned schema:{Environment.NewLine}{string.Join(Environment.NewLine, result.Errors)}");
-            }
-        }
-        else
-        {
-            // The fixture provisions contract-user on boot; an empty list means
-            // discoverability contract changed (user listing MUST include direct grants users).
-            document.RootElement.GetArrayLength().Should().BeGreaterThan(0,
-                "contract user must be findable via GET /users");
-        }
-    }
-
     [Fact(DisplayName = "CONTRACT: user sessions describe id/start/lastAccess/ipAddress")]
     public async Task AdminApi_GetUserSessions_ReturnsExpectedSessionSchema()
     {
@@ -73,39 +43,6 @@ public sealed class AdminApiContractTests(KeycloakContractFixture fixture)
             session.TryGetProperty(field, out _).Should().BeTrue(
                 $"session MUST contain '{field}' (KeycloakAuthRevocationService depends on it)");
         }
-    }
-
-    [Fact(DisplayName = "CONTRACT: POST /users returns 201 + Location header")]
-    public async Task AdminApi_CreateUser_Returns201WithLocationHeader()
-    {
-        var username = $"contract-test-{Guid.NewGuid():N}";
-        var response = await _fixture.SendAdminAsync(HttpMethod.Post, "/users", UserPayload(username), cancellationToken: TestContext.Current.CancellationToken);
-
-        response.StatusCode.Should().Be(HttpStatusCode.Created, "POST /users must return 201");
-        response.Headers.Location.Should().NotBeNull("Location header MUST carry the new user URL");
-        response.Headers.Location!.ToString().Should().Contain("/users/", "Location must point at the user resource");
-    }
-
-    [Fact(DisplayName = "CONTRACT: DELETE /users/{id} returns 204 No Content")]
-    public async Task AdminApi_DeleteUser_Returns204NoContent()
-    {
-        var userId = await CreateUserReturningIdAsync();
-
-        var response = await _fixture.SendAdminAsync(HttpMethod.Delete, $"/users/{userId}", cancellationToken: TestContext.Current.CancellationToken);
-
-        response.StatusCode.Should().Be(HttpStatusCode.NoContent,
-            "KeycloakUserService.DeleteUserAsync depends on 204");
-    }
-
-    [Fact(DisplayName = "CONTRACT: identity providers endpoint returns an array")]
-    public async Task AdminApi_GetIdentityProviders_ReturnsArray()
-    {
-        var response = await _fixture.SendAdminAsync(HttpMethod.Get, "/identity-provider/instances", cancellationToken: TestContext.Current.CancellationToken);
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        document.RootElement.ValueKind.Should().Be(JsonValueKind.Array,
-            "KeycloakFederationService depends on an array");
     }
 
     [Fact(DisplayName = "CONTRACT: admin API rejects anonymous requests with 401")]

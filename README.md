@@ -10,7 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2675f9" alt="Apache License 2.0"></a>
 </p>
 
-**Sentinel is a set of security libraries for ASP.NET Core APIs on .NET 10 (LTS) and .NET 11.** Your identity provider signs users in and issues tokens. Sentinel runs inside your API and checks requests before they reach your endpoints.
+**Sentinel is a set of security libraries for ASP.NET Core APIs on .NET 10 (LTS) and .NET 11.** Your identity provider (for example Keycloak) signs users in and issues DPoP-bound tokens. Sentinel runs inside your API, where the provider cannot, and checks requests before they reach your endpoints. It does not duplicate account management, token exchange or user administration: leave those to the provider.
 
 ![The client gets a token from its identity provider. Sentinel checks each request inside ASP.NET Core and shares state across API replicas through Redis.](docs/assets/brand/request-flow.svg)
 

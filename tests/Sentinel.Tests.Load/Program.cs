@@ -163,18 +163,12 @@ app.MapGet("/healthz", () => TypedResults.Ok(new HealthResponse("ok", DateTimeOf
 app.MapPost("/api/system/security/auth/refresh",
         (RefreshRequest request) => TypedResults.Ok(new RefreshResponse("mock-access-token", "mock-refresh-token")))
     .AllowAnonymous();
-app.MapPost("/api/system/security/auth/change-password", (ChangePasswordRequest request) => TypedResults.NoContent())
-    .RequireAuthorization();
 app.MapPost("/api/system/security/auth/logout", (RevokeRequest request) => TypedResults.NoContent())
     .RequireAuthorization();
 app.MapGet("/api/system/security/auth/sessions", () => TypedResults.Ok(Array.Empty<object>())).RequireAuthorization();
 app.MapDelete("/api/system/security/auth/sessions/{sessionId}", (string sessionId) => TypedResults.NoContent())
     .RequireAuthorization();
 app.MapPost("/api/system/security/auth/logout-all", () => TypedResults.NoContent()).RequireAuthorization();
-app.MapDelete("/api/system/security/auth/account", () => TypedResults.NoContent()).RequireAuthorization();
-app.MapPost("/api/system/security/auth/token-exchange",
-    (TokenExchangeRequest request) => TypedResults.Ok(new TokenExchangeResponse("mock-access-token",
-        "mock-refresh-token", "Bearer", 3600, "openid profile"))).AllowAnonymous();
 app.MapPost("/api/system/security/auth/backchannel-logout", () => TypedResults.Ok()).AllowAnonymous();
 app.MapPost("/api/system/security/ssf/events", () => TypedResults.Accepted("/api/system/security/ssf/events"))
     .RequireAuthorization();

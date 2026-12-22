@@ -19,10 +19,8 @@
 | `SdJwt` | `SdJwtOptions` | Host responsibility (constant declared) | SD-JWT feature flag |
 | `SessionManagement` | `SessionManagementOptions` | `AddSentinelSessionManagement(configure)` + startup validator | Session lifetime policy |
 | `SessionBlacklist` | `SessionBlacklistOptions` | Host responsibility (constant declared) | Blacklist key prefix/TTL |
-| `Sentinel:Security:PasswordPolicy` | `PasswordPolicyOptions` | `SecurityControlsServiceCollectionExtensions` | Password strength |
 | `Sentinel:Security:Captcha` | `CaptchaOptions` | `SecurityControlsServiceCollectionExtensions` (`.Bind` + annotations) | Turnstile captcha |
 | `Sentinel:Rar` | `RarValidationOptions` | `AddRarValidation(configuration)` | RAR matcher policy |
-| `SocialFederation` | `SocialFederationOptions` | `KeycloakModuleBuilderExtensions` | Social IdP federation |
 | `Registration` | `RegistrationOptions` | `SentinelModuleBuilderExtensions` | Email verification base URL |
 | `Kestrel:CertificateReloader` | `KestrelCertificateReloaderOptions` | `AddKestrelCertificateReloader(configuration)` (activated only when `:Path` exists) | TLS reload on file change (directory watcher, debounced) and options change |
 | `FeatureFlags:Auth` | raw `IConfiguration` reads | `TokenValidationService` (`JtiReplayEnforcement`), host (`DpopFlow`) | Feature toggles |
@@ -140,18 +138,6 @@ Options-change reload (`IOptionsMonitor.OnChange` → volatile state swap). Refe
 | `SdJwtVerificationOptions.AllowedClockSkewSeconds` | `0` (sample host sets `60`) | strict by default |
 | `SdJwtVerificationOptions.AllowedDisclosureHashAlgorithms` | `["sha-256"]` | RFC 9901 per source annotation |
 
-### 2.11 `Sentinel:Security:PasswordPolicy` (`PasswordPolicyOptions`)
-
-| Key | Default | Sample host override |
-|---|---|---|
-| `MinimumLength` | `12` | 12 |
-| `MaximumLength` | `128` | 128 |
-| `RequireUppercase` / `RequireLowercase` / `RequireDigit` / `RequireNonAlphanumeric` | `true` ×4 | same |
-| `MinimumEntropyBits` | `60.0` | `50.0` |
-| `CustomBlacklist` | `[]` | `[]` |
-
-Enforced by `EnterprisePasswordStrengthValidator` (character-class checks + entropy estimate; property-based tests in `PasswordStrengthPropertyTests`).
-
 ### 2.12 `Sentinel:Security:Captcha` (`CaptchaOptions`)
 
 | Key | Default | Validation |
@@ -237,7 +223,7 @@ DPoP__AllowedAlgorithms__1=ES256
 | `SecurityInvariantsStartupFilter` (non-Development) | `InMemoryIdempotencyStore` registered/absent; EF-backed `IDpopNonceStore`/`IJtiReplayCache` | **process refuses to start** with "CRITICAL SECURITY INVARIANT VIOLATED" messages |
 | `SessionManagementOptionsValidator` | non-positive lifetimes | fail-fast |
 | `AcrRankingOptions.Validate` | empty/duplicate ranks | `InvalidOperationException` |
-| Captcha/PasswordPolicy data annotations | missing `[Required]`, range violations | options validation failure |
+| Captcha data annotations | missing `[Required]`, range violations | options validation failure |
 
 ## 4. Reference `appsettings.json` (published host baseline)
 

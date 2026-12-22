@@ -8,7 +8,6 @@ namespace Sentinel.Application;
 ///     Supports source-generated JSON serialization for Native AOT compatibility.
 /// </summary>
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
-[JsonSerializable(typeof(TokenExchangeResult))]
 [JsonSerializable(typeof(UserSessionInfo))]
 [JsonSerializable(typeof(IReadOnlyCollection<UserSessionInfo>))]
 [JsonSerializable(typeof(Dictionary<string, object>))]

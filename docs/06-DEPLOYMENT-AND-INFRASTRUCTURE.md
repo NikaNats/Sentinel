@@ -101,7 +101,7 @@ Realm `sentinel` (`infra/keycloak/realms/sentinel.json`, imported by compose/Hel
 
 A dedicated DAST realm (`sentinel-dast.json`) isolates scanner traffic (client `sentinel-dast-scanner` with a realm-local secret used only inside the ephemeral DAST stack). Conformance profile: `infra/keycloak/fapi2-conformance-profile.json`; provisioning scripts `infra/keycloak/scripts/provision-fapi-conformance-clients.sh` and `apply-browser-flow-bindings.sh`; enforcement rationale in `docs/KEYCLOAK_FAPI_ENFORCEMENT.md`; OIDF conformance runbook `docs/OIDF_FAPI_CONFORMANCE_RUNBOOK.md` with a self-hosted conformance proxy stack (`infra/fapi-conformance/` — docker-compose + nginx TLS front + `generate-fapi-certs.sh`).
 
-Sentinel consumes Keycloak through: JWKS/OIDC discovery (JwtBearer `ConfigurationManager`, `RequireHttps=true`), token refresh/exchange/revocation services, Admin REST (`KeycloakAdminTokenProvider` + `KeycloakAdminAuthHandler` + `KeycloakAdminCircuitBreakerHandler`), UMA permission endpoint (`KeycloakUmaPermissionService`), social federation configurator (`SocialFederationConfiguratorHostedService`), and outbound DPoP proofs (`KeycloakDpopProofFactory`).
+Sentinel consumes Keycloak through: JWKS/OIDC discovery (JwtBearer `ConfigurationManager`, `RequireHttps=true`), token refresh and session revocation services, Admin REST (`KeycloakAdminTokenProvider` + `KeycloakAdminAuthHandler` + `KeycloakAdminCircuitBreakerHandler`), UMA permission endpoint (`KeycloakUmaPermissionService`), and outbound DPoP proofs (`KeycloakDpopProofFactory`).
 
 ## 6. Observability Stack (`infra/observability/`)
 

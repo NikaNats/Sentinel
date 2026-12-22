@@ -17,28 +17,6 @@
         "security": []
       }
     },
-    "/api/system/security/auth/account": {
-      "delete": {
-        "parameters": [
-          {
-            "in": "header",
-            "name": "Idempotency-Key"
-          }
-        ],
-        "requestRequired": [],
-        "responses": [
-          "204",
-          "401",
-          "409",
-          "500",
-          "503"
-        ],
-        "security": [
-          "BearerAuth",
-          "DPoPProof"
-        ]
-      }
-    },
     "/api/system/security/auth/backchannel-logout": {
       "post": {
         "parameters": [],
@@ -48,31 +26,6 @@
           "400"
         ],
         "security": []
-      }
-    },
-    "/api/system/security/auth/change-password": {
-      "post": {
-        "parameters": [
-          {
-            "in": "header",
-            "name": "Idempotency-Key"
-          }
-        ],
-        "requestRequired": [
-          "newPassword"
-        ],
-        "responses": [
-          "204",
-          "400",
-          "401",
-          "409",
-          "500",
-          "503"
-        ],
-        "security": [
-          "BearerAuth",
-          "DPoPProof"
-        ]
       }
     },
     "/api/system/security/auth/logout": {
@@ -179,27 +132,6 @@
           "BearerAuth",
           "DPoPProof"
         ]
-      }
-    },
-    "/api/system/security/auth/token-exchange": {
-      "post": {
-        "parameters": [
-          {
-            "in": "header",
-            "name": "DPoP"
-          }
-        ],
-        "requestRequired": [
-          "codeVerifier",
-          "externalToken",
-          "providerName"
-        ],
-        "responses": [
-          "200",
-          "400",
-          "401"
-        ],
-        "security": []
       }
     },
     "/api/system/security/ssf/events": {

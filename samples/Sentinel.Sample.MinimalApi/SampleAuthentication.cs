@@ -8,7 +8,6 @@ using Microsoft.IdentityModel.Tokens;
 using Sentinel.Application.Auth.Interfaces;
 using Sentinel.AspNetCore.Authentication;
 using Sentinel.Keycloak.Services;
-using Sentinel.Security.Abstractions.Identity;
 
 namespace Sentinel.Sample.MinimalApi;
 
@@ -149,8 +148,7 @@ internal static class SampleAuthentication
         string[] clients =
         [
             "keycloak-admin", nameof(IUmaPermissionService), nameof(ITokenRefreshService),
-            nameof(ITokenExchangeService), nameof(IIdentityRegistry), nameof(IUserProfileManager),
-            nameof(IIdentityFederationProvider), nameof(IAuthRevocationService), nameof(KeycloakConfigurationManager)
+            nameof(IAuthRevocationService), nameof(KeycloakConfigurationManager)
         ];
         foreach (var name in clients)
             builder.Services.AddHttpClient(name).ConfigurePrimaryHttpMessageHandler(tls13HandlerFactory);

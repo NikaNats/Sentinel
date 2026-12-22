@@ -1,4 +1,4 @@
-﻿using Microsoft.OpenApi;
+using Microsoft.OpenApi;
 using Sentinel.Contracts.Shared;
 
 namespace Sentinel.Contracts.OpenApi;
@@ -20,7 +20,6 @@ public sealed class SecuritySchemeContractTests(OpenApiContractFixture fixture)
         "/healthz",
         "/api/system/security/auth/refresh",
         "/api/system/security/auth/backchannel-logout",
-        "/api/system/security/auth/token-exchange",
         "/api/system/security/ssf/events"
     ];
 

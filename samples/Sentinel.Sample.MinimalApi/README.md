@@ -380,7 +380,6 @@ This sample proves compliance with modern security standards:
 | **7231** | HTTP Semantics | `Location` header on 201 Created |
 | **6750** | Bearer Tokens | Authorization header validation |
 | **7807** | Problem Details | Error responses structure |
-| **8693** | Token Exchange | `/v1/auth/token-exchange` |
 | **8936** | Shared Signals | `/v1/ssf/events` |
 | **9110** | Idempotent Requests | `Idempotency-Key` deduplication (Redis) |
 | **9396** | Rich Auth Requests | `authorization_details` claim validation |

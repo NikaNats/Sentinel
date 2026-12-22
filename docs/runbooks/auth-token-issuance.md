@@ -13,7 +13,6 @@ Restore secure token issuance and acceptance for protected Sentinel routes witho
 Use this runbook when one or more conditions are observed:
 
 1. clients cannot obtain access tokens from issuer
-2. token-exchange requests begin failing unexpectedly
 3. protected endpoint authentication failure rate spikes after deployment or key rotation
 4. issuer/signature validation failures increase abnormally
 
@@ -115,10 +114,9 @@ Security requirement: do not disable signature, issuer, or audience checks.
 Run in sequence:
 
 1. acquire fresh token from issuer
-2. execute token-exchange flow if enabled
-3. call protected endpoint with valid DPoP proof
-4. attempt replay and confirm rejection
-5. trigger nonce challenge and confirm successful retry with fresh nonce
+2. call protected endpoint with valid DPoP proof
+3. attempt replay and confirm rejection
+4. trigger nonce challenge and confirm successful retry with fresh nonce
 
 ## 11. SSF Session Revocation Validation
 
