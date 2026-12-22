@@ -15,6 +15,9 @@ Sentinel is the API-side half of a sender-constrained setup: proof validation, s
 
 ## Next: wider adoption
 
+- **Migration mode.** Let an existing Bearer API move to DPoP in stages: accept tokens that carry no `cnf` binding while counting each one in telemetry, and keep refusing any token that is bound (`cnf.jkt`) when it arrives without a valid proof. Off by default; the counter shows when the last Bearer client has moved. Auth0's SDK offers the same idea (allowed, required, disabled), and it is the main missing step for teams that cannot switch every client at once.
+- **Lead with sessions, not proofs.** DPoP proof validation is now offered by Microsoft, Duende and Auth0. Revoking a session on every replica at once, enforcing step-up per endpoint and receiving SSF/CAEP events are what the others do not ship, so the README, the package description and the demo should lead with them.
+
 - Qualify hosted issuers end to end: Microsoft Entra ID, Auth0 and Okta. Keycloak and node-oidc-provider already run in CI.
 - Evaluate `Microsoft.IdentityModel.Dpop` as the proof validator inside Sentinel, so that the project maintains only the pipeline, stores and session logic.
 - End-to-end benchmarks over TLS with Redis, next to the in-process numbers in `docs/performance.md`.
