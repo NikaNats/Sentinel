@@ -82,10 +82,16 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
     failed = False
     try:
         run(*compose, "up", "-d", "api1", "api2", "api3", "issuer")
+        # "sid": Keycloak sends one logout token per session it notifies. "subject": tokens name only the user.
+        # Failed trials stay in the results of either profile. Only the profile we recommend decides the exit code.
         try:
-            client("trials", str(options.trials))
+            client("trials", str(options.trials), "sid")
         except subprocess.CalledProcessError:
-            failed = True  # failed trials stay in results.json
+            print("Profile 'sid' had failed trials. See results-sid.json.")
+        try:
+            client("trials", str(options.trials), "subject")
+        except subprocess.CalledProcessError:
+            failed = True
         # Outages. These record what happens; they do not assert that it is good.
         for step in (
             lambda: client("prepare"),

@@ -41,16 +41,17 @@ jobs:
       - name: Summarize
         if: always()
         run: |
-          if [ -f revocation-results/results.json ]; then
-            python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json
-          r = json.load(open("revocation-results/results.json"))["summary"]
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib
           print("### Revocation across three replicas")
-          print("```json")
-          print(json.dumps(r, indent=2))
-          print("```")
+          for name in ("sid", "subject"):
+              path = pathlib.Path("revocation-results") / f"results-{name}.json"
+              if path.exists():
+                  print(f"**Profile {name}**")
+                  print("```json")
+                  print(json.dumps(json.load(open(path))["summary"], indent=2))
+                  print("```")
           PY
-          fi
 
       - name: Upload results
         if: always()

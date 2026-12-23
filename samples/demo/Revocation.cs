@@ -25,7 +25,10 @@ await WaitForStackAsync();
 switch (mode)
 {
     case "trials":
-        await TrialsAsync(args.Length > 1 ? int.Parse(args[1]) : 100);
+        // "sid": Keycloak sends session-specific logout tokens. "subject": it sends tokens that name only the user.
+        var profile = args.Length > 2 ? args[2] : "subject";
+        await SetSessionRequiredAsync(profile == "sid");
+        await TrialsAsync(args.Length > 1 ? int.Parse(args[1]) : 100, profile);
         break;
     case "prepare":
         await PrepareAsync();
@@ -222,7 +225,27 @@ async Task<HttpStatusCode> AdminLogoutAsync(string username, (string Bearer, str
     return done.StatusCode;
 }
 
-async Task TrialsAsync(int count)
+async Task SetSessionRequiredAsync(bool required)
+{
+    var (bearer, _) = await AdminUserAsync("alice");
+    using var find = new HttpRequestMessage(HttpMethod.Get, "https://issuer:8443/admin/realms/demo/clients?clientId=browser");
+    find.Headers.Authorization = new("Bearer", bearer);
+    using var found = await http.SendAsync(find, ct);
+    found.EnsureSuccessStatusCode();
+    var clients = System.Text.Json.Nodes.JsonNode.Parse(await found.Content.ReadAsStringAsync(ct))!.AsArray();
+    var client = clients[0]!.AsObject();
+    client["attributes"]!["backchannel.logout.session.required"] = required ? "true" : "false";
+    using var update = new HttpRequestMessage(HttpMethod.Put, $"https://issuer:8443/admin/realms/demo/clients/{client["id"]}")
+    {
+        Content = new StringContent(client.ToJsonString(), Encoding.UTF8, "application/json")
+    };
+    update.Headers.Authorization = new("Bearer", bearer);
+    using var done = await http.SendAsync(update, ct);
+    done.EnsureSuccessStatusCode();
+    Console.WriteLine($"Profile: back-channel logout session required = {required}");
+}
+
+async Task TrialsAsync(int count, string profile)
 {
     var bob = await LoginAsync("bob");
     var trials = new List<Trial>();
@@ -280,7 +303,7 @@ async Task TrialsAsync(int count)
         Challenge = trials.Select(t => t.Challenge).FirstOrDefault(c => c is not null),
         Notes = "Times run from just before the admin logout request. Trials that failed stay in the list."
     };
-    await File.WriteAllTextAsync("/out/results.json", JsonSerializer.Serialize(new { summary, trials }, json), ct);
+    await File.WriteAllTextAsync($"/out/results-{profile}.json", JsonSerializer.Serialize(new { summary = new { Profile = profile, summary }, trials }, json), ct);
     Console.WriteLine(JsonSerializer.Serialize(summary, json));
     Environment.ExitCode = failed.Count == 0 ? 0 : 1;
 }

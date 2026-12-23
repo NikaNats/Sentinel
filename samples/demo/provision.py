@@ -57,7 +57,7 @@ def provision(root, run, openssl, hosts=("issuer", "api", "cache"), revocation=F
                 email=f"{name}@example.test", firstName=name.title(), lastName="Demo",
                 credentials=[dict(type="password", value=user_password, temporary=False)]))
         realm["users"].append(dict(username="service-account-admin", enabled=True, serviceAccountClientId="admin",
-            clientRoles={"realm-management": ["manage-users", "view-users"]}))
+            clientRoles={"realm-management": ["manage-users", "view-users", "manage-clients"]}))
     (root / "issuer/demo-realm.json").write_text(json.dumps(realm))
     password = secrets.token_hex(32)
     (root / "cache/redis.conf").write_text(
