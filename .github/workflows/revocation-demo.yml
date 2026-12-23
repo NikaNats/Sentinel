@@ -36,7 +36,7 @@ jobs:
           global-json-file: global.json
 
       - name: Run the demo
-        run: python3 samples/demo/revocation.py --trials 10 --results revocation-results
+        run: python3 samples/demo/revocation.py --trials 100 --results revocation-results
 
       - name: Summarize
         if: always()

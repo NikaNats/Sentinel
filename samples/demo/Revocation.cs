@@ -400,7 +400,11 @@ async Task PrepareAsync()
 async Task ProbeAsync(string label)
 {
     var state = await LoadStateAsync();
-    await AppendAsync($"outage-{label}", new { Alice = await StatusesAsync(state["alice"]), Bob = await StatusesAsync(state["bob"]) });
+    await AppendAsync($"outage-{label}", new
+    {
+        Alice = await StatusesAsync(state["alice"]),
+        Bob = state.TryGetValue("bob", out var bob) ? await StatusesAsync(bob) : null
+    });
 }
 
 async Task PollRecoveryAsync()
