@@ -383,7 +383,7 @@ This sample proves compliance with modern security standards:
 | **8936** | Shared Signals | `/v1/ssf/events` |
 | **9110** | Idempotent Requests | `Idempotency-Key` deduplication (Redis) |
 | **9396** | Rich Auth Requests | `authorization_details` claim validation |
-| **9413** | Backchannel Logout | `/v1/auth/backchannel-logout` |
+| **OIDC BCL 1.0** | Backchannel Logout | `/v1/auth/backchannel-logout` |
 | **9449** | DPoP | `DPoP` header binding (OAuth 2.0 proof) |
 
 ---

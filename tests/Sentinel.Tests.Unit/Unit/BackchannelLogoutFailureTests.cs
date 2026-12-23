@@ -107,7 +107,7 @@ public sealed class BackchannelLogoutFailureTests : IAsyncDisposable
 
         var context = await PostAsync();
 
-        context.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
+        context.Response.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         _blacklist.VerifyNoOtherCalls();
     }
 

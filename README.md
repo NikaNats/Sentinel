@@ -72,6 +72,12 @@ app.Run();
 
 The default and fallback policies require DPoP. For an existing Bearer API, [migrate clients in stages](docs/nuget-adoption.md#migrate-a-bearer-api) and preserve your application’s authorization rules.
 
+To make a logout at Keycloak reject the session on every replica, map the receiver and register it as the back-channel logout URL of the Keycloak client that holds the user's session (its Client ID must equal `Sentinel:Audience`; a separate front-end client needs another route, explained in the guide). See [revoke sessions when a user logs out](src/README.nuget.md#revoke-sessions-when-a-user-logs-out).
+
+```csharp
+app.MapSentinelBackchannelLogout();   // POST /v1/auth/backchannel-logout
+```
+
 <details>
 <summary>How Sentinel handles a repeated DPoP proof</summary>
 
