@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Sentinel.AspNetCore.Authentication;
 using Sentinel.DPoP.Extensions;
@@ -75,7 +76,10 @@ public static class SentinelResourceServerExtensions
         services.AddSentinelDPoP(builder.Configuration);
         services.AddSentinelAspNetCore().AddAll().ConfigureAcrRanking();
         services.AddSentinelLogoutTokenValidation();
-        services.AddSentinelHostBridges();
+        // Only the session-blacklist bridge: the endpoint that receives a back-channel logout needs it, while the
+        // revocation and SSF bridges of AddSentinelHostBridges depend on services this host does not register.
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<Sentinel.Application.Common.Abstractions.ISessionBlacklistCache, SessionBlacklistCacheBridge>();
         services.PostConfigure<DPoPOptions>(options => options.RequireNonce = true);
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddSentinelJwtBearer(authority, audience, options =>

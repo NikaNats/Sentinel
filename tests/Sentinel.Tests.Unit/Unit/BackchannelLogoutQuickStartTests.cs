@@ -28,10 +28,10 @@ public sealed class BackchannelLogoutQuickStartTests
     private const string LogoutUrl = "https://api.example/v1/auth/backchannel-logout";
 
     private static async Task<(WebApplication App, Mock<ISessionBlacklistCache> Blacklist, ECDsaSecurityKey Key, ECDsa Signing)>
-        StartAsync(CancellationToken ct)
+        StartAsync(CancellationToken ct, string environment = "Production")
     {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
-        builder.WebHost.UseTestServer().UseDefaultServiceProvider(o => o.ValidateScopes = true);
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
+        builder.WebHost.UseTestServer().UseDefaultServiceProvider(o => { o.ValidateScopes = true; o.ValidateOnBuild = true; });
         var config = builder.Configuration;
         config["Sentinel:Authority"] = Issuer;
         config["Sentinel:Audience"] = "api";
@@ -102,6 +102,17 @@ public sealed class BackchannelLogoutQuickStartTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         blacklist.Verify(b => b.BlacklistSessionAsync("session-1", It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task DevelopmentHostStartsWithEveryRegistrationValidated()
+    {
+        // The packaged quick start runs in Development, where the container validates every registration
+        // when the host is built. Registrations whose dependencies this host lacks would stop it from starting.
+        var ct = TestContext.Current.CancellationToken;
+        var (app, _, _, signing) = await StartAsync(ct, "Development");
+        await using var _ = app;
+        using var __ = signing;
     }
 
     [Theory]
