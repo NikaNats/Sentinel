@@ -18,6 +18,7 @@ var ct = timeout.Token;
 var password = File.ReadAllText("/client/password");
 using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
 var json = new JsonSerializerOptions { WriteIndented = true };
+var nonceRetries = 0L;
 Directory.CreateDirectory("/out");
 
 await WaitForStackAsync();
@@ -153,6 +154,7 @@ async Task<(HttpStatusCode Status, string Challenge)> GetAsync(Session session, 
             var challenge = response.Headers.WwwAuthenticate.ToString();
             if (response.StatusCode == HttpStatusCode.Unauthorized && challenge.Contains("use_dpop_nonce", StringComparison.Ordinal) && attempt < 8)
             {
+                Interlocked.Increment(ref nonceRetries);
                 await Task.Delay(20, ct);
                 continue;
             }
@@ -203,6 +205,7 @@ async Task TrialsAsync(int count)
     {
         try
         {
+            var retriesBefore = Interlocked.Read(ref nonceRetries);
             var alice = await LoginAsync("alice");
             var initial = (await StatusesAsync(alice)).All(s => s == 200) && (await StatusesAsync(bob)).All(s => s == 200);
             var acknowledged = false;
@@ -215,13 +218,15 @@ async Task TrialsAsync(int count)
             var bobOk = (await StatusesAsync(bob)).All(s => s == 200);
             var relogin = await LoginAsync("alice");
             var reloginOk = (await StatusesAsync(relogin)).All(s => s == 200);
+            Console.WriteLine($"trial {n}: initial={initial} admin={(int)logoutStatus} revoked_ms=[{string.Join(", ", observed.Select(o => o.Ms?.ToString("F0") ?? "none"))}] ok_after_ack={observed.Sum(o => o.OkAfterAck)} bob={bobOk} relogin={reloginOk}");
             trials.Add(new Trial(n, initial, (int)logoutStatus, adminMs, observed.Select(o => o.Ms).ToArray(),
                 observed.Select(o => o.OkAfterAck).ToArray(), observed.Select(o => o.Challenge).FirstOrDefault(c => c is not null),
-                bobOk, reloginOk, null));
+                bobOk, reloginOk, null, Interlocked.Read(ref nonceRetries) - retriesBefore));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            trials.Add(new Trial(n, false, 0, 0, [], [], null, false, false, ex.GetType().Name + ": " + ex.Message));
+            Console.WriteLine($"trial {n}: {ex.GetType().Name}: {ex.Message}");
+            trials.Add(new Trial(n, false, 0, 0, [], [], null, false, false, ex.GetType().Name + ": " + ex.Message, 0));
         }
     }
 
@@ -236,6 +241,9 @@ async Task TrialsAsync(int count)
         Trials = trials.Count,
         Failed = failed.Count,
         OkAfterAcknowledgement = trials.Sum(t => t.OkAfterAck.Sum()),
+        // Requests answered with use_dpop_nonce and sent again. The nonce store keeps one single-use nonce per
+        // proof key, so parallel first requests with one key to several replicas take turns.
+        NonceRetries = Interlocked.Read(ref nonceRetries),
         PerReplicaMs = new { P50 = Percentile(all, .5), P95 = Percentile(all, .95), Max = all.Length == 0 ? double.NaN : all[^1] },
         AllReplicasMs = new { P50 = Percentile(slowest, .5), P95 = Percentile(slowest, .95), Max = slowest.Length == 0 ? double.NaN : slowest[^1] },
         Challenge = trials.Select(t => t.Challenge).FirstOrDefault(c => c is not null),
@@ -367,7 +375,7 @@ async Task ReceiverLogoutAsync()
 }
 
 record Trial(int N, bool InitialOk, int AdminStatus, double AdminMs, double?[] RevokedMs, int[] OkAfterAck,
-    string? Challenge, bool BobOk, bool ReloginOk, string? Error);
+    string? Challenge, bool BobOk, bool ReloginOk, string? Error, long NonceRetries);
 
 record SavedSession(string User, string Key, string Token);
 
