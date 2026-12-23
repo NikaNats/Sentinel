@@ -131,6 +131,58 @@ public sealed class BackchannelLogoutFailureTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task SubOnlyLogoutIsAnchoredToTheLogoutTokenIssueTimeSoAReplayCannotRevokeALaterLogin()
+    {
+        var subjects = new Mock<ISubjectRevocationStore>();
+        await using var app = BuildApp(subjects.Object);
+        var loggedOutAt = DateTimeOffset.UtcNow.AddMinutes(-10);
+        _validator.Setup(x => x.ValidateAsync("signed-logout-token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutTokenClaims(null, "user-42", loggedOutAt));
+
+        var context = await PostAsync(app);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
+        subjects.Verify(x => x.RevokeTokensIssuedBeforeAsync("user-42", loggedOutAt,
+            It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task EveryOutcomeIsCountedSeparatelySoARejectedLogoutIsNotMistakenForARevokedOne()
+    {
+        var results = new System.Collections.Concurrent.ConcurrentBag<string>();
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Name == "auth.backchannel_logout.requests")
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+        {
+            foreach (var tag in tags)
+            {
+                results.Add((string)tag.Value!);
+            }
+        });
+        listener.Start();
+
+        _validator.Setup(x => x.ValidateAsync("signed-logout-token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutTokenClaims("sid-1", null));
+        await PostAsync();
+        _validator.Setup(x => x.ValidateAsync("signed-logout-token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((LogoutTokenClaims?)null);
+        await PostAsync();
+        _validator.Setup(x => x.ValidateAsync("signed-logout-token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutTokenClaims("sid-2", null));
+        _blacklist.Setup(x => x.BlacklistSessionAsync("sid-2", It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new SessionBlacklistUnavailableException("blacklist store is down"));
+        await PostAsync();
+
+        results.Should().Contain(["accepted", "rejected", "store_failure"]);
+    }
+
+    [Fact]
     public async Task SubOnlyLogoutWithoutASubjectStoreIsRejectedSoItIsNotSilentlyLost()
     {
         _validator.Setup(x => x.ValidateAsync("signed-logout-token", It.IsAny<CancellationToken>()))

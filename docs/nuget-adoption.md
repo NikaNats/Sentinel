@@ -95,6 +95,18 @@ Reuse the client and serialize calls per proof key. The example retries one GET 
 | 403 | Check the endpoint policy, scopes, tenant and assurance requirement. |
 | 503 | Check TLS, Redis availability and failover. Preserve replay and revocation state during recovery. |
 
+### Parallel requests with one proof key
+
+When `RequireNonce` is on (the default in the quick-start host), Sentinel keeps one single-use nonce for each proof key (JWK thumbprint) in Redis. The server hands out the next nonce in every response, and a request that uses a nonce consumes it. Two requests that carry the same key at the same moment, to one API or to several replicas, therefore compete for the same nonce. The loser receives `401` with `error="use_dpop_nonce"` and a fresh `DPoP-Nonce` header. RFC 9449 allows this, and the client has to sign the request again with the new nonce.
+
+What to do in a client that makes parallel calls with one key, such as a single-page app:
+
+- Retry on `use_dpop_nonce`, with the nonce from the response, a few times and not only once. The rule "retry once" in the API reference is enough for sequential calls.
+- Send calls that share a key one after another when that is cheap, for example the first call after a login.
+- Do not treat this 401 as a revoked or expired session. Read the `error` value first.
+
+In a three-replica test with one key, serial calls needed no retries, while three tasks that polled in parallel needed more than a hundred per trial. Nonce handling is unchanged for now; if a pilot team finds this a blocker, the options to weigh are several valid nonces per key or a short reuse window, each of which has a security cost.
+
 ### Startup error codes
 
 `builder.AddSentinel()` and `app.UseSentinel()` stop the host with a coded message instead of starting with an unsafe configuration.

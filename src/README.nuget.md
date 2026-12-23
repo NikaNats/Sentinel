@@ -114,12 +114,14 @@ builder.Services.AddSentinelSsfTokenValidation(issuer: keycloak["Authority"]!, a
 A revoked session is rejected on the next request of every API replica that shares the Redis state. To receive the logout from Keycloak, map the receiver:
 
 ```csharp
+using Sentinel.AspNetCore.Endpoints;
+
 app.MapSentinelBackchannelLogout();   // POST /v1/auth/backchannel-logout
 ```
 
 Keycloak sends a logout token only to the clients that took part in the user's session, and sets the token's `aud` to that client's ID. Sentinel accepts a logout token whose `aud` is `Sentinel:Audience`, so the client that holds the session must have that ID. Register the public URL of the endpoint, for example `https://api.example/v1/auth/backchannel-logout`, as that client's **Backchannel logout URL** and turn on **Backchannel logout session required**. When a user logs out or an administrator ends the session, Keycloak posts a signed logout token. Sentinel checks the signature, issuer, audience and events claim, and refuses a token with a `nonce`. A token without `sid` revokes every token that the user was issued up to that moment.
 
-If a separate front-end client signs the user in, its logout token carries that client's ID and Sentinel ignores it. In that case revoke from your own code with `ISessionBlacklistCache.BlacklistSessionAsync`, or use Shared Signals events. Test the setup against your realm before you rely on it.
+If a separate front-end client signs the user in, its logout token carries that client's ID. Set `Sentinel:Logout:Audience` to that Client ID and Sentinel accepts logout tokens addressed to it. The setting applies to logout tokens only; access tokens must still carry `Sentinel:Audience`. A logout token that Sentinel cannot validate is answered with 400, so the failure shows in the Keycloak logs. Test the setup against your realm before you rely on it.
 
 ## Production checklist
 

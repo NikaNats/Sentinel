@@ -9,6 +9,7 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 - `version.json` is `1.0.0-preview.1`. `docs/releasing-preview.md` lists what was verified locally and what the account owner must set up before the first publication.
 
 ### Added
+- `Sentinel:Logout:Audience` sets the audience that back-channel logout tokens must carry, for hosts where the client that holds the session differs from `Sentinel:Audience`. It does not widen the audiences accepted for access tokens.
 - `MapSentinelBackchannelLogout()` maps only the back-channel logout receiver. `AddSentinel()` now registers the logout-token validator and the session-blacklist bridge it needs; before, a quick-start host had no working receiver.
 - The README now leads with session protection for Keycloak-backed APIs.
 - Migration mode, off by default: `Sentinel:Migration:AllowUnboundBearer=true` accepts `Authorization: Bearer` for tokens that carry no `cnf` claim, so a Bearer API can move clients to DPoP in stages. Tokens with a `cnf` claim are always refused as Bearer. Each accepted request increments the `auth.bearer.unbound_accepted` counter; switch the mode off when it stays at zero. New startup code SNT009.
@@ -35,6 +36,8 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 - Identity-provider administration that Keycloak already offers: `POST /auth/token-exchange`, `POST /auth/change-password`, `DELETE /auth/account`, the social federation configurator (`AddSocialFederation`, `SocialFederationOptions`), `IIdentityProvider`, `IIdentityRegistry`, `IIdentityFederationProvider`, `IUserProfileManager`, `ITokenExchangeService`, `IPasswordStrengthValidator` with `PasswordPolicyOptions`, and `IAuthRevocationService.DeleteAccountAsync`. Use Keycloak's standard token exchange, Account API and Admin API. Nothing was published to NuGet, so this is not a breaking change for released versions.
 
 ### Changed
+- Documented that parallel requests with one DPoP proof key compete for one single-use nonce and may receive `use_dpop_nonce` more than once; the guidance is in `docs/nuget-adoption.md`. Nonce behavior is unchanged.
+- A back-channel logout that names only a subject revokes the tokens issued before the logout token's `iat`, not before the time the request arrived, so a repeated delivery cannot revoke a session that started after the logout.
 - `POST {prefix}/auth/backchannel-logout` answers 400 for a logout token that fails validation and for a logout that failed unexpectedly, as OIDC Back-Channel Logout 1.0 section 2.8 requires. It used to answer 200, which made a failed revocation look like a success to the identity provider. A revocation-store outage still answers 503.
 - Documentation, comments and tests cite OpenID Connect Back-Channel Logout 1.0 instead of RFC 9413, which covers a different subject.
 - SD-JWT key binding no longer lists EdDSA or OKP holder keys as accepted. They could never verify, because the token handler has no OKP key support; such presentations are now rejected with a clear message instead of a signature failure.

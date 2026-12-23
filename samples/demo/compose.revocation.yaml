@@ -1,0 +1,61 @@
+# Keycloak, TLS Redis and three API replicas on one disposable internal network. Started by revocation.py.
+x-api: &api
+  image: mcr.microsoft.com/dotnet/aspnet:11.0
+  depends_on: [cache]
+  user: "1654"
+  command: [dotnet, /app/DemoApi.dll]
+  working_dir: /app
+  environment: &api-env
+    SSL_CERT_FILE: /ca.pem
+    ASPNETCORE_URLS: https://+:8443
+    # Keycloak addresses the logout token to the browser client, which holds the session.
+    Sentinel__Logout__Audience: browser
+  restart: "no"
+
+services:
+  issuer:
+    image: quay.io/keycloak/keycloak:26.6.4@sha256:0aae0de7fca85525f727d3354df17896092de8bb26ae4c12d89c77e5df8cbce4
+    command: [start-dev, --import-realm, --hostname=https://issuer:8443, --http-enabled=false, --https-certificate-file=/issuer/cert.pem, --https-certificate-key-file=/issuer/key.pem]
+    environment:
+      KC_TRUSTSTORE_PATHS: /ca.pem
+      KC_LOG_LEVEL: info,org.keycloak.services.managers.ResourceAdminManager:debug,org.keycloak.services.managers.AuthenticationManager:debug
+    volumes:
+      - ./issuer:/issuer:ro
+      - ./issuer/demo-realm.json:/opt/keycloak/data/import/demo-realm.json:ro
+      - ./ca.pem:/ca.pem:ro
+  cache:
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: [redis-server, /cache/redis.conf]
+    volumes: [./cache:/cache:ro]
+  api1:
+    <<: *api
+    environment:
+      <<: *api-env
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /api/cert.pem
+      ASPNETCORE_Kestrel__Certificates__Default__KeyPath: /api/key.pem
+    volumes: [./published:/app:ro, ./api1:/api:ro, ./ca.pem:/ca.pem:ro]
+  api2:
+    <<: *api
+    environment:
+      <<: *api-env
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /api/cert.pem
+      ASPNETCORE_Kestrel__Certificates__Default__KeyPath: /api/key.pem
+    volumes: [./published:/app:ro, ./api2:/api:ro, ./ca.pem:/ca.pem:ro]
+  api3:
+    <<: *api
+    environment:
+      <<: *api-env
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /api/cert.pem
+      ASPNETCORE_Kestrel__Certificates__Default__KeyPath: /api/key.pem
+    volumes: [./published:/app:ro, ./api3:/api:ro, ./ca.pem:/ca.pem:ro]
+  client:
+    image: mcr.microsoft.com/dotnet/aspnet:11.0
+    user: "1654"
+    depends_on: [issuer, api1, api2, api3]
+    command: [dotnet, /app/Probe.dll, trials]
+    environment:
+      SSL_CERT_FILE: /ca.pem
+    volumes: [./probe:/app:ro, ./client:/client:ro, ./out:/out, ./ca.pem:/ca.pem:ro]
+networks:
+  default:
+    internal: true

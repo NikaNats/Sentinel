@@ -5,11 +5,11 @@ import secrets
 import subprocess
 
 
-def provision(root, run, openssl):
+def provision(root, run, openssl, hosts=("issuer", "api", "cache"), revocation=False):
     run(openssl, "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", "1",
         "-keyout", "ca.key", "-out", "ca.pem", "-subj", "/CN=Disposable Demo CA",
         "-addext", "basicConstraints=critical,CA:TRUE")
-    for host in ("issuer", "api", "cache"):
+    for host in hosts:
         folder = root / host
         folder.mkdir(exist_ok=True)
         (root / "extensions").write_text(f"subjectAltName=DNS:{host}\nextendedKeyUsage=serverAuth\n")
@@ -42,6 +42,22 @@ def provision(root, run, openssl):
     realm["users"] = [dict(username="demo", firstName="Demo", lastName="User",
         email="demo@example.test", emailVerified=True, enabled=True,
         credentials=[dict(type="password", value=user_password, temporary=False)])]
+    if revocation:
+        # Scenario of revocation.py: two users, an admin service account, and back-channel logout for the browser
+        # client, delivered to api1 only so that the other replicas can only learn about it through Redis.
+        realm["accessTokenLifespan"] = 900
+        realm["clients"][1]["attributes"].update({
+            "backchannel.logout.url": "https://api1:8443/v1/auth/backchannel-logout",
+            "backchannel.logout.session.required": "true",
+            "backchannel.logout.revoke.offline.tokens": "false"})
+        realm["clients"].append(dict(clientId="admin", secret=secret, serviceAccountsEnabled=True,
+            standardFlowEnabled=False, directAccessGrantsEnabled=False))
+        for name in ("alice", "bob"):
+            realm["users"].append(dict(username=name, enabled=True, emailVerified=True,
+                email=f"{name}@example.test", firstName=name.title(), lastName="Demo",
+                credentials=[dict(type="password", value=user_password, temporary=False)]))
+        realm["users"].append(dict(username="service-account-admin", enabled=True, serviceAccountClientId="admin",
+            clientRoles={"realm-management": ["manage-users", "view-users", "manage-clients"]}))
     (root / "issuer/demo-realm.json").write_text(json.dumps(realm))
     password = secrets.token_hex(32)
     (root / "cache/redis.conf").write_text(
