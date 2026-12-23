@@ -41,6 +41,14 @@ public static class AuthTelemetry
         description: "Number of DPoP validation failures");
 
     /// <summary>
+    /// Counter: Requests authenticated with an unbound Bearer token while the migration mode
+    /// (<c>Sentinel:Migration:AllowUnboundBearer</c>) is on. When it stays at zero, the mode can be switched off.
+    /// </summary>
+    public static readonly Counter<long> UnboundBearerAccepted = Meter.CreateCounter<long>(
+        "auth.bearer.unbound_accepted",
+        description: "Number of requests accepted with an unbound Bearer token during DPoP migration");
+
+    /// <summary>
     /// Counter: Token replay attempts (JTI duplicates).
     /// </summary>
     public static readonly Counter<long> TokenReplays = Meter.CreateCounter<long>(

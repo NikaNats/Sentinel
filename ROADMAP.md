@@ -15,6 +15,9 @@ Sentinel is the API-side half of a sender-constrained setup: proof validation, s
 
 ## Next: wider adoption
 
+- ~~Migration mode~~ done: `Sentinel:Migration:AllowUnboundBearer` accepts Bearer only for tokens without `cnf`, with a usage counter. See the [migration guide](docs/nuget-adoption.md#move-clients-in-stages-migration-mode).
+- **Lead with sessions, not proofs.** DPoP proof validation is now offered by Microsoft, Duende and Auth0. Revoking a session on every replica at once, enforcing step-up per endpoint and receiving SSF/CAEP events are what the others do not ship, so the README, the package description and the demo should lead with them.
+
 - Qualify hosted issuers end to end: Microsoft Entra ID, Auth0 and Okta. Keycloak and node-oidc-provider already run in CI.
 - Evaluate `Microsoft.IdentityModel.Dpop` as the proof validator inside Sentinel, so that the project maintains only the pipeline, stores and session logic.
 - End-to-end benchmarks over TLS with Redis, next to the in-process numbers in `docs/performance.md`.

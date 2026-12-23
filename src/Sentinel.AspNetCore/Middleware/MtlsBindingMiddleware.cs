@@ -22,6 +22,9 @@ internal sealed class MtlsBindingMiddleware
     private const string ClientAuthOid = "1.3.6.1.5.5.7.3.2"; // Client Authentication EKU
     private const string DpopJktItemKey = "dpop.jkt";
 
+    /// <summary>Set by the migration-mode token handler after it accepted a token that carries no <c>cnf</c> claim.</summary>
+    internal const string UnboundBearerAcceptedItemKey = "sentinel.migration.unbound_bearer";
+
     // Structured logging delegates for zero-allocation logging on hot paths
     private static readonly Action<ILogger, string, Exception?> LogMtlsWarning =
         LoggerMessage.Define<string>(LogLevel.Warning, new EventId(3001, "MtlsWarning"), "mTLS warning: {Reason}");
@@ -76,6 +79,15 @@ internal sealed class MtlsBindingMiddleware
                 return;
             }
 
+            await _next(context).ConfigureAwait(false);
+            return;
+        }
+
+        // Migration mode: the token handler accepted a Bearer token that has no cnf claim at all.
+        // Tokens with any cnf claim never reach this branch (they are rejected as Bearer upstream).
+        if (context.Items.ContainsKey(UnboundBearerAcceptedItemKey) &&
+            string.IsNullOrWhiteSpace(context.User.FindFirst("cnf")?.Value))
+        {
             await _next(context).ConfigureAwait(false);
             return;
         }

@@ -18,6 +18,8 @@ namespace Sentinel.AspNetCore.Extensions;
 /// <summary>Configures a single-issuer DPoP resource server backed by Redis.</summary>
 public static class SentinelResourceServerExtensions
 {
+    private const string MigrationBearerAttemptItemKey = "sentinel.migration.bearer_attempt";
+
     /// <summary>Registers authentication, authorization and shared replay and revocation stores.</summary>
     public static WebApplicationBuilder AddSentinel(this WebApplicationBuilder builder)
     {
@@ -53,6 +55,13 @@ public static class SentinelResourceServerExtensions
             throw new InvalidOperationException("SNT003 Sentinel:Redis:EndPoint requires comma-separated hosts with optional ports from 1 to 65535. Put credentials in Sentinel:Redis:Password.");
         }
 
+        var allowUnboundBearer = false;
+        var migrationValue = section.GetSection("Migration")["AllowUnboundBearer"];
+        if (migrationValue is not null && !bool.TryParse(migrationValue, out allowUnboundBearer))
+        {
+            throw new InvalidOperationException("SNT009 Sentinel:Migration:AllowUnboundBearer must be true or false.");
+        }
+
         _ = Required(redis, "Password");
         if (!bool.TryParse(redis["UseSsl"], out var tls) || !tls)
         {
@@ -73,6 +82,24 @@ public static class SentinelResourceServerExtensions
                 var receive = options.Events.OnMessageReceived;
                 options.Events.OnMessageReceived = context =>
                 {
+                    var headers = context.Request.Headers;
+                    if (allowUnboundBearer && headers.Authorization.Count == 1 && headers["DPoP"].Count == 0 &&
+                        headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Migration mode: only Bearer requests without any DPoP header. The token is
+                        // checked in OnTokenValidated, which refuses every token that carries a cnf claim.
+                        var bearer = headers.Authorization.ToString()["Bearer ".Length..].Trim();
+                        if (bearer.Length == 0)
+                        {
+                            context.NoResult();
+                            return Task.CompletedTask;
+                        }
+
+                        context.Token = bearer;
+                        context.HttpContext.Items[MigrationBearerAttemptItemKey] = true;
+                        return Task.CompletedTask;
+                    }
+
                     if (!context.HttpContext.Items.ContainsKey("dpop.jkt") ||
                         context.Request.Headers.Authorization.Count != 1 ||
                         !context.Request.Headers.Authorization.ToString().StartsWith("DPoP ", StringComparison.OrdinalIgnoreCase) ||
@@ -83,6 +110,33 @@ public static class SentinelResourceServerExtensions
                     }
 
                     return receive(context);
+                };
+
+                var validated = options.Events.OnTokenValidated;
+                options.Events.OnTokenValidated = async context =>
+                {
+                    if (!context.HttpContext.Items.ContainsKey(MigrationBearerAttemptItemKey))
+                    {
+                        await validated(context);
+                        return;
+                    }
+
+                    // A sender-constrained token must never work as plain Bearer: that would undo DPoP.
+                    var constrained = context.SecurityToken is not Microsoft.IdentityModel.JsonWebTokens.JsonWebToken jwt ||
+                                      jwt.Claims.Any(c => c.Type == "cnf") ||
+                                      context.Principal?.FindFirst("cnf") is not null;
+                    if (constrained)
+                    {
+                        context.Fail(new SentinelTokenRejectedException("Sender-constrained tokens must be sent with DPoP."));
+                        return;
+                    }
+
+                    await validated(context);
+                    if (context.Result?.Failure is null)
+                    {
+                        context.HttpContext.Items[Sentinel.AspNetCore.Middleware.MtlsBindingMiddleware.UnboundBearerAcceptedItemKey] = true;
+                        AuthTelemetry.UnboundBearerAccepted.Add(1);
+                    }
                 };
             });
 
