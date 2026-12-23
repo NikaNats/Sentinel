@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Sentinel contributors. Licensed under the Apache License, Version 2.0.
 #
-# Sentinel - Security header baseline (Constitution §III.5 / PLAN-0001 §4.5).
+# Sentinel - Security header baseline (Constitution §III.5).
 # Verifies the exact hardened header set from
 # src/Sentinel.AspNetCore/Middleware/SecurityHeadersMiddleware.cs is present
 # AND that version-leaking headers are absent. Runs against /healthz
@@ -11,7 +11,7 @@ info:
   name: Sentinel - Security header baseline
   author: sentinel-sec
   severity: medium
-  description: Asserts the hardened security header set from PLAN-0001 §4.5 is present and version banners are absent.
+  description: Asserts the hardened security header set (Constitution §III.5) is present and version banners are absent.
   reference:
     - https://owasp.org/www-project-secure-headers/
   tags: sentinel,headers,security

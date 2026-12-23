@@ -65,7 +65,7 @@ configuration; the DAST realm keeps `rpId localhost` and no client binding.
 | `webAuthnPolicySignatureAlgorithms` | `"ES256,RS256"` | **comma-separated string** — arrays fail import (`Cannot deserialize value of type java.lang.String from Array value`) |
 | `webAuthnPolicyAttestationConveyancePreference` | `direct` | MDS3-validatable attestation (FR-10) |
 | `webAuthnPolicyAuthenticatorAttachment` | `cross-platform` | AAL3-appropriate |
-| `webAuthnPolicyRequireResidentKey` | `required` | valid values are `required/preferred/discouraged` (PLAN-0001's `"Yes"` is invalid) |
+| `webAuthnPolicyRequireResidentKey` | `required` | valid values are `required/preferred/discouraged` (`"Yes"` from an earlier plan is invalid) |
 | `webAuthnPolicyUserVerificationRequirement` | `required` | FR-09 |
 | `webAuthnPolicyCreateTimeout` | `300` | seconds |
 | `webAuthnPolicyAvoidSameAuthenticatorRegister` | `false` | |

@@ -167,7 +167,7 @@ From `Directory.Build.props`:
 
 ## 5. Delivery Artifacts & Spec Provenance
 
-- Specification: `.specify/specs/SPEC-0001-auth-token-issuance.md`; plan `.specify/plans/PLAN-0001-auth-implementation.md`; tasks `.specify/tasks/TASK-0001-auth-implementation.md`; governance constitution `.specify/memory/constitution.md`.
+- Governance constitution: `.specify/memory/constitution.md`. The original token-issuance spec, plan and task list were removed together with the issuance code; they remain in git history.
 - Machine-readable API contract: `docs/OPENAPI_3_1.yaml` (`info.version: 2026-08-20`, title "Sentinel API Contract (Framework + Reference Host)"), with a committed baseline `tests/Sentinel.Contracts/OpenApi/Baselines/v1-baseline.json` and a generator `scripts/generate_openapi_baseline.py`.
 - Container: built from `samples/Sentinel.Sample.MinimalApi/Dockerfile` (the repository's test-harness image). The current `security-pipeline.yml` release job is `publish-nuget`; it publishes and archives NuGet packages with package SBOM/provenance steps. No current `security-pipeline.yml` container-image publishing or signing job is present, so image publication, scanning, signing, and SBOM attachment remain unverified here.
 - Helm chart: `infra/helm/sentinel` (default image repository `ghcr.io/nikanats/sentinel-api`).
