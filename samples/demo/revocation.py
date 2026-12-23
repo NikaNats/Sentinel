@@ -109,9 +109,11 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
         # The artifact is not always reachable, so show what matters for a missed logout in the job log too.
         keep = ("logout", "backchannel", "back-channel", "revocation", "blacklist", "warn", "fail", "error")
         shown = [line.rstrip() for line in (root / "out/containers.log").read_text(errors="replace").splitlines()
-                 if any(word in line.lower() for word in keep)]
+                 if any(word in line.lower() for word in keep) and not line.lstrip().startswith(("at ", "..."))
+                 and "Authorization failed" not in line and "Request starting" not in line
+                 and "Executing endpoint" not in line and "Executed endpoint" not in line]
         print("--- issuer and api1 lines about logout ---")
-        print("\n".join(line[:400] for line in shown[:150]))
+        print("\n".join(line[:300] for line in shown[:600]))
         run(*compose, "down", "-v", "--timeout", "5")
         results.mkdir(parents=True, exist_ok=True)
         for item in out.iterdir():
