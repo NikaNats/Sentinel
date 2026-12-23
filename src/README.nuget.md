@@ -18,7 +18,8 @@ with the key that was used to obtain the token. Disable automatic redirects.
 
 | Package | Purpose |
 |---|---|
-| `NikaNats.Sentinel.AspNetCore` | Middleware, JwtBearer wiring, endpoints and filters (start here) |
+| `NikaNats.Sentinel` | Start here. No code of its own: installs `NikaNats.Sentinel.AspNetCore` |
+| `NikaNats.Sentinel.AspNetCore` | Middleware, JwtBearer wiring, endpoints and filters |
 | `NikaNats.Sentinel.DPoP` | DPoP proof validator and RFC 7638 thumbprints |
 | `NikaNats.Sentinel.Redis` | Production nonce, `jti` replay and session-blacklist stores |
 | `NikaNats.Sentinel.Keycloak` | Keycloak token refresh, exchange, revocation and admin clients |
@@ -33,7 +34,7 @@ with the key that was used to obtain the token. Disable automatic redirects.
 Use a new .NET 10 or .NET 11 ASP.NET Core API with one HTTPS OIDC issuer and a TLS-enabled Redis instance.
 
 ```bash
-dotnet add package NikaNats.Sentinel.AspNetCore
+dotnet add package NikaNats.Sentinel
 ```
 
 In Program.cs use the following setup.
