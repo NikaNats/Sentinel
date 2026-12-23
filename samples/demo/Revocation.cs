@@ -164,7 +164,7 @@ async Task<HttpStatusCode> AdminLogoutAsync(string username)
     using var tokenResponse = await http.PostAsync(tokenUrl, new FormUrlEncodedContent(new Dictionary<string, string>
     {
         ["grant_type"] = "client_credentials", ["client_id"] = "admin",
-        ["client_secret"] = File.ReadAllText("/client/admin-secret")
+        ["client_secret"] = File.ReadAllText("/client/secret")
     }), ct);
     tokenResponse.EnsureSuccessStatusCode();
     using var tokenBody = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync(ct));

@@ -8,7 +8,6 @@ Without a package directory the packages are built from this checkout. Everythin
 a development Keycloak realm with synthetic users, a Redis with a generated password. Docker exposes no ports.
 """
 import argparse
-import json
 import os
 from pathlib import Path
 import secrets
@@ -67,37 +66,8 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
     shutil.copy(here / "Revocation.cs", probe)
     shutil.copy(here.parent / "DpopClient/DpopGet.cs", probe)
     run("dotnet", "publish", "Probe", "-c", "Release", "-o", "probe")
-    provision(root, run, openssl, hosts=("issuer", "api1", "api2", "api3", "cache"))
-
-    # Realm changes for this scenario: two users, an admin service account, and back-channel logout for the
-    # browser client, delivered to api1 only so that the other replicas can only learn about it through Redis.
-    realm_file = root / "issuer/demo-realm.json"
-    realm = json.loads(realm_file.read_text())
-    password = (root / "client/password").read_text()
-    admin_secret = secrets.token_hex(32)
-    (root / "client/admin-secret").write_text(admin_secret)
-    realm["accessTokenLifespan"] = 900
-    browser = next(c for c in realm["clients"] if c["clientId"] == "browser")
-    browser["attributes"].update({
-        "backchannel.logout.url": "https://api1:8443/v1/auth/backchannel-logout",
-        "backchannel.logout.session.required": "true",
-        "backchannel.logout.revoke.offline.tokens": "false"})
-    realm["clients"].append(dict(clientId="admin", secret=admin_secret, serviceAccountsEnabled=True,
-                                 standardFlowEnabled=False, directAccessGrantsEnabled=False))
-    for name in ("alice", "bob"):
-        realm["users"].append(dict(username=name, firstName=name.title(), lastName="Demo",
-            email=f"{name}@example.test", emailVerified=True, enabled=True,
-            credentials=[dict(type="password", value=password, temporary=False)]))
-    realm["users"].append(dict(username="service-account-admin", enabled=True, serviceAccountClientId="admin",
-        clientRoles={"realm-management": ["manage-users", "view-users"]}))
-    realm_file.write_text(json.dumps(realm))
-
-    settings_file = root / "api/settings.json"
-    settings = json.loads(settings_file.read_text())
-    # Keycloak addresses the logout token to the browser client, which holds the session.
-    settings["Sentinel"]["Logout"] = {"Audience": "browser"}
-    settings_file.write_text(json.dumps(settings))
-    shutil.copy(settings_file, root / "published/appsettings.json")
+    provision(root, run, openssl, hosts=("issuer", "api1", "api2", "api3", "cache"), revocation=True)
+    shutil.copy(root / "api/settings.json", root / "published/appsettings.json")
     out = root / "out"
     out.mkdir()
     out.chmod(0o777)

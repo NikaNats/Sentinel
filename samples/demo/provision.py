@@ -5,7 +5,7 @@ import secrets
 import subprocess
 
 
-def provision(root, run, openssl, hosts=("issuer", "api", "cache")):
+def provision(root, run, openssl, hosts=("issuer", "api", "cache"), revocation=False):
     run(openssl, "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", "1",
         "-keyout", "ca.key", "-out", "ca.pem", "-subj", "/CN=Disposable Demo CA",
         "-addext", "basicConstraints=critical,CA:TRUE")
@@ -42,15 +42,35 @@ def provision(root, run, openssl, hosts=("issuer", "api", "cache")):
     realm["users"] = [dict(username="demo", firstName="Demo", lastName="User",
         email="demo@example.test", emailVerified=True, enabled=True,
         credentials=[dict(type="password", value=user_password, temporary=False)])]
+    if revocation:
+        # Scenario of revocation.py: two users, an admin service account, and back-channel logout for the browser
+        # client, delivered to api1 only so that the other replicas can only learn about it through Redis.
+        realm["accessTokenLifespan"] = 900
+        realm["clients"][1]["attributes"].update({
+            "backchannel.logout.url": "https://api1:8443/v1/auth/backchannel-logout",
+            "backchannel.logout.session.required": "true",
+            "backchannel.logout.revoke.offline.tokens": "false"})
+        realm["clients"].append(dict(clientId="admin", secret=secret, serviceAccountsEnabled=True,
+            standardFlowEnabled=False, directAccessGrantsEnabled=False))
+        for name in ("alice", "bob"):
+            realm["users"].append(dict(username=name, enabled=True, emailVerified=True,
+                email=f"{name}@example.test", firstName=name.title(), lastName="Demo",
+                credentials=[dict(type="password", value=user_password, temporary=False)]))
+        realm["users"].append(dict(username="service-account-admin", enabled=True, serviceAccountClientId="admin",
+            clientRoles={"realm-management": ["manage-users", "view-users"]}))
     (root / "issuer/demo-realm.json").write_text(json.dumps(realm))
     password = secrets.token_hex(32)
     (root / "cache/redis.conf").write_text(
         "port 0\ntls-port 6379\ntls-auth-clients no\ntls-cert-file /cache/cert.pem\n"
         f"tls-key-file /cache/key.pem\ntls-ca-cert-file /cache/cert.pem\nrequirepass {password}\n")
-    (root / "api/settings.json").write_text(json.dumps({"Sentinel": dict(
+    sentinel = dict(
         Authority="https://issuer:8443/realms/demo", Audience="api",
         PrivacyPepper=base64.b64encode(secrets.token_bytes(32)).decode(),
-        Redis=dict(EndPoint="cache:6379", Password=password, UseSsl=True, KeyPrefix="demo:"))}))
+        Redis=dict(EndPoint="cache:6379", Password=password, UseSsl=True, KeyPrefix="demo:"))
+    if revocation:
+        # Keycloak addresses the logout token to the browser client, which holds the session.
+        sentinel["Logout"] = dict(Audience="browser")
+    (root / "api/settings.json").write_text(json.dumps({"Sentinel": sentinel}))
 
 
 if __name__ == "__main__":
