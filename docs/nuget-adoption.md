@@ -107,6 +107,21 @@ What to do in a client that makes parallel calls with one key, such as a single-
 
 In a three-replica test with one key, serial calls needed no retries, while three tasks that polled in parallel needed more than a hundred per trial. Nonce handling is unchanged for now; if a pilot team finds this a blocker, the options to weigh are several valid nonces per key or a short reuse window, each of which has a security cost.
 
+### Missed logouts and outages
+
+Revocation depends on two things: the logout event reaching a replica, and Redis holding what that replica stored. The three-replica demo (`samples/demo/revocation.py`, workflow "Three replicas, one logout") measures both failures. It records what happens; it does not claim the result is good.
+
+**A logout event that never arrives.** Keycloak sends each back-channel logout once and does not retry. With the receiver stopped, Keycloak logged `KC-SERVICES0057 ... UnknownHostException`, and the other replicas kept accepting the revoked session for the whole 10 s test window. Nothing replays the event afterward. The access token stays valid until its `exp`.
+
+- *Who notices.* Sentinel cannot see a request that never arrived. Keycloak's server log is the first signal (`KC-SERVICES0057` for the logout URL). Sentinel counts what does arrive in `auth.backchannel_logout.requests`, tagged `accepted`, `rejected`, `store_failure` or `error`. Alert on a `store_failure` or `error` count above zero, and compare accepted logouts with the logouts you expect.
+- *How the state is recovered.* Keep the access-token lifetime short, because that bounds a missed event. For a user whose logout was missed, revoke the subject directly with `ISubjectRevocationStore.RevokeTokensIssuedBeforeAsync` once a replica is healthy, from an operator tool you control. Asking Keycloak to log the user out again does nothing for sessions it has already ended.
+- *When traffic may return.* A restarted replica reads the same Redis, so it needs no catch-up and can take traffic as soon as it is healthy. In the demo, after `api1` restarted, all three replicas still accepted the user whose logout was missed, which shows that a restart does not recover the event. Events missed during the outage are not replayed, so a session revoked in that window stays valid until its token expires, unless you revoke it as described above.
+- *Would a load-balanced logout address help?* The demo sends logouts to `api1` only, so stopping `api1` loses the event. Every replica reads revocations from shared Redis, so a logout that any one replica receives is enforced by all of them. Point the Keycloak client's back-channel logout URL at the load balancer or service address and one stopped replica no longer loses the event, provided the balancer stops routing to it. This is reasoning from the design and has not been measured in the demo. The gap that remains is every receiver being unreachable at once, or the balancer itself being down.
+
+**Redis unavailable.** With Redis stopped, all three replicas answered `503` on every request, for both the revoked and the other user, so protection fails closed. After Redis returned, requests were accepted again within about 2.4 s, and the revoked session stayed revoked after a normal container stop and start.
+
+REDIS_CRASH_PARAGRAPH
+
 ### Startup error codes
 
 `builder.AddSentinel()` and `app.UseSentinel()` stop the host with a coded message instead of starting with an unsafe configuration.
