@@ -244,7 +244,7 @@ curl -sk https://localhost:5260/v1/profile \
 #   DPoP-Nonce: <rotated-nonce>   ← persist and use on the NEXT request
 ```
 
-Client rules (all server-verified): one fresh `jti` per proof; sign `htm`/`htu` per request (no reuse across methods/paths); treat every `DPoP-Nonce` response header as the nonce for the next request; on 401 `use_dpop_nonce` re-sign and retry **once**; on 503 + `Retry-After` back off (infrastructure fail-closed, not a client error).
+Client rules (all server-verified): one fresh `jti` per proof; sign `htm`/`htu` per request (no reuse across methods/paths); treat every `DPoP-Nonce` response header as the nonce for the next request; on 401 `use_dpop_nonce` re-sign and retry (once for sequential calls; parallel calls with one key may need more attempts, see [parallel requests with one proof key](nuget-adoption.md#parallel-requests-with-one-proof-key)); on 503 + `Retry-After` back off (infrastructure fail-closed, not a client error).
 
 ### 6.3 Node.js minimal signer (mirrors `tests/scripts/sign-dpop-proof.mjs`)
 
