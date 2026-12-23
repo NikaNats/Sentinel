@@ -106,6 +106,12 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
     finally:
         subprocess.run([*compose, "logs", "--no-color", "issuer", "api1"], cwd=root, env=env, check=False,
                        stdout=open(root / "out/containers.log", "w"), stderr=subprocess.STDOUT)
+        # The artifact is not always reachable, so show what matters for a missed logout in the job log too.
+        keep = ("logout", "backchannel", "back-channel", "revocation", "blacklist", "warn", "fail", "error")
+        shown = [line.rstrip() for line in (root / "out/containers.log").read_text(errors="replace").splitlines()
+                 if any(word in line.lower() for word in keep)]
+        print("--- issuer and api1 lines about logout ---")
+        print("\n".join(line[:400] for line in shown[:150]))
         run(*compose, "down", "-v", "--timeout", "5")
         results.mkdir(parents=True, exist_ok=True)
         for item in out.iterdir():
