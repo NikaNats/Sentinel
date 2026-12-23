@@ -55,7 +55,7 @@ The full demo builds the packages locally, creates a temporary Keycloak realm an
 3. Register Sentinel before building the host and add its middleware before mapping routes.
 
 ```sh
-dotnet add package NikaNats.Sentinel --version "<version>"
+dotnet add package NikaNats.Sentinel.AspNetCore --version "<version>"
 ```
 
 ```csharp

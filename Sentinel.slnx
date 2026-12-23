@@ -8,7 +8,6 @@
     <Project Path="infra/dast/auth-proxy/Sentinel.Dast.AuthProxy.csproj" />
   </Folder>
   <Folder Name="/src/">
-    <Project Path="src/Sentinel/Sentinel.csproj" />
     <Project Path="src/Sentinel.Application/Sentinel.Application.csproj" />
     <Project Path="src/Sentinel.AspNetCore/Sentinel.AspNetCore.csproj" />
     <Project Path="src/Sentinel.Domain/Sentinel.Domain.csproj" />
