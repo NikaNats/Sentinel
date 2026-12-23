@@ -67,6 +67,7 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
     shutil.copy(here / "Revocation.cs", probe)
     shutil.copy(here.parent / "DpopClient/DpopGet.cs", probe)
     run("dotnet", "publish", "Probe", "-c", "Release", "-o", "probe")
+    (root / "api").mkdir()  # settings.json for all replicas; each replica has its own certificate folder
     provision(root, run, openssl, hosts=("issuer", "api1", "api2", "api3", "cache"), revocation=True)
     shutil.copy(root / "api/settings.json", root / "published/appsettings.json")
     out = root / "out"
