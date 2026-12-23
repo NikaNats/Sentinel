@@ -5,11 +5,11 @@ import secrets
 import subprocess
 
 
-def provision(root, run, openssl):
+def provision(root, run, openssl, hosts=("issuer", "api", "cache")):
     run(openssl, "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", "1",
         "-keyout", "ca.key", "-out", "ca.pem", "-subj", "/CN=Disposable Demo CA",
         "-addext", "basicConstraints=critical,CA:TRUE")
-    for host in ("issuer", "api", "cache"):
+    for host in hosts:
         folder = root / host
         folder.mkdir(exist_ok=True)
         (root / "extensions").write_text(f"subjectAltName=DNS:{host}\nextendedKeyUsage=serverAuth\n")
