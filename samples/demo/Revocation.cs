@@ -25,9 +25,11 @@ await WaitForStackAsync();
 switch (mode)
 {
     case "trials":
-        // "sid": Keycloak sends session-specific logout tokens. "subject": it sends tokens that name only the user.
-        var profile = args.Length > 2 ? args[2] : "subject";
-        await SetSessionRequiredAsync(profile == "sid");
+        // single: the admin ends one session by id, session-specific tokens (the case of the V2 plan).
+        // all-sid: the admin logs the user out everywhere, session-specific tokens.
+        // all-subject: the admin logs the user out everywhere, tokens that name only the user.
+        var profile = args.Length > 2 ? args[2] : "single";
+        await SetSessionRequiredAsync(profile != "all-subject");
         await TrialsAsync(args.Length > 1 ? int.Parse(args[1]) : 100, profile);
         break;
     case "prepare":
@@ -195,7 +197,7 @@ async Task<string[]> SessionIdsAsync(string username)
     using var response = await http.SendAsync(list, ct);
     response.EnsureSuccessStatusCode();
     using var sessions = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
-    return sessions.RootElement.EnumerateArray().Select(e => e.GetProperty("id").GetString()![..8]).ToArray();
+    return sessions.RootElement.EnumerateArray().Select(e => e.GetProperty("id").GetString()!).ToArray();
 }
 
 async Task<(string Bearer, string? Id)> AdminUserAsync(string username)
@@ -222,6 +224,15 @@ async Task<HttpStatusCode> AdminLogoutAsync(string username, (string Bearer, str
     using var logout = new HttpRequestMessage(HttpMethod.Post, $"https://issuer:8443/admin/realms/demo/users/{id}/logout");
     logout.Headers.Authorization = new("Bearer", bearer);
     using var done = await http.SendAsync(logout, ct);
+    return done.StatusCode;
+}
+
+async Task<HttpStatusCode> AdminEndSessionAsync(string sessionId, (string Bearer, string? Id)? prepared = null)
+{
+    var (bearer, _) = prepared ?? await AdminUserAsync("alice");
+    using var delete = new HttpRequestMessage(HttpMethod.Delete, $"https://issuer:8443/admin/realms/demo/sessions/{sessionId}");
+    delete.Headers.Authorization = new("Bearer", bearer);
+    using var done = await http.SendAsync(delete, ct);
     return done.StatusCode;
 }
 
@@ -254,6 +265,15 @@ async Task TrialsAsync(int count, string profile)
         try
         {
             var retriesBefore = Interlocked.Read(ref nonceRetries);
+            if (profile == "single")
+            {
+                // Exactly one session of alice: end whatever the previous trial left and wait until it is gone.
+                await AdminLogoutAsync("alice");
+                for (var wait = 0; wait < 50 && (await SessionIdsAsync("alice")).Length > 0; wait++)
+                    await Task.Delay(100, ct);
+                await Task.Delay(300, ct);
+            }
+
             var alice = await LoginAsync("alice");
             var initial = (await StatusesAsync(alice)).All(s => s == 200) && (await StatusesAsync(bob)).All(s => s == 200);
             var acknowledged = false;
@@ -262,14 +282,16 @@ async Task TrialsAsync(int count, string profile)
             var tokenSid = new JsonWebToken(alice.Token).TryGetPayloadValue("sid", out string? sidClaim) ? sidClaim![..8] : "none";
             var clock = Stopwatch.StartNew();
             var poll = PollAsync(alice, clock, () => Volatile.Read(ref acknowledged));
-            var logoutStatus = await AdminLogoutAsync("alice", admin);
+            var logoutStatus = profile == "single"
+                ? await AdminEndSessionAsync(sessionIds[0], admin)
+                : await AdminLogoutAsync("alice", admin);
             var adminMs = clock.Elapsed.TotalMilliseconds;
             Volatile.Write(ref acknowledged, true);
             var observed = await poll;
             var bobOk = (await StatusesAsync(bob)).All(s => s == 200);
             var relogin = await LoginAsync("alice");
             var reloginOk = (await StatusesAsync(relogin)).All(s => s == 200);
-            Console.WriteLine($"trial {n}: sessions=[{string.Join(",", sessionIds)}] token_sid={tokenSid} initial={initial} admin={(int)logoutStatus} revoked_ms=[{string.Join(", ", observed.Select(o => o.Ms?.ToString("F0") ?? "none"))}] ok_after_ack={observed.Sum(o => o.OkAfterAck)} bob={bobOk} relogin={reloginOk}");
+            Console.WriteLine($"trial {n}: sessions=[{string.Join(",", sessionIds.Select(i => i[..8]))}] token_sid={tokenSid} initial={initial} admin={(int)logoutStatus} revoked_ms=[{string.Join(", ", observed.Select(o => o.Ms?.ToString("F0") ?? "none"))}] ok_after_ack={observed.Sum(o => o.OkAfterAck)} bob={bobOk} relogin={reloginOk}");
             trials.Add(new Trial(n, initial, (int)logoutStatus, adminMs, observed.Select(o => o.Ms).ToArray(),
                 observed.Select(o => o.OkAfterAck).ToArray(), observed.Select(o => o.Challenge).FirstOrDefault(c => c is not null),
                 bobOk, reloginOk, null, Interlocked.Read(ref nonceRetries) - retriesBefore));

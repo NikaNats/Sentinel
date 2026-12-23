@@ -44,7 +44,7 @@ jobs:
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json, pathlib
           print("### Revocation across three replicas")
-          for name in ("sid", "subject"):
+          for name in ("single", "all-sid", "all-subject"):
               path = pathlib.Path("revocation-results") / f"results-{name}.json"
               if path.exists():
                   print(f"**Profile {name}**")

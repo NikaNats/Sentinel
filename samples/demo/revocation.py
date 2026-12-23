@@ -82,16 +82,17 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
     failed = False
     try:
         run(*compose, "up", "-d", "api1", "api2", "api3", "issuer")
-        # "sid": Keycloak sends one logout token per session it notifies. "subject": tokens name only the user.
-        # Failed trials stay in the results of either profile. Only the profile we recommend decides the exit code.
-        try:
-            client("trials", str(options.trials), "sid")
-        except subprocess.CalledProcessError:
-            print("Profile 'sid' had failed trials. See results-sid.json.")
-        try:
-            client("trials", str(options.trials), "subject")
-        except subprocess.CalledProcessError:
-            failed = True
+        # single: the admin ends one session by id. all-sid: the admin logs the user out everywhere and Keycloak sends
+        # session-specific tokens. all-subject: the same, with tokens that name only the user. Failed trials stay in
+        # the results of every profile. The exit code follows single and all-subject. all-sid is reported as a finding.
+        for profile in ("single", "all-sid", "all-subject"):
+            try:
+                client("trials", str(options.trials), profile)
+            except subprocess.CalledProcessError:
+                if profile == "all-sid":
+                    print("Profile all-sid had failed trials. See results-all-sid.json.")
+                else:
+                    failed = True
         # Outages. These record what happens; they do not assert that it is good.
         for step in (
             lambda: client("prepare"),
@@ -118,6 +119,13 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
                  if any(word in line.lower() for word in keep) and not line.lstrip().startswith(("at ", "..."))
                  and "Authorization failed" not in line and "Request starting" not in line
                  and "Executing endpoint" not in line and "Executed endpoint" not in line]
+        text = (root / "out/containers.log").read_text(errors="replace")
+        print("--- delivery counts for the whole run ---")
+        print("Keycloak sent logout requests (debug lines):", text.count("backchannel logout to: browser"))
+        print("api1 answered requests:", text.count("Request finished HTTP/1.1 POST https://api1:8443/v1/auth/backchannel-logout"))
+        print("api1 stored a revocation:", text.count("Session blacklisted via backchannel logout"),
+              "and for the whole user:", text.count("All tokens of the subject revoked"))
+        print("api1 rejected a token:", text.count("Invalid backchannel logout token received"))
         print("--- issuer and api1 lines about logout ---")
         print("\n".join(line[:300] for line in shown[:600]))
         run(*compose, "down", "-v", "--timeout", "5")
