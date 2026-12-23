@@ -76,6 +76,8 @@ public static class SentinelResourceServerExtensions
         services.AddSentinelDPoP(builder.Configuration);
         services.AddSentinelAspNetCore().AddAll().ConfigureAcrRanking();
         services.AddSentinelLogoutTokenValidation();
+        services.Configure<Sentinel.Infrastructure.Auth.LogoutTokenOptions>(options =>
+            options.Audience = section.GetSection("Logout")["Audience"]);
         // Only the session-blacklist bridge: the endpoint that receives a back-channel logout needs it, while the
         // revocation and SSF bridges of AddSentinelHostBridges depend on services this host does not register.
         services.TryAddSingleton(TimeProvider.System);

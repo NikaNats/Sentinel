@@ -131,6 +131,22 @@ public sealed class BackchannelLogoutFailureTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task SubOnlyLogoutIsAnchoredToTheLogoutTokenIssueTimeSoAReplayCannotRevokeALaterLogin()
+    {
+        var subjects = new Mock<ISubjectRevocationStore>();
+        await using var app = BuildApp(subjects.Object);
+        var loggedOutAt = DateTimeOffset.UtcNow.AddMinutes(-10);
+        _validator.Setup(x => x.ValidateAsync("signed-logout-token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutTokenClaims(null, "user-42", loggedOutAt));
+
+        var context = await PostAsync(app);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
+        subjects.Verify(x => x.RevokeTokensIssuedBeforeAsync("user-42", loggedOutAt,
+            It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task SubOnlyLogoutWithoutASubjectStoreIsRejectedSoItIsNotSilentlyLost()
     {
         _validator.Setup(x => x.ValidateAsync("signed-logout-token", It.IsAny<CancellationToken>()))

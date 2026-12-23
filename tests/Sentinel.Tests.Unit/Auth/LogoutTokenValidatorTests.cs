@@ -158,7 +158,7 @@ public sealed class LogoutTokenValidatorTests
 
         var claims = await _sut.ValidateAsync(token, CancellationToken.None);
 
-        claims.Should().Be(new LogoutTokenClaims(null, "user-42"));
+        claims.Should().BeEquivalentTo(new LogoutTokenClaims(null, "user-42"), o => o.Excluding(c => c.IssuedAt));
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public sealed class LogoutTokenValidatorTests
             }
         });
 
-        (await _sut.ValidateAsync(token, CancellationToken.None)).Should().Be(new LogoutTokenClaims("sid-1", "user-42"));
+        (await _sut.ValidateAsync(token, CancellationToken.None)).Should().BeEquivalentTo(new LogoutTokenClaims("sid-1", "user-42"), o => o.Excluding(c => c.IssuedAt));
     }
 
     [Fact]

@@ -86,8 +86,10 @@ internal static class BackchannelLogoutEndpoints
                 return TypedResults.BadRequest();
             }
 
+            // Anchor to the logout token's iat: a replayed logout then cannot revoke a session that started later.
             var now = (httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
-            await subjectRevocations.RevokeTokensIssuedBeforeAsync(claims.Subject!, now, now + ttl, ct);
+            var revokeBefore = claims.IssuedAt is { } issuedAt && issuedAt <= now ? issuedAt : now;
+            await subjectRevocations.RevokeTokensIssuedBeforeAsync(claims.Subject!, revokeBefore, now + ttl, ct);
 
             logger.LogInformation("All tokens of the subject revoked via backchannel logout.");
             return TypedResults.Ok();

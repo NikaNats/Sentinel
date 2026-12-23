@@ -5,7 +5,8 @@ namespace Sentinel.Application.Common.Abstractions;
 /// </summary>
 /// <param name="SessionId">The <c>sid</c> claim: log out this one session.</param>
 /// <param name="Subject">The <c>sub</c> claim: without <c>sid</c>, log out every session of this user.</param>
-public sealed record LogoutTokenClaims(string? SessionId, string? Subject);
+/// <param name="IssuedAt">The <c>iat</c> claim: when the identity provider ended the session, if the token states it.</param>
+public sealed record LogoutTokenClaims(string? SessionId, string? Subject, DateTimeOffset? IssuedAt = null);
 
 public interface ILogoutTokenValidator
 {

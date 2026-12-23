@@ -8,7 +8,8 @@ namespace Sentinel.Infrastructure.Auth;
 
 internal sealed class LogoutTokenValidator(
     IOptionsMonitor<JwtBearerOptions> jwtOptionsMonitor,
-    ILogger<LogoutTokenValidator> logger) : ILogoutTokenValidator
+    ILogger<LogoutTokenValidator> logger,
+    IOptions<LogoutTokenOptions>? logoutOptions = null) : ILogoutTokenValidator
 {
     private static readonly JsonWebTokenHandler TokenHandler = new();
 
@@ -23,6 +24,14 @@ internal sealed class LogoutTokenValidator(
         var validationParameters = jwtOptions.TokenValidationParameters.Clone();
         validationParameters.ValidateLifetime = true;
         validationParameters.ClockSkew = TimeSpan.Zero;
+
+        // A logout token is addressed to the client that holds the session, which need not be the API's audience.
+        // The override applies to logout tokens only; access tokens keep the API audience.
+        if (!string.IsNullOrWhiteSpace(logoutOptions?.Value.Audience))
+        {
+            validationParameters.ValidAudience = logoutOptions.Value.Audience;
+            validationParameters.ValidAudiences = null;
+        }
 
         // Hosts that configure an Authority keep the issuer's signing keys in the JwtBearer configuration
         // manager, not in TokenValidationParameters. JwtBearerHandler attaches them per request; do the same
@@ -75,6 +84,12 @@ internal sealed class LogoutTokenValidator(
             return null;
         }
 
-        return new LogoutTokenClaims(sid, sub);
+        // iat tells when the identity provider ended the session. A replayed token must not revoke a session
+        // that started after that moment, so the subject-wide revocation is anchored to it.
+        DateTimeOffset? issuedAt = jwt.IssuedAt > DateTime.UnixEpoch
+            ? new DateTimeOffset(DateTime.SpecifyKind(jwt.IssuedAt, DateTimeKind.Utc))
+            : null;
+
+        return new LogoutTokenClaims(sid, sub, issuedAt);
     }
 }

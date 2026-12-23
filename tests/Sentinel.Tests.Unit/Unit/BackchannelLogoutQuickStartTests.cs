@@ -28,7 +28,7 @@ public sealed class BackchannelLogoutQuickStartTests
     private const string LogoutUrl = "https://api.example/v1/auth/backchannel-logout";
 
     private static async Task<(WebApplication App, Mock<ISessionBlacklistCache> Blacklist, ECDsaSecurityKey Key, ECDsa Signing)>
-        StartAsync(CancellationToken ct, string environment = "Production")
+        StartAsync(CancellationToken ct, string environment = "Production", string? logoutAudience = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         builder.WebHost.UseTestServer().UseDefaultServiceProvider(o => { o.ValidateScopes = true; o.ValidateOnBuild = true; });
@@ -39,6 +39,11 @@ public sealed class BackchannelLogoutQuickStartTests
         config["Sentinel:Redis:Password"] = Guid.NewGuid().ToString("N");
         config["Sentinel:Redis:UseSsl"] = "true";
         config["Sentinel:PrivacyPepper"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        if (logoutAudience is not null)
+        {
+            config["Sentinel:Logout:Audience"] = logoutAudience;
+        }
+
         builder.AddSentinel();
 
         var signing = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -130,5 +135,24 @@ public sealed class BackchannelLogoutQuickStartTests
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         blacklist.Verify(b => b.BlacklistSessionAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("browser", HttpStatusCode.OK, 1)]
+    [InlineData("api", HttpStatusCode.BadRequest, 0)]
+    public async Task ConfiguredLogoutAudienceReplacesTheApiAudienceForLogoutTokensOnly(
+        string tokenAudience, HttpStatusCode expected, int revocations)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (app, blacklist, key, signing) = await StartAsync(ct, logoutAudience: "browser");
+        await using var _ = app;
+        using var __ = signing;
+        using var client = app.GetTestClient();
+
+        using var response = await client.PostAsync(LogoutUrl, Form(LogoutToken(key, tokenAudience)), ct);
+
+        Assert.Equal(expected, response.StatusCode);
+        blacklist.Verify(b => b.BlacklistSessionAsync("session-1", It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()),
+            revocations == 1 ? Times.Once() : Times.Never());
     }
 }
