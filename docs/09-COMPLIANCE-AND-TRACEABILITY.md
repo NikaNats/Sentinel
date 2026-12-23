@@ -141,7 +141,7 @@ Severity scale: **Info** (documented trade-off), **Low** (hardening opportunity)
 | DAST governance | `docs/PENTEST_PROGRAM.md`, `dast-release-gate.yml` |
 | Conformance evidence | `docs/OIDF_FAPI_CONFORMANCE_RUNBOOK.md`, `fapi-conformance-gate.yml` |
 | Package verification | `tests/scripts/release_packages.py`, `tests/scripts/verify_symbols.py`, `tests/scripts/verify-nuget-consumer.py` |
-| Spec-driven delivery audit trail | `.specify/specs|plans|tasks/*`, `.specify/memory/constitution.md` |
+| Governance rules for release gates | `.specify/memory/constitution.md` (the old token-issuance spec, plan and tasks are in git history) |
 
 ## 6. Auditor's Verification Path (reproduce key claims locally)
 
