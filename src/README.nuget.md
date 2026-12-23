@@ -114,6 +114,8 @@ builder.Services.AddSentinelSsfTokenValidation(issuer: keycloak["Authority"]!, a
 A revoked session is rejected on the next request of every API replica that shares the Redis state. To receive the logout from Keycloak, map the receiver:
 
 ```csharp
+using Sentinel.AspNetCore.Endpoints;
+
 app.MapSentinelBackchannelLogout();   // POST /v1/auth/backchannel-logout
 ```
 

@@ -75,6 +75,8 @@ The default and fallback policies require DPoP. For an existing Bearer API, [mig
 To make a logout at Keycloak reject the session on every replica, map the receiver and register it as the back-channel logout URL of the Keycloak client that holds the user's session (its Client ID must equal `Sentinel:Audience`; for a separate front-end client set `Sentinel:Logout:Audience` to its Client ID). See [revoke sessions when a user logs out](src/README.nuget.md#revoke-sessions-when-a-user-logs-out).
 
 ```csharp
+using Sentinel.AspNetCore.Endpoints;
+
 app.MapSentinelBackchannelLogout();   // POST /v1/auth/backchannel-logout
 ```
 

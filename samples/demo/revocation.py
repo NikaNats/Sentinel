@@ -58,7 +58,8 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
     program = root / "DemoApi/Program.cs"
     text = program.read_text()
     assert "app.Run();" in text
-    program.write_text(text.replace("app.Run();", "app.MapSentinelBackchannelLogout();\napp.Run();"))
+    program.write_text("using Sentinel.AspNetCore.Endpoints;\n" +
+                       text.replace("app.Run();", "app.MapSentinelBackchannelLogout();\napp.Run();"))
     run("dotnet", "publish", "DemoApi", "-c", "Release", "-o", "published")
     probe = root / "Probe"
     probe.mkdir()
