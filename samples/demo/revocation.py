@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
     compose = ["docker", "compose", "-p", "rev" + secrets.token_hex(6)]
 
     def client(*mode):
-        run(*compose, "run", "--rm", "--no-deps", "client", "dotnet", "/app/Probe.dll", *mode, timeout=1800)
+        run(*compose, "run", "--rm", "--no-deps", "client", "dotnet", "/app/Probe.dll", *mode, timeout=900)
 
     failed = False
     try:

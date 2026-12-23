@@ -16,7 +16,7 @@ var mode = args.Length > 0 ? args[0] : "trials";
 using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(40));
 var ct = timeout.Token;
 var password = File.ReadAllText("/client/password");
-using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
 var json = new JsonSerializerOptions { WriteIndented = true };
 Directory.CreateDirectory("/out");
 
@@ -60,7 +60,8 @@ async Task WaitForStackAsync()
         catch (HttpRequestException) { }
         await Task.Delay(1000, ct);
     }
-    foreach (var replica in replicas)
+    // In the receiver outage the first replica is stopped on purpose, so do not wait for it.
+    foreach (var replica in mode == "receiver-logout" ? replicas[1..] : replicas)
     {
         while (true)
         {
@@ -71,6 +72,7 @@ async Task WaitForStackAsync()
                     break;
             }
             catch (HttpRequestException) { }
+            catch (TaskCanceledException) when (!ct.IsCancellationRequested) { }
             await Task.Delay(1000, ct);
         }
     }
@@ -143,8 +145,20 @@ async Task<(HttpStatusCode Status, string Challenge)> GetAsync(Session session, 
         var client = session.Clients.TryGetValue(replica, out var existing)
             ? existing
             : session.Clients[replica] = new DpopGet(new Uri($"https://{replica}:8443/private"), session.Key);
-        using var response = await client.SendAsync(http, session.Token, ct);
-        return (response.StatusCode, response.Headers.WwwAuthenticate.ToString());
+        // Every replica asks for a nonce from one shared store, so concurrent first requests can invalidate each
+        // other's nonce. A nonce challenge says nothing about the session: ask again with the new nonce.
+        for (var attempt = 0; ; attempt++)
+        {
+            using var response = await client.SendAsync(http, session.Token, ct);
+            var challenge = response.Headers.WwwAuthenticate.ToString();
+            if (response.StatusCode == HttpStatusCode.Unauthorized && challenge.Contains("use_dpop_nonce", StringComparison.Ordinal) && attempt < 8)
+            {
+                await Task.Delay(20, ct);
+                continue;
+            }
+
+            return (response.StatusCode, challenge);
+        }
     }
     catch (HttpRequestException)
     {
