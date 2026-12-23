@@ -120,7 +120,7 @@ Revocation depends on two things: the logout event reaching a replica, and Redis
 
 **Redis unavailable.** With Redis stopped, all three replicas answered `503` on every request, for both the revoked and the other user, so protection fails closed. After Redis returned, requests were accepted again within about 2.4 s, and the revoked session stayed revoked after a normal container stop and start.
 
-REDIS_CRASH_PARAGRAPH
+**Redis killed without a clean shutdown.** With the demo's default Redis settings (snapshots only), a revocation stored just before `kill -9` was lost: after the restart the revoked user was accepted again on all three replicas, with the access token still valid. A normal stop does not show this, because Redis writes a snapshot on a clean shutdown. With `appendonly yes` and `appendfsync always`, the same kill kept the revocation and the user stayed revoked. Revocation and replay state are security state, so run the Redis that holds them with the append-only file on. `always` costs write latency; `everysec` can lose up to about one second of writes on a crash, which was not tested here. For a managed Redis, check that its persistence and failover settings give the same guarantee, and test a failover before relying on it. Without persistence, a Redis crash can silently un-revoke sessions until their tokens expire.
 
 ### Startup error codes
 
