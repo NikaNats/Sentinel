@@ -63,14 +63,10 @@ def provision(root, run, openssl, hosts=("issuer", "api", "cache"), revocation=F
     (root / "cache/redis.conf").write_text(
         "port 0\ntls-port 6379\ntls-auth-clients no\ntls-cert-file /cache/cert.pem\n"
         f"tls-key-file /cache/key.pem\ntls-ca-cert-file /cache/cert.pem\nrequirepass {password}\n")
-    sentinel = dict(
+    (root / "api/settings.json").write_text(json.dumps({"Sentinel": dict(
         Authority="https://issuer:8443/realms/demo", Audience="api",
         PrivacyPepper=base64.b64encode(secrets.token_bytes(32)).decode(),
-        Redis=dict(EndPoint="cache:6379", Password=password, UseSsl=True, KeyPrefix="demo:"))
-    if revocation:
-        # Keycloak addresses the logout token to the browser client, which holds the session.
-        sentinel["Logout"] = dict(Audience="browser")
-    (root / "api/settings.json").write_text(json.dumps({"Sentinel": sentinel}))
+        Redis=dict(EndPoint="cache:6379", Password=password, UseSsl=True, KeyPrefix="demo:"))}))
 
 
 if __name__ == "__main__":

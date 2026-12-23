@@ -8,6 +8,8 @@ x-api: &api
   environment: &api-env
     SSL_CERT_FILE: /ca.pem
     ASPNETCORE_URLS: https://+:8443
+    # Keycloak addresses the logout token to the browser client, which holds the session.
+    Sentinel__Logout__Audience: browser
   restart: "no"
 
 services:
