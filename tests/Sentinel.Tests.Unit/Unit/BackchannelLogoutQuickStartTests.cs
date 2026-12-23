@@ -118,7 +118,7 @@ public sealed class BackchannelLogoutQuickStartTests
     [Theory]
     [InlineData("other-client", false)]
     [InlineData("api", true)]
-    public async Task LogoutTokenForAnotherAudienceOrWithNonceIsIgnored(string audience, bool withNonce)
+    public async Task LogoutTokenForAnotherAudienceOrWithNonceIsRejected(string audience, bool withNonce)
     {
         var ct = TestContext.Current.CancellationToken;
         var (app, blacklist, key, signing) = await StartAsync(ct);
@@ -128,7 +128,7 @@ public sealed class BackchannelLogoutQuickStartTests
 
         using var response = await client.PostAsync(LogoutUrl, Form(LogoutToken(key, audience, withNonce)), ct);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         blacklist.Verify(b => b.BlacklistSessionAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

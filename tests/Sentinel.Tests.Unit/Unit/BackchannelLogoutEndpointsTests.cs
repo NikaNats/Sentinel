@@ -49,8 +49,8 @@ public sealed class BackchannelLogoutEndpointsTests : IClassFixture<BackchannelL
     }
 
     [Fact(DisplayName =
-        "✓ OIDC Back-Channel Logout 1.0: Forged or invalid token must return 200 OK silently to prevent timing/probing attacks")]
-    public async Task ReceiveLogoutToken_WithInvalidToken_Returns200OkSilently()
+        "❌ OIDC Back-Channel Logout 1.0 §2.8: Forged or invalid token must return 400 Bad Request and change no state")]
+    public async Task ReceiveLogoutToken_WithInvalidToken_Returns400AndRevokesNothing()
     {
         // Arrange
         using var client = _factory.CreateClient();
@@ -69,8 +69,8 @@ public sealed class BackchannelLogoutEndpointsTests : IClassFixture<BackchannelL
             TestContext.Current.CancellationToken);
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.OK,
-            "OIDC Back-Channel Logout 1.0 mandates returning 200 OK even on validation failures to avoid session enumeration.");
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest,
+            "OIDC Back-Channel Logout 1.0 section 2.8 requires 400 when the logout token is invalid.");
         _factory.BlacklistCacheMock.Verify(
             x => x.BlacklistSessionAsync(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -106,8 +106,8 @@ public sealed class BackchannelLogoutEndpointsTests : IClassFixture<BackchannelL
     }
 
     [Fact(DisplayName =
-        "🛡️ OIDC Back-Channel Logout 1.0 Fail-Safe: Unhandled cache exception must be shielded, logged, and return 200 OK")]
-    public async Task ReceiveLogoutToken_WhenCacheThrows_ShieldsExceptionAndReturns200Ok()
+        "🛡️ OIDC Back-Channel Logout 1.0 §2.8: A logout that failed unexpectedly must be logged and return 400, never 200")]
+    public async Task ReceiveLogoutToken_WhenCacheThrowsUnexpectedly_Returns400()
     {
         // Arrange
         using var client = _factory.CreateClient();
@@ -131,7 +131,7 @@ public sealed class BackchannelLogoutEndpointsTests : IClassFixture<BackchannelL
             TestContext.Current.CancellationToken);
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     public sealed class LocalTestFactory : WebApplicationFactory<Program>

@@ -95,8 +95,8 @@ Route group: `{prefix}` with tag "Sentinel Security API"; sub-groups `/auth`, `/
 OIDC Back-Channel Logout intake (source comments cite OIDC Back-Channel Logout 1.0). `.AllowAnonymous()` and `ExcludeFromDescription()` — "Backchannel endpoints are not documented in public API spec"; the caller is not authenticated, the **logout token JWT itself** is the credential (`ILogoutTokenValidator` → `src/Sentinel.Infrastructure/Auth/LogoutTokenValidator.cs`).
 
 - **Request**: `application/x-www-form-urlencoded`, field `logout_token`.
-- **400**: missing/blank form field.
-- **200**: token validated and `sid` blacklisted with `ResolveSessionBlacklistTtl()`; **also 200 when validation fails** (deliberate: "must not indicate token validation errors per RFC for security") and on unexpected exceptions.
+- **400**: missing/blank form field, a logout token that fails validation (OIDC Back-Channel Logout 1.0 section 2.8), or a logout that failed unexpectedly. No state changes.
+- **200**: token validated and the `sid` blacklisted with `ResolveSessionBlacklistTtl()` (or, for a token with only `sub`, every token the subject was issued up to now revoked).
 - **503**: `SecurityInfrastructureException` (blacklist store outage — "could not persist revocation state") or cancellation.
 
 ### 2.11 `POST {prefix}/ssf/events` — SSF/CAEP intake
