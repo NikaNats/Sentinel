@@ -5,6 +5,9 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 
 ## [Unreleased]
 
+### Release
+- `version.json` is `1.0.0-preview.1`. `docs/releasing-preview.md` lists what was verified locally and what the account owner must set up before the first publication.
+
 ### Added
 - `MapSentinelBackchannelLogout()` maps only the back-channel logout receiver. `AddSentinel()` now registers the logout-token validator and the session-blacklist bridge it needs; before, a quick-start host had no working receiver.
 - The README now leads with session protection for Keycloak-backed APIs.
