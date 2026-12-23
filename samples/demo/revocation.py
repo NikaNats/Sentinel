@@ -100,6 +100,11 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
             lambda: client("probe", "redis-down"),
             lambda: run(*compose, "start", "cache"),
             lambda: client("poll-recovery"),
+            # A hard kill: no graceful shutdown, so Redis cannot write a final snapshot first.
+            lambda: client("prepare", "prepare-crash"),
+            lambda: run(*compose, "kill", "cache"),
+            lambda: run(*compose, "start", "cache"),
+            lambda: client("poll-recovery", "redis-crash"),
             lambda: client("receiver-prepare"),
             lambda: run(*compose, "stop", "api1"),
             lambda: client("receiver-logout"),
