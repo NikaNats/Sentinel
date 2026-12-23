@@ -184,7 +184,18 @@ async Task<int[]> StatusesAsync(Session session)
     return statuses.ToArray();
 }
 
-async Task<HttpStatusCode> AdminLogoutAsync(string username)
+async Task<string[]> SessionIdsAsync(string username)
+{
+    var (bearer, id) = await AdminUserAsync(username);
+    using var list = new HttpRequestMessage(HttpMethod.Get, $"https://issuer:8443/admin/realms/demo/users/{id}/sessions");
+    list.Headers.Authorization = new("Bearer", bearer);
+    using var response = await http.SendAsync(list, ct);
+    response.EnsureSuccessStatusCode();
+    using var sessions = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+    return sessions.RootElement.EnumerateArray().Select(e => e.GetProperty("id").GetString()![..8]).ToArray();
+}
+
+async Task<(string Bearer, string? Id)> AdminUserAsync(string username)
 {
     using var tokenResponse = await http.PostAsync(tokenUrl, new FormUrlEncodedContent(new Dictionary<string, string>
     {
@@ -199,7 +210,12 @@ async Task<HttpStatusCode> AdminLogoutAsync(string username)
     using var found = await http.SendAsync(find, ct);
     found.EnsureSuccessStatusCode();
     using var users = JsonDocument.Parse(await found.Content.ReadAsStringAsync(ct));
-    var id = users.RootElement[0].GetProperty("id").GetString();
+    return (bearer, users.RootElement[0].GetProperty("id").GetString());
+}
+
+async Task<HttpStatusCode> AdminLogoutAsync(string username, (string Bearer, string? Id)? prepared = null)
+{
+    var (bearer, id) = prepared ?? await AdminUserAsync(username);
     using var logout = new HttpRequestMessage(HttpMethod.Post, $"https://issuer:8443/admin/realms/demo/users/{id}/logout");
     logout.Headers.Authorization = new("Bearer", bearer);
     using var done = await http.SendAsync(logout, ct);
@@ -218,16 +234,19 @@ async Task TrialsAsync(int count)
             var alice = await LoginAsync("alice");
             var initial = (await StatusesAsync(alice)).All(s => s == 200) && (await StatusesAsync(bob)).All(s => s == 200);
             var acknowledged = false;
+            var admin = await AdminUserAsync("alice");
+            var sessionIds = await SessionIdsAsync("alice");
+            var tokenSid = new JsonWebToken(alice.Token).TryGetPayloadValue("sid", out string? sidClaim) ? sidClaim![..8] : "none";
             var clock = Stopwatch.StartNew();
             var poll = PollAsync(alice, clock, () => Volatile.Read(ref acknowledged));
-            var logoutStatus = await AdminLogoutAsync("alice");
+            var logoutStatus = await AdminLogoutAsync("alice", admin);
             var adminMs = clock.Elapsed.TotalMilliseconds;
             Volatile.Write(ref acknowledged, true);
             var observed = await poll;
             var bobOk = (await StatusesAsync(bob)).All(s => s == 200);
             var relogin = await LoginAsync("alice");
             var reloginOk = (await StatusesAsync(relogin)).All(s => s == 200);
-            Console.WriteLine($"trial {n}: initial={initial} admin={(int)logoutStatus} revoked_ms=[{string.Join(", ", observed.Select(o => o.Ms?.ToString("F0") ?? "none"))}] ok_after_ack={observed.Sum(o => o.OkAfterAck)} bob={bobOk} relogin={reloginOk}");
+            Console.WriteLine($"trial {n}: sessions=[{string.Join(",", sessionIds)}] token_sid={tokenSid} initial={initial} admin={(int)logoutStatus} revoked_ms=[{string.Join(", ", observed.Select(o => o.Ms?.ToString("F0") ?? "none"))}] ok_after_ack={observed.Sum(o => o.OkAfterAck)} bob={bobOk} relogin={reloginOk}");
             trials.Add(new Trial(n, initial, (int)logoutStatus, adminMs, observed.Select(o => o.Ms).ToArray(),
                 observed.Select(o => o.OkAfterAck).ToArray(), observed.Select(o => o.Challenge).FirstOrDefault(c => c is not null),
                 bobOk, reloginOk, null, Interlocked.Read(ref nonceRetries) - retriesBefore));
