@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Sentinel.Application.Common.Abstractions;
 using Sentinel.Keycloak;
 using Sentinel.Security.Abstractions.Exceptions;
+using Sentinel.Security.Diagnostics;
 using ISubjectRevocationStore = Sentinel.Security.Abstractions.Session.ISubjectRevocationStore;
 
 namespace Sentinel.AspNetCore.Endpoints;
@@ -64,6 +65,7 @@ internal static class BackchannelLogoutEndpoints
             {
                 // OIDC Back-Channel Logout 1.0 section 2.8: a token that cannot be validated is answered with 400.
                 logger.LogWarning("Invalid backchannel logout token received. Token validation failed.");
+                AuthTelemetry.BackchannelLogout.Add(1, new KeyValuePair<string, object?>("result", "rejected"));
                 return TypedResults.BadRequest();
             }
 
@@ -73,6 +75,7 @@ internal static class BackchannelLogoutEndpoints
             {
                 await blacklistCache.BlacklistSessionAsync(claims.SessionId, ttl, ct);
                 logger.LogInformation("Session blacklisted via backchannel logout.");
+                AuthTelemetry.BackchannelLogout.Add(1, new KeyValuePair<string, object?>("result", "accepted"));
                 return TypedResults.Ok();
             }
 
@@ -92,15 +95,18 @@ internal static class BackchannelLogoutEndpoints
             await subjectRevocations.RevokeTokensIssuedBeforeAsync(claims.Subject!, revokeBefore, now + ttl, ct);
 
             logger.LogInformation("All tokens of the subject revoked via backchannel logout.");
+            AuthTelemetry.BackchannelLogout.Add(1, new KeyValuePair<string, object?>("result", "accepted"));
             return TypedResults.Ok();
         }
         catch (SecurityInfrastructureException ex)
         {
             logger.LogError(ex, "Backchannel logout could not persist revocation state.");
+            AuthTelemetry.BackchannelLogout.Add(1, new KeyValuePair<string, object?>("result", "store_failure"));
             return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            AuthTelemetry.BackchannelLogout.Add(1, new KeyValuePair<string, object?>("result", "store_failure"));
             return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 #pragma warning disable CA1031
@@ -108,6 +114,7 @@ internal static class BackchannelLogoutEndpoints
         {
             // Section 2.8: a logout that could not be carried out is not acknowledged with 200.
             logger.LogError(ex, "Unexpected error processing backchannel logout token.");
+            AuthTelemetry.BackchannelLogout.Add(1, new KeyValuePair<string, object?>("result", "error"));
             return TypedResults.BadRequest();
         }
 #pragma warning restore CA1031

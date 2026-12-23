@@ -49,6 +49,15 @@ public static class AuthTelemetry
         description: "Number of requests accepted with an unbound Bearer token during DPoP migration");
 
     /// <summary>
+    /// Counter: Back-channel logout requests by outcome. The <c>result</c> tag is <c>accepted</c> (revocation stored),
+    /// <c>rejected</c> (invalid token), <c>store_failure</c> (revocation could not be stored; the identity provider
+    /// is asked to retry) or <c>error</c> (unexpected failure). An HTTP 200 alone is not proof that access ended.
+    /// </summary>
+    public static readonly Counter<long> BackchannelLogout = Meter.CreateCounter<long>(
+        "auth.backchannel_logout.requests",
+        description: "Number of back-channel logout requests by result");
+
+    /// <summary>
     /// Counter: Token replay attempts (JTI duplicates).
     /// </summary>
     public static readonly Counter<long> TokenReplays = Meter.CreateCounter<long>(
