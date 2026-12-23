@@ -6,6 +6,7 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 ## [Unreleased]
 
 ### Added
+- The README now leads with session protection for Keycloak-backed APIs.
 - Migration mode, off by default: `Sentinel:Migration:AllowUnboundBearer=true` accepts `Authorization: Bearer` for tokens that carry no `cnf` claim, so a Bearer API can move clients to DPoP in stages. Tokens with a `cnf` claim are always refused as Bearer. Each accepted request increments the `auth.bearer.unbound_accepted` counter; switch the mode off when it stays at zero. New startup code SNT009.
 - SSF receiver: standard subjects (`sub_id`, RFC 9493), RISC account events, stream verification, `ISsfEventHandler` for other event types and `ISsfSubjectResolver` for subjects such as an email address.
 - `SsfStreamClient` registers and manages the stream at an SSF 1.0 transmitter. `MapSentinelSsfReceiver()` maps only the SSF endpoint.

@@ -10,15 +10,17 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2675f9" alt="Apache License 2.0"></a>
 </p>
 
-**Sentinel is a set of security libraries for ASP.NET Core APIs on .NET 10 (LTS) and .NET 11.** Your identity provider (for example Keycloak) signs users in and issues DPoP-bound tokens. Sentinel runs inside your API, where the provider cannot, and checks requests before they reach your endpoints. It does not duplicate account management, token exchange or user administration: leave those to the provider.
+**Sentinel protects sessions in ASP.NET Core APIs that sit behind Keycloak (.NET 10 LTS and .NET 11).** Keycloak signs users in and issues the tokens. Sentinel runs inside your API, where Keycloak cannot, and decides on every request whether the session behind the token is still allowed to act. It does not duplicate account management, token exchange or user administration: leave those to Keycloak.
 
 ![The client gets a token from its identity provider. Sentinel checks each request inside ASP.NET Core and shares state across API replicas through Redis.](docs/assets/brand/request-flow.svg)
 
-- **Protect access tokens.** By default, clients sign each request with the key bound to their token (DPoP). Redis helps API replicas detect reused proofs.
-- **Control sessions.** Reject revoked sessions and require stronger authentication for sensitive actions such as approving a transfer.
-- **Choose additional modules.** Match rich authorization details (RAR), verify selective disclosures (SD-JWT) or receive security events from other systems (SSF/CAEP).
+- **Revoke a session everywhere at once.** After a logout, an admin kill or a security event, every API replica rejects the session on its next request, not when the access token expires. State is shared through Redis.
+- **Require stronger sign-in for sensitive actions.** Check `acr` and `auth_time` per endpoint, for example before a transfer is approved.
+- **React to security events.** Receive Shared Signals (SSF/CAEP) events from other systems and turn them into revocations.
+- **Keep stolen tokens useless.** Tokens are bound to the client's key with DPoP (RFC 9449). Sentinel checks each proof, shares replay state across replicas and offers a [migration mode](docs/nuget-adoption.md#move-clients-in-stages-migration-mode) for Bearer APIs.
+- **Add modules when you need them.** Rich authorization details (RAR) and selective disclosure (SD-JWT) are optional.
 
-**Is it a fit?** Sentinel is for teams that want DPoP on ASP.NET Core under the Apache 2.0 license, with replay state shared across replicas. It is not a fit for opaque or RS256-only tokens, clients that cannot sign proofs, or deployments without TLS Redis. [Compare alternatives and see when not to use Sentinel](docs/why-sentinel.md).
+**Is it a fit?** Sentinel is for teams that run Keycloak, want revoked sessions to stop working at once and are willing to run Redis with TLS. If you only need DPoP proof validation, [compare the alternatives](docs/why-sentinel.md); it may be less to depend on. It is not a fit for opaque or RS256-only tokens, clients that cannot sign proofs, or deployments without TLS Redis.
 
 ## Quick start
 
