@@ -15,7 +15,7 @@ namespace Sentinel.Tests.Unit.Auth;
 
 /// <summary>
 ///     RFC 6587 OIDC Backchannel Logout Token Validation Tests
-///     OIDC Backchannel Logout (RFC 9413) mandates strict requirements:
+///     OIDC Backchannel Logout (OIDC Back-Channel Logout 1.0) mandates strict requirements:
 ///     - Logout tokens MUST NOT contain a 'nonce' claim (distinguishes from ID tokens)
 ///     - Logout tokens MUST contain an 'events' claim with backchannel-logout event
 ///     - Missing these triggers a security rejection (prevents token replay attacks)
@@ -55,7 +55,7 @@ public sealed class LogoutTokenValidatorTests
     [Fact]
     public async Task ValidateAndExtractSessionIdAsync_WhenForbiddenNoncePresent_ReturnsNull()
     {
-        // RFC 9413 Section 2: Logout tokens MUST NOT contain a nonce claim
+        // OIDC Back-Channel Logout 1.0 Section 2: Logout tokens MUST NOT contain a nonce claim
         // This test ensures attacker cannot replay an ID token as a logout token
         var token = CreateToken(new Dictionary<string, object>
         {
@@ -69,13 +69,13 @@ public sealed class LogoutTokenValidatorTests
 
         var result = await _sut.ValidateAndExtractSessionIdAsync(token, CancellationToken.None);
 
-        result.Should().BeNull("Logout tokens MUST NOT contain nonce per RFC 9413");
+        result.Should().BeNull("Logout tokens MUST NOT contain nonce per OIDC Back-Channel Logout 1.0");
     }
 
     [Fact]
     public async Task ValidateAndExtractSessionIdAsync_WhenEventsClaimMissing_ReturnsNull()
     {
-        // RFC 9413 Section 2: MUST contain the backchannel-logout event
+        // OIDC Back-Channel Logout 1.0 Section 2: MUST contain the backchannel-logout event
         // Missing events claim means this is not a valid logout token
         var token = CreateToken(new Dictionary<string, object>
         {
@@ -85,13 +85,13 @@ public sealed class LogoutTokenValidatorTests
 
         var result = await _sut.ValidateAndExtractSessionIdAsync(token, CancellationToken.None);
 
-        result.Should().BeNull("Logout tokens MUST contain events claim per RFC 9413");
+        result.Should().BeNull("Logout tokens MUST contain events claim per OIDC Back-Channel Logout 1.0");
     }
 
     [Fact]
     public async Task ValidateAndExtractSessionIdAsync_WhenBackchannelLogoutEventMissing_ReturnsNull()
     {
-        // RFC 9413 Section 2: Must have SPECIFIC backchannel-logout event
+        // OIDC Back-Channel Logout 1.0 Section 2: Must have SPECIFIC backchannel-logout event
         // Having an 'events' claim but wrong event type is invalid
         var token = CreateToken(new Dictionary<string, object>
         {
@@ -110,7 +110,7 @@ public sealed class LogoutTokenValidatorTests
     [Fact]
     public async Task ValidateAndExtractSessionIdAsync_WhenValidCompliant_ReturnsSid()
     {
-        // RFC 9413 compliant logout token: has sid, has events claim, no nonce
+        // OIDC Back-Channel Logout 1.0 compliant logout token: has sid, has events claim, no nonce
         var expectedSid = "session-secure-uuid-1234";
         var token = CreateToken(new Dictionary<string, object>
         {
@@ -129,7 +129,7 @@ public sealed class LogoutTokenValidatorTests
     [Fact]
     public async Task ValidateAndExtractSessionIdAsync_WhenSidMissing_ReturnsNull()
     {
-        // RFC 9413: sid (session identifier) is essential to identify which session to logout
+        // OIDC Back-Channel Logout 1.0: sid (session identifier) is essential to identify which session to logout
         var token = CreateToken(new Dictionary<string, object>
         {
             // Missing 'sid'

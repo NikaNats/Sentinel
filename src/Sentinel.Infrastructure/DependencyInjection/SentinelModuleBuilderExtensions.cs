@@ -23,6 +23,17 @@ public sealed class SentinelSecurityBuilder(IServiceCollection services) : ISent
 
 public static class SentinelModuleBuilderExtensions
 {
+    /// <summary>
+    ///     Registers the validator that checks OpenID Connect back-channel logout tokens against the JwtBearer
+    ///     issuer, audience and signing keys. Safe to call more than once.
+    /// </summary>
+    public static IServiceCollection AddSentinelLogoutTokenValidation(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton<ILogoutTokenValidator, LogoutTokenValidator>();
+        return services;
+    }
+
     public static ISentinelSecurityBuilder AddSentinelCore(this IServiceCollection services,
         IConfiguration configuration)
     {
@@ -68,7 +79,7 @@ public static class SentinelModuleBuilderExtensions
         _ = services.AddSingleton<IEnvelopeEncryptionService>(sp =>
             sp.GetRequiredService<AesGcmEncryptionService>());
 
-        _ = services.AddSingleton<ILogoutTokenValidator, LogoutTokenValidator>();
+        _ = services.AddSentinelLogoutTokenValidation();
 
         services.TryAddSingleton<IPrivacyPreservingHasher>(sp =>
             sp.GetService<IHostEnvironment>()?.IsProduction() == true

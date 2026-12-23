@@ -109,6 +109,16 @@ builder.Services.AddSentinelSsfTokenValidation(issuer: keycloak["Authority"]!, a
 `NOT APPLIED`: it means that an event named a subject your host could not map to a user. See the
 [API reference](https://github.com/NikaNats/Sentinel/blob/main/docs/04-API-REFERENCE.md).
 
+## Revoke sessions when a user logs out
+
+A revoked session is rejected on the next request of every API replica that shares the Redis state. To receive the logout from Keycloak, map the receiver:
+
+```csharp
+app.MapSentinelBackchannelLogout();   // POST /v1/auth/backchannel-logout
+```
+
+In Keycloak, give the API its own client. Its **Client ID must equal `Sentinel:Audience`**, because Keycloak sets the `aud` of the logout token to the client that is logged out. Set **Backchannel logout URL** to the public URL of the endpoint, for example `https://api.example/v1/auth/backchannel-logout`, and turn on **Backchannel logout session required**. Keycloak then posts a signed logout token when a user logs out or an administrator ends a session. Sentinel checks the signature, issuer, audience and events claim, and refuses a token with a `nonce`. A token without `sid` revokes every token that the user was issued up to that moment.
+
 ## Production checklist
 
 - Test discovery, key rotation, Redis failover, session revocation and nonce retries in staging.

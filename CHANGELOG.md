@@ -6,6 +6,7 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 ## [Unreleased]
 
 ### Added
+- `MapSentinelBackchannelLogout()` maps only the back-channel logout receiver. `AddSentinel()` now registers the logout-token validator and the session-blacklist bridge it needs; before, a quick-start host had no working receiver.
 - The README now leads with session protection for Keycloak-backed APIs.
 - Migration mode, off by default: `Sentinel:Migration:AllowUnboundBearer=true` accepts `Authorization: Bearer` for tokens that carry no `cnf` claim, so a Bearer API can move clients to DPoP in stages. Tokens with a `cnf` claim are always refused as Bearer. Each accepted request increments the `auth.bearer.unbound_accepted` counter; switch the mode off when it stays at zero. New startup code SNT009.
 - SSF receiver: standard subjects (`sub_id`, RFC 9493), RISC account events, stream verification, `ISsfEventHandler` for other event types and `ISsfSubjectResolver` for subjects such as an email address.
@@ -31,6 +32,7 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 - Identity-provider administration that Keycloak already offers: `POST /auth/token-exchange`, `POST /auth/change-password`, `DELETE /auth/account`, the social federation configurator (`AddSocialFederation`, `SocialFederationOptions`), `IIdentityProvider`, `IIdentityRegistry`, `IIdentityFederationProvider`, `IUserProfileManager`, `ITokenExchangeService`, `IPasswordStrengthValidator` with `PasswordPolicyOptions`, and `IAuthRevocationService.DeleteAccountAsync`. Use Keycloak's standard token exchange, Account API and Admin API. Nothing was published to NuGet, so this is not a breaking change for released versions.
 
 ### Changed
+- Documentation, comments and tests cite OpenID Connect Back-Channel Logout 1.0 instead of RFC 9413, which covers a different subject.
 - SD-JWT key binding no longer lists EdDSA or OKP holder keys as accepted. They could never verify, because the token handler has no OKP key support; such presentations are now rejected with a clear message instead of a signature failure.
 - Benchmarks run in-process, so they work on .NET 11 (BenchmarkDotNet 0.15.8 could not build an out-of-process project for `net11.0`); the SD-JWT benchmark no longer crashes in setup.
 - Documentation now states the .NET 11 baseline (SDK 11.0.101) throughout. The system overview moved to `docs/01-SYSTEM-OVERVIEW.md`.

@@ -5,7 +5,7 @@ using Sentinel.Contracts.Shared;
 namespace Sentinel.Contracts.Keycloak;
 
 /// <summary>
-///     CONTRACT: Back-Channel Logout Token Structure (RFC 9413).
+///     CONTRACT: Back-Channel Logout Token Structure (OIDC Back-Channel Logout 1.0).
 ///
 ///     Pins the logout-token invariants Sentinel's LogoutTokenValidator enforces:
 ///     iss/aud/jti/iat/events present, 'nonce' ABSENT, sid present. Keycloak only
@@ -15,7 +15,7 @@ namespace Sentinel.Contracts.Keycloak;
 ///     Constitution Ref: §II.1 (Back-channel logout), §II.6 (Session Management).
 /// </summary>
 [Collection(KeycloakContractCollection.Name)]
-[ContractVersion("CONTRACT-001", "1.0", Target = "Keycloak OIDC Back-Channel Logout (RFC 9413)")]
+[ContractVersion("CONTRACT-001", "1.0", Target = "Keycloak OIDC Back-Channel Logout (OIDC Back-Channel Logout 1.0)")]
 public sealed class BackchannelLogoutContractTests(KeycloakContractFixture fixture)
 {
     private readonly KeycloakContractFixture _fixture = fixture;
@@ -34,24 +34,24 @@ public sealed class BackchannelLogoutContractTests(KeycloakContractFixture fixtu
         }
         """;
 
-    [Fact(DisplayName = "CONTRACT: canonical RFC 9413 token validates against the pinned schema")]
-    public void LogoutToken_ValidatesAgainstRfc9413Schema()
+    [Fact(DisplayName = "CONTRACT: canonical OIDC Back-Channel Logout 1.0 token validates against the pinned schema")]
+    public void LogoutToken_ValidatesAgainstOidcBackChannelLogoutSchema()
     {
         var schema = EmbeddedResourceReader.Read("backchannel-logout-token.schema.json");
 
         var result = SchemaValidator.Validate(schema, CanonicalLogoutToken);
 
         result.IsValid.Should().BeTrue(
-            $"pinned RFC 9413 shape rejects its own canonical token:{Environment.NewLine}{string.Join(Environment.NewLine, result.Errors)}");
+            $"pinned OIDC Back-Channel Logout 1.0 shape rejects its own canonical token:{Environment.NewLine}{string.Join(Environment.NewLine, result.Errors)}");
     }
 
-    [Fact(DisplayName = "CONTRACT: RFC 9413 §2.6 'nonce' must NOT appear in logout tokens")]
+    [Fact(DisplayName = "CONTRACT: OIDC Back-Channel Logout 1.0 §2.6 'nonce' must NOT appear in logout tokens")]
     public void LogoutToken_MustNotContainNonce()
     {
         using var document = JsonDocument.Parse(CanonicalLogoutToken);
 
         document.RootElement.TryGetProperty("nonce", out _).Should().BeFalse(
-            "RFC 9413 §2.6: logout tokens MUST NOT include 'nonce'");
+            "OIDC Back-Channel Logout 1.0 §2.6: logout tokens MUST NOT include 'nonce'");
     }
 
     [Fact(DisplayName = "CONTRACT: Admin API logout terminates the real user session")]

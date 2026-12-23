@@ -51,6 +51,21 @@ public static class SentinelEndpointExtensions
     }
 
     /// <summary>
+    ///     Maps only the OpenID Connect Back-Channel Logout receiver, at <c>{prefix}/auth/backchannel-logout</c>.
+    ///     Register that URL as the back-channel logout URL of the API's client at the identity provider, so that a
+    ///     logout or an administrator ending a session revokes it on every replica that shares the Redis state.
+    /// </summary>
+    /// <param name="routes">The endpoint route builder.</param>
+    /// <param name="prefix">The base URL prefix. Default is "v1".</param>
+    /// <returns>The route group builder for fluent configuration.</returns>
+    public static RouteGroupBuilder MapSentinelBackchannelLogout(this IEndpointRouteBuilder routes, string prefix = "v1")
+    {
+        var group = routes.MapGroup(prefix).WithTags("Sentinel Security API");
+        group.MapBackchannelLogoutEndpoints();
+        return group;
+    }
+
+    /// <summary>
     ///     Adds Redis-backed idempotency enforcement to the endpoint.
     ///     Requires Idempotency-Key (UUID). Leases last 5 minutes and successful results persist for 24 hours.
     /// </summary>

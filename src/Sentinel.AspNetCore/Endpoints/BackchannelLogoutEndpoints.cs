@@ -10,7 +10,7 @@ using ISubjectRevocationStore = Sentinel.Security.Abstractions.Session.ISubjectR
 namespace Sentinel.AspNetCore.Endpoints;
 
 /// <summary>
-///     OpenID Connect Backchannel Logout (RFC 9413) Endpoints.
+///     OpenID Connect Backchannel Logout (OIDC Back-Channel Logout 1.0) Endpoints.
 ///     Implements server-initiated logout signaling for long-lived applications (web + mobile).
 ///     When user logs out from IdP, receives logout token POST that invalidates all user sessions.
 ///     Must be anonymous (endpoint doesn't authenticate caller, validates logout token JWT signature instead).
@@ -21,7 +21,7 @@ internal static class BackchannelLogoutEndpoints
     {
         var logoutGroup = group.MapGroup("/auth")
             .WithTags("OIDC Backchannel Logout")
-            .ExcludeFromDescription(); // Backchannel endpoints are not documented in public API spec (RFC 9413)
+            .ExcludeFromDescription(); // Backchannel endpoints are not documented in public API spec (OIDC Back-Channel Logout 1.0)
 
         logoutGroup.MapPost("/backchannel-logout", ReceiveLogoutTokenAsync)
             .AllowAnonymous()
@@ -35,7 +35,7 @@ internal static class BackchannelLogoutEndpoints
     // ─────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
-    ///     RFC 9413 POST /backchannel-logout endpoint.
+    ///     OIDC Back-Channel Logout 1.0 POST /backchannel-logout endpoint.
     ///     Validates incoming logout token and blacklists the identified session.
     ///     Returns 200 OK on success (must not indicate token validation errors per RFC for security).
     /// </summary>

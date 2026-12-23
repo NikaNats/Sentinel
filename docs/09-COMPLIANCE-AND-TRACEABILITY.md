@@ -1,6 +1,6 @@
 # 09 — Compliance & Traceability
 
-> This document maps external standards to concrete implementation and test evidence inside the repository, records supply-chain integrity controls, and logs audit findings observed during documentation. Standards identifiers follow the annotations used by the codebase itself (e.g., source comments cite "RFC 9413" for backchannel logout; "RFC 9901" for SD-JWT). Companion repository artifacts: `docs/09-COMPLIANCE-AND-TRACEABILITY.md` (40+ checklist items), `docs/LIVING_THREAT_MODEL.md` (21 threats / 7 categories), `docs/MLDSA_AUDIT_CHECKLIST.md`, `docs/KEYCLOAK_FAPI_ENFORCEMENT.md`, `docs/compliance/README.md`.
+> This document maps external standards to concrete implementation and test evidence inside the repository, records supply-chain integrity controls, and logs audit findings observed during documentation. Standards identifiers follow the annotations used by the codebase itself (e.g., source comments cite "OIDC Back-Channel Logout 1.0" for backchannel logout; "RFC 9901" for SD-JWT). Companion repository artifacts: `docs/09-COMPLIANCE-AND-TRACEABILITY.md` (40+ checklist items), `docs/LIVING_THREAT_MODEL.md` (21 threats / 7 categories), `docs/MLDSA_AUDIT_CHECKLIST.md`, `docs/KEYCLOAK_FAPI_ENFORCEMENT.md`, `docs/compliance/README.md`.
 
 ## 1. Standards Traceability Matrix
 
@@ -52,7 +52,7 @@
 
 `SsfEventProcessor` + `SsfEndpoints`: SET signature, issuer and audience validation (`ISsfTokenValidator`), temporal bounding (`MaxEventAgeSeconds` 300 + skew 300), standard `sub_id` subjects, CAEP and RISC revocation events, RFC 8935 error bodies, idempotent answers to repeated SETs, shared secret with constant-time compare and route obfuscation (404). A failed revocation answers 503 so the transmitter retries. `SsfStreamClient` manages the stream (SSF 1.0 section 8); only push delivery is supported. Tests: `Sentinel.Tests.SSF`, `SsfPipelineTests`, `SsfEndpointsTests`, `JwksSsfTokenValidatorTests`, `SsfIntegrationTests`; acceptance evidence via the `acceptance-e2e` job; the OpenID Foundation's receiver plans via `ssf-conformance.yml` (alpha plans, not a certification).
 
-### 1.7 OIDC Back-Channel Logout (source-cited RFC 9413)
+### 1.7 OIDC Back-Channel Logout (source-cited OIDC Back-Channel Logout 1.0)
 
 `BackchannelLogoutEndpoints` (anonymous, form `logout_token`), `LogoutTokenValidator` (signature/events/sid extraction), blacklist TTL = `SsoSessionMaxLifespanSeconds` (8 h default), 200-on-invalid non-disclosure, 503 on persistence failure. Tests: `BackchannelLogoutEndpointsTests`, `LogoutTokenValidatorTests`, `BackchannelLogoutContractTests` (+ `backchannel-logout-token.schema.json`), acceptance `SessionRevocation.feature`.
 

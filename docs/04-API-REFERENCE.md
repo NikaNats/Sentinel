@@ -92,7 +92,7 @@ Route group: `{prefix}` with tag "Sentinel Security API"; sub-groups `/auth`, `/
 
 ### 2.10 `POST {prefix}/auth/backchannel-logout` — `BackchannelLogout`
 
-OIDC Back-Channel Logout intake (source comments cite RFC 9413). `.AllowAnonymous()` and `ExcludeFromDescription()` — "Backchannel endpoints are not documented in public API spec"; the caller is not authenticated, the **logout token JWT itself** is the credential (`ILogoutTokenValidator` → `src/Sentinel.Infrastructure/Auth/LogoutTokenValidator.cs`).
+OIDC Back-Channel Logout intake (source comments cite OIDC Back-Channel Logout 1.0). `.AllowAnonymous()` and `ExcludeFromDescription()` — "Backchannel endpoints are not documented in public API spec"; the caller is not authenticated, the **logout token JWT itself** is the credential (`ILogoutTokenValidator` → `src/Sentinel.Infrastructure/Auth/LogoutTokenValidator.cs`).
 
 - **Request**: `application/x-www-form-urlencoded`, field `logout_token`.
 - **400**: missing/blank form field.

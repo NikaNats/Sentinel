@@ -15,7 +15,7 @@ using Sentinel.Keycloak;
 namespace Sentinel.Tests.Unit.Unit;
 
 /// <summary>
-///     High-assurance functional and security tests for OIDC Backchannel Logout (RFC 9413).
+///     High-assurance functional and security tests for OIDC Backchannel Logout (OIDC Back-Channel Logout 1.0).
 ///     Verifies strict timing-attack shielding, silent success responses for forged tokens,
 ///     and robust exception shielding during identity provider-initiated session revocations.
 /// </summary>
@@ -29,7 +29,7 @@ public sealed class BackchannelLogoutEndpointsTests : IClassFixture<BackchannelL
         _factory.ResetMocks();
     }
 
-    [Fact(DisplayName = "❌ RFC 9413: Missing logout_token must immediately return 400 Bad Request")]
+    [Fact(DisplayName = "❌ OIDC Back-Channel Logout 1.0: Missing logout_token must immediately return 400 Bad Request")]
     public async Task ReceiveLogoutToken_WithMissingToken_Returns400BadRequest()
     {
         // Arrange
@@ -49,7 +49,7 @@ public sealed class BackchannelLogoutEndpointsTests : IClassFixture<BackchannelL
     }
 
     [Fact(DisplayName =
-        "✓ RFC 9413: Forged or invalid token must return 200 OK silently to prevent timing/probing attacks")]
+        "✓ OIDC Back-Channel Logout 1.0: Forged or invalid token must return 200 OK silently to prevent timing/probing attacks")]
     public async Task ReceiveLogoutToken_WithInvalidToken_Returns200OkSilently()
     {
         // Arrange
@@ -70,13 +70,13 @@ public sealed class BackchannelLogoutEndpointsTests : IClassFixture<BackchannelL
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK,
-            "RFC 9413 mandates returning 200 OK even on validation failures to avoid session enumeration.");
+            "OIDC Back-Channel Logout 1.0 mandates returning 200 OK even on validation failures to avoid session enumeration.");
         _factory.BlacklistCacheMock.Verify(
             x => x.BlacklistSessionAsync(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
-    [Fact(DisplayName = "✅ RFC 9413: Valid logout token successfully blacklists the session and returns 200 OK")]
+    [Fact(DisplayName = "✅ OIDC Back-Channel Logout 1.0: Valid logout token successfully blacklists the session and returns 200 OK")]
     public async Task ReceiveLogoutToken_WithValidToken_BlacklistsSessionAndReturns200Ok()
     {
         // Arrange
@@ -106,7 +106,7 @@ public sealed class BackchannelLogoutEndpointsTests : IClassFixture<BackchannelL
     }
 
     [Fact(DisplayName =
-        "🛡️ RFC 9413 Fail-Safe: Unhandled cache exception must be shielded, logged, and return 200 OK")]
+        "🛡️ OIDC Back-Channel Logout 1.0 Fail-Safe: Unhandled cache exception must be shielded, logged, and return 200 OK")]
     public async Task ReceiveLogoutToken_WhenCacheThrows_ShieldsExceptionAndReturns200Ok()
     {
         // Arrange
