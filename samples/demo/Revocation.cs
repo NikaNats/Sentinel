@@ -289,6 +289,9 @@ async Task TrialsAsync(int count, string profile)
             Volatile.Write(ref acknowledged, true);
             var observed = await poll;
             var bobOk = (await StatusesAsync(bob)).All(s => s == 200);
+            // Token times have a resolution of one second, and a logout revokes every token issued up to and
+            // including the logout second. A login in that same second would be revoked too, so wait it out.
+            await Task.Delay(1100, ct);
             var relogin = await LoginAsync("alice");
             var reloginOk = (await StatusesAsync(relogin)).All(s => s == 200);
             Console.WriteLine($"trial {n}: sessions=[{string.Join(",", sessionIds.Select(i => i[..8]))}] token_sid={tokenSid} initial={initial} admin={(int)logoutStatus} revoked_ms=[{string.Join(", ", observed.Select(o => o.Ms?.ToString("F0") ?? "none"))}] ok_after_ack={observed.Sum(o => o.OkAfterAck)} bob={bobOk} relogin={reloginOk}");
