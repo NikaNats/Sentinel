@@ -17,7 +17,7 @@ using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(40));
 var ct = timeout.Token;
 var password = File.ReadAllText("/client/password");
 using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
-var json = new JsonSerializerOptions { WriteIndented = true };
+var json = new JsonSerializerOptions { WriteIndented = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
 var nonceRetries = 0L;
 Directory.CreateDirectory("/out");
 
@@ -261,7 +261,6 @@ async Task SetSessionRequiredAsync(bool required)
 async Task TrialsAsync(int count, string profile)
 {
     await SetSessionRequiredAsync(profile != "all-subject");
-    var bob = await LoginAsync("bob");
     var trials = new List<Trial>();
     string Reference(string sid) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sid)))[..8].ToLowerInvariant();
     string SidOf(Session s) => new JsonWebToken(s.Token).TryGetPayloadValue("sid", out string? v) ? v! : "";
@@ -270,6 +269,8 @@ async Task TrialsAsync(int count, string profile)
         try
         {
             var retriesBefore = Interlocked.Read(ref nonceRetries);
+            // The other user logs in afresh each trial: the realm's access tokens live 15 minutes.
+            var bob = await LoginAsync("bob");
             // End whatever the previous trial left. A logout names every token issued up to its second, so wait the second out.
             await AdminLogoutAsync("alice");
             for (var wait = 0; wait < 50 && (await SessionIdsAsync("alice")).Length > 0; wait++)
