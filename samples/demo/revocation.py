@@ -32,6 +32,11 @@ def run(*args, timeout=900):
     subprocess.run(args, cwd=root, env=env, timeout=timeout, check=True)
 
 
+def enable_aof(root):
+    with open(root / "cache/redis.conf", "a") as conf:
+        conf.write("appendonly yes\nappendfsync always\n")
+
+
 with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
     root = Path(tmp)
     env = dict(os.environ, DOTNET_CLI_HOME=tmp, NUGET_PACKAGES=str(root / "packages"))
@@ -100,6 +105,20 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
             lambda: client("probe", "redis-down"),
             lambda: run(*compose, "start", "cache"),
             lambda: client("poll-recovery"),
+            # A hard kill: no graceful shutdown, so Redis cannot write a final snapshot first.
+            lambda: client("prepare", "prepare-crash"),
+            lambda: run(*compose, "kill", "cache"),
+            lambda: run(*compose, "start", "cache"),
+            lambda: client("poll-recovery", "redis-crash"),
+            # The same kill with the append-only file on and written on every command.
+            lambda: run(*compose, "stop", "cache"),
+            lambda: enable_aof(root),
+            lambda: run(*compose, "start", "cache"),
+            lambda: client("poll-recovery", "redis-aof-start"),
+            lambda: client("prepare", "prepare-aof"),
+            lambda: run(*compose, "kill", "cache"),
+            lambda: run(*compose, "start", "cache"),
+            lambda: client("poll-recovery", "redis-aof-crash"),
             lambda: client("receiver-prepare"),
             lambda: run(*compose, "stop", "api1"),
             lambda: client("receiver-logout"),

@@ -33,13 +33,13 @@ switch (mode)
         await TrialsAsync(args.Length > 1 ? int.Parse(args[1]) : 100, profile);
         break;
     case "prepare":
-        await PrepareAsync();
+        await PrepareAsync(args.Length > 1 ? args[1] : "prepare");
         break;
     case "probe":
         await ProbeAsync(args[1]);
         break;
     case "poll-recovery":
-        await PollRecoveryAsync();
+        await PollRecoveryAsync(args.Length > 1 ? args[1] : "redis-recovery");
         break;
     case "receiver-prepare":
         await ReceiverPrepareAsync();
@@ -380,7 +380,7 @@ async Task AppendAsync(string name, object value)
 }
 
 // alice is logged out at Keycloak while every component is up; bob is untouched.
-async Task PrepareAsync()
+async Task PrepareAsync(string label)
 {
     var alice = await LoginAsync("alice");
     var bob = await LoginAsync("bob");
@@ -394,7 +394,7 @@ async Task PrepareAsync()
         await Task.Delay(50, ct);
     } while (after.Any(s => s != 401) && clock.Elapsed < TimeSpan.FromSeconds(10));
     await SaveStateAsync(alice, bob);
-    await AppendAsync("outage-prepare", new { before, AdminStatus = (int)logout, AliceAfter = after });
+    await AppendAsync($"outage-{label}", new { before, AdminStatus = (int)logout, AliceAfter = after });
 }
 
 async Task ProbeAsync(string label)
@@ -407,7 +407,7 @@ async Task ProbeAsync(string label)
     });
 }
 
-async Task PollRecoveryAsync()
+async Task PollRecoveryAsync(string label)
 {
     var state = await LoadStateAsync();
     var clock = Stopwatch.StartNew();
@@ -422,7 +422,7 @@ async Task PollRecoveryAsync()
         await Task.Delay(250, ct);
     }
     var alice = await StatusesAsync(state["alice"]);
-    await AppendAsync("outage-redis-recovery", new
+    await AppendAsync($"outage-{label}", new
     {
         BobAcceptedAgainAfterMs = recoveredMs,
         AliceAfterRedisRestart = alice,
