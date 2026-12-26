@@ -28,13 +28,18 @@ All of this is described in `docs/nuget-adoption.md`. Only the account owner can
 
 ## Release
 
-1. Push `release/1.0.0-preview.N` at the commit to release. `chaos-gate`, `contract-validation` and `migration-gate` run on it, and `publish-nuget` pushes to GitHub Packages after approval of `nuget-release`.
-2. When those pass for the same SHA, tag that commit `v1.0.0-preview.N` and push the tag. `release-evidence` checks the three runs for that SHA, then the job publishes to NuGet.org and runs `verify_registry.py` against it.
+A preview is published by its tag only. A release branch cannot publish one: `release_gates.py` asks a branch for every stable check, and `release_packages.py` refuses preview packages on a branch. The branch exists so that the three required workflows run on `release/**` for the exact commit.
+
+1. Push `release/1.0.0-preview.N` at the commit to release. `chaos-gate`, `contract-validation` and `migration-gate` run on it. The branch run of `security-pipeline.yml` publishes nothing and ends red (it waits for the pen-test, FAPI, DAST and load runs that a preview does not have). Cancel it once the three workflows have passed.
+2. Tag that same commit `v1.0.0-preview.N` and push the tag. `release-evidence` checks the three runs for that SHA. The rest of `security-pipeline.yml` runs on the tag itself, so the core CI, packaging and the packaged demo run on this SHA. After approval of `nuget-release` the job publishes to GitHub Packages, then NuGet.org, and runs `verify_registry.py` against both.
 3. In a clean project: `dotnet add package NikaNats.Sentinel.AspNetCore --version 1.0.0-preview.N`, then restore, build and run the README Quick Start.
 4. Only then update the GitHub repository description.
 
-## Suggested GitHub repository description
+## Same-SHA evidence the plan asks for
 
-> Session revocation for ASP.NET Core APIs, starting with Keycloak and Redis.
-
-Use it once the real-Keycloak logout check passes. Until then keep the current text.
+| Evidence | Where it comes from |
+| --- | --- |
+| chaos, contract, migration | Push runs on `release/**` for the SHA, checked by `release-evidence` |
+| Core CI (build, tests, AOT, fuzzing, observability, acceptance, coverage) | `security-pipeline.yml` on the tag; `publish-nuget` needs all of it |
+| Packaged single-issuer demo | `samples/demo/run.py ./artifacts/nuget` in `publish-nuget`, with the signed packages |
+| Three-replica revocation demo | Not a gate yet. `samples/demo/revocation.py ./artifacts/nuget --trials 100` already accepts a package directory. Add it to `publish-nuget` after the supported profiles pass 100/100 and its summary can fail the job |
