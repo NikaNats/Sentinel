@@ -14,7 +14,7 @@ Expect a successful Release build, HTTPS timings and a final Verified line. The 
 
 ## Choose a feed and pin the release
 
-Check the [release workflow](../.github/workflows/security-pipeline.yml) for the exact commit and registry. Branch builds on main only test local artifacts. Release branches target GitHub Packages. Version tags also target NuGet.org. Obtain the version from the successful publication job. A version in source or a local build is insufficient.
+Check the [release workflow](../.github/workflows/security-pipeline.yml) for the exact commit and registry. Branch builds on main only test local artifacts. A stable release branch targets GitHub Packages and its version tag also targets NuGet.org. A preview publishes only from its tag, to both registries. Obtain the version from the successful publication job. A version in source or a local build is insufficient.
 
 On NuGet.org use the standard NuGet.org source. For GitHub Packages, merge this into the consumer's NuGet.Config, preserving any other required mappings. Keep package credentials out of source control.
 
@@ -187,7 +187,7 @@ Use stable major.minor.patch versions. Increment major for incompatible contract
 A preview needs the same environment, keys and signatures as a stable release.
 
 1. On a release branch, set `version` in `version.json` to the preview, for example `1.0.0-preview.1`, and push it.
-2. Wait until the chaos, contract and migration workflows pass for that commit. The branch run of `security-pipeline.yml` fails, because a branch still needs every stable check. It publishes nothing.
+2. Wait until the chaos, contract and migration workflows pass for that commit. The branch run of `security-pipeline.yml` publishes nothing and ends red: a branch still needs every stable check, and `release_packages.py` refuses preview packages on a branch.
 3. Tag the same commit `v1.0.0-preview.1`. The tag run needs those three workflows and every check in `security-pipeline.yml`. It does not need the penetration test, FAPI, DAST or load evidence.
 
 `release_packages.py` rejects a preview tag whose packages have any other version, so a preview tag cannot publish a stable version.

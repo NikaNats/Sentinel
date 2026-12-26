@@ -136,6 +136,19 @@ class ReleasePackagesTests(unittest.TestCase):
             with self.subTest(ref), self.assertRaises(ValueError):
                 verify(self.feed, ref, self.src)
 
+    def test_preview_packages_never_publish_from_a_release_branch(self):
+        self.repack("1.0.0-preview.1")
+        for ref in ("refs/heads/release/1.0.0-preview.1", "refs/heads/release/v1.0.0-preview.1"):
+            with self.subTest(ref), self.assertRaises(ValueError):
+                verify(self.feed, ref, self.src)
+
+    def test_workflow_applies_the_gate_list_of_the_ref_and_limits_nuget_org_to_tags(self):
+        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/security-pipeline.yml").read_text(encoding="utf-8")
+        self.assertIn('python3 tests/scripts/release_gates.py "$GITHUB_REF"', workflow)
+        self.assertIn('python3 tests/scripts/release_packages.py ./artifacts/nuget "$GITHUB_REF"', workflow)
+        step = workflow.split("- name: Publish to NuGet.org", 1)[1].split("- name:", 1)[0]
+        self.assertIn("if: startsWith(github.ref, 'refs/tags/v')", step)
+
     def test_preview_tag_cannot_release_a_stable_version(self):
         self.repack("1.0.0")
         with self.assertRaisesRegex(ValueError, "does not match"):
