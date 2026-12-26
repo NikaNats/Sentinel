@@ -25,11 +25,7 @@ await WaitForStackAsync();
 switch (mode)
 {
     case "trials":
-        // single: the admin ends one session by id, session-specific tokens (the case of the V2 plan).
-        // all-sid: the admin logs the user out everywhere, session-specific tokens.
-        // all-subject: the admin logs the user out everywhere, tokens that name only the user.
         var profile = args.Length > 2 ? args[2] : "single";
-        await SetSessionRequiredAsync(profile != "all-subject");
         await TrialsAsync(args.Length > 1 ? int.Parse(args[1]) : 100, profile);
         break;
     case "prepare":
@@ -256,77 +252,123 @@ async Task SetSessionRequiredAsync(bool required)
     Console.WriteLine($"Profile: back-channel logout session required = {required}");
 }
 
+// One trial starts from a clean state: alice has exactly two independent sessions, A1 and A2, each with its own
+// token and proof key, and bob has one. Profiles:
+//   single          session required on; the admin ends A1 by session id. A1 must end, A2 and bob must keep working.
+//   all-sid         session required on; the admin logs alice out everywhere ("logout user"). A1 and A2 must end.
+//   all-subject     session required off; the same call, with logout tokens that name only the user.
+//   all-by-session  session required on; the admin ends A1 and then A2 by session id.
 async Task TrialsAsync(int count, string profile)
 {
+    await SetSessionRequiredAsync(profile != "all-subject");
     var bob = await LoginAsync("bob");
     var trials = new List<Trial>();
+    string Reference(string sid) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sid)))[..8].ToLowerInvariant();
+    string SidOf(Session s) => new JsonWebToken(s.Token).TryGetPayloadValue("sid", out string? v) ? v! : "";
     for (var n = 1; n <= count; n++)
     {
         try
         {
             var retriesBefore = Interlocked.Read(ref nonceRetries);
-            if (profile == "single")
+            // End whatever the previous trial left. A logout names every token issued up to its second, so wait the second out.
+            await AdminLogoutAsync("alice");
+            for (var wait = 0; wait < 50 && (await SessionIdsAsync("alice")).Length > 0; wait++)
+                await Task.Delay(100, ct);
+            await Task.Delay(1100, ct);
+
+            var a1 = await LoginAsync("alice");
+            var a2 = await LoginAsync("alice");
+            var sids = new[] { SidOf(a1), SidOf(a2) };
+            var listed = await SessionIdsAsync("alice");
+            if (sids[0] == sids[1] || sids.Any(string.IsNullOrEmpty) || listed.Length != 2 || sids.Any(s => !listed.Contains(s)))
+                throw new InvalidOperationException($"The two logins did not give two independent sessions (listed {listed.Length}).");
+
+            var initial = (await StatusesAsync(a1)).All(s => s == 200) && (await StatusesAsync(a2)).All(s => s == 200) &&
+                (await StatusesAsync(bob)).All(s => s == 200);
+            var admin = await AdminUserAsync("alice");
+            var endsBoth = profile != "single";
+            var ended = endsBoth ? new[] { a1, a2 } : new[] { a1 };
+            var acknowledged = false;
+            var clock = Stopwatch.StartNew();
+            var polls = ended.Select(s => PollAsync(s, clock, () => Volatile.Read(ref acknowledged))).ToArray();
+            var statuses = new List<int>();
+            switch (profile)
             {
-                // Exactly one session of alice: end whatever the previous trial left and wait until it is gone.
-                await AdminLogoutAsync("alice");
-                for (var wait = 0; wait < 50 && (await SessionIdsAsync("alice")).Length > 0; wait++)
-                    await Task.Delay(100, ct);
-                await Task.Delay(300, ct);
+                case "single":
+                    statuses.Add((int)await AdminEndSessionAsync(sids[0], admin));
+                    break;
+                case "all-by-session":
+                    foreach (var sid in sids)
+                        statuses.Add((int)await AdminEndSessionAsync(sid, admin));
+                    break;
+                default:
+                    statuses.Add((int)await AdminLogoutAsync("alice", admin));
+                    break;
             }
 
-            var alice = await LoginAsync("alice");
-            var initial = (await StatusesAsync(alice)).All(s => s == 200) && (await StatusesAsync(bob)).All(s => s == 200);
-            var acknowledged = false;
-            var admin = await AdminUserAsync("alice");
-            var sessionIds = await SessionIdsAsync("alice");
-            var tokenSid = new JsonWebToken(alice.Token).TryGetPayloadValue("sid", out string? sidClaim) ? sidClaim![..8] : "none";
-            var clock = Stopwatch.StartNew();
-            var poll = PollAsync(alice, clock, () => Volatile.Read(ref acknowledged));
-            var logoutStatus = profile == "single"
-                ? await AdminEndSessionAsync(sessionIds[0], admin)
-                : await AdminLogoutAsync("alice", admin);
             var adminMs = clock.Elapsed.TotalMilliseconds;
             Volatile.Write(ref acknowledged, true);
-            var observed = await poll;
-            var bobOk = (await StatusesAsync(bob)).All(s => s == 200);
-            // Token times have a resolution of one second, and a logout revokes every token issued up to and
-            // including the logout second. A login in that same second would be revoked too, so wait it out.
+            var observed = await Task.WhenAll(polls);
+            // A few more rounds after the first refusals: the sessions that must stay valid, and the other user.
+            var keptStatuses = new List<int>();
+            for (var round = 0; round < 5; round++)
+            {
+                if (!endsBoth)
+                    keptStatuses.AddRange(await StatusesAsync(a2));
+                keptStatuses.AddRange(await StatusesAsync(bob));
+                await Task.Delay(20, ct);
+            }
+
+            var keptOk = keptStatuses.All(s => s == 200);
+            var reloginNow = await LoginAsync("alice");
+            var reloginNowOk = (await StatusesAsync(reloginNow)).All(s => s == 200);
             await Task.Delay(1100, ct);
-            var relogin = await LoginAsync("alice");
-            var reloginOk = (await StatusesAsync(relogin)).All(s => s == 200);
-            Console.WriteLine($"trial {n}: sessions=[{string.Join(",", sessionIds.Select(i => i[..8]))}] token_sid={tokenSid} initial={initial} admin={(int)logoutStatus} revoked_ms=[{string.Join(", ", observed.Select(o => o.Ms?.ToString("F0") ?? "none"))}] ok_after_ack={observed.Sum(o => o.OkAfterAck)} bob={bobOk} relogin={reloginOk}");
-            trials.Add(new Trial(n, initial, (int)logoutStatus, adminMs, observed.Select(o => o.Ms).ToArray(),
-                observed.Select(o => o.OkAfterAck).ToArray(), observed.Select(o => o.Challenge).FirstOrDefault(c => c is not null),
-                bobOk, reloginOk, null, Interlocked.Read(ref nonceRetries) - retriesBefore));
+            var reloginNext = await LoginAsync("alice");
+            var reloginNextOk = (await StatusesAsync(reloginNext)).All(s => s == 200);
+            var tokens = ended.Select((s, i) => new TokenResult(i == 0 ? "A1" : "A2", Reference(SidOf(s)),
+                Array.IndexOf(listed, SidOf(s)), observed[i].Select(o => o.Ms).ToArray(),
+                observed[i].Select(o => o.OkAfterAck).ToArray(), observed[i].Select(o => o.Challenge).FirstOrDefault(c => c is not null))).ToArray();
+            Console.WriteLine($"trial {n}: refs=[{Reference(sids[0])},{Reference(sids[1])}] listed_order=[{string.Join(",", sids.Select(s => Array.IndexOf(listed, s)))}] initial={initial} admin=[{string.Join(",", statuses)}] " +
+                string.Join(" ", tokens.Select(t => $"{t.Name}_ms=[{string.Join(",", t.RevokedMs.Select(m => m?.ToString("F0") ?? "none"))}]")) +
+                $" kept={keptOk} relogin_now={reloginNowOk} relogin_next={reloginNextOk}");
+            trials.Add(new Trial(n, initial, statuses.ToArray(), adminMs, tokens, keptOk, reloginNowOk, reloginNextOk, null,
+                Interlocked.Read(ref nonceRetries) - retriesBefore));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Console.WriteLine($"trial {n}: {ex.GetType().Name}: {ex.Message}");
-            trials.Add(new Trial(n, false, 0, 0, [], [], null, false, false, ex.GetType().Name + ": " + ex.Message, 0));
+            trials.Add(new Trial(n, false, [], 0, [], false, false, false, ex.GetType().Name + ": " + ex.Message, 0));
         }
     }
 
-    var failed = trials.Where(t => t.Error is not null || !t.InitialOk || t.AdminStatus is not (200 or 204) ||
-        t.RevokedMs.Length != replicas.Length || t.RevokedMs.Any(m => m is null) || !t.BobOk || !t.ReloginOk).ToList();
-    var all = trials.SelectMany(t => t.RevokedMs).Where(m => m is not null).Select(m => m!.Value).Order().ToArray();
-    var slowest = trials.Where(t => t.RevokedMs.Length == replicas.Length && t.RevokedMs.All(m => m is not null))
-        .Select(t => t.RevokedMs.Max()!.Value).Order().ToArray();
+    string? Reason(Trial t) =>
+        t.Error is not null ? "error" :
+        !t.InitialOk ? "initial" :
+        t.AdminStatuses.Length == 0 || t.AdminStatuses.Any(s => s is not (200 or 204)) ? "admin_status" :
+        t.Tokens.Any(k => k.RevokedMs.Length != replicas.Length || k.RevokedMs.Any(m => m is null)) ? "session_not_revoked" :
+        !t.KeptOk ? "other_session_or_user_blocked" :
+        !t.ReloginNextOk ? "relogin_next_second" : null;
+    var failed = trials.Where(t => Reason(t) is not null).ToList();
+    var all = trials.SelectMany(t => t.Tokens).SelectMany(k => k.RevokedMs).Where(m => m is not null).Select(m => m!.Value).Order().ToArray();
+    var slowest = trials.Where(t => Reason(t) is null).Select(t => t.Tokens.SelectMany(k => k.RevokedMs).Max()!.Value).Order().ToArray();
     double Percentile(double[] values, double p) => values.Length == 0 ? double.NaN : values[(int)Math.Min(values.Length - 1, Math.Ceiling(p * values.Length) - 1)];
     var summary = new
     {
         Trials = trials.Count,
         Failed = failed.Count,
-        // Requests that started after Keycloak's admin call returned and were still accepted. The admin call can
-        // return before the logout token has been delivered, so this is not a count of requests accepted after the
-        // receiver stored the revocation.
-        OkAfterAdminCallReturned = trials.Sum(t => t.OkAfterAck.Sum()),
-        // Requests answered with use_dpop_nonce and sent again. The nonce store keeps one single-use nonce per
-        // proof key, so parallel first requests with one key to several replicas take turns.
+        FailureReasons = failed.GroupBy(t => Reason(t)!).ToDictionary(g => g.Key, g => g.Count()),
+        // Sessions that Keycloak ended but that every replica still accepted after 10 seconds, with their place in
+        // Keycloak's session list (0 is first) and the reference that the receiver logs for a delivered logout.
+        MissedSessions = trials.SelectMany(t => t.Tokens.Where(k => k.RevokedMs.Any(m => m is null))
+            .Select(k => new { t.N, k.Name, k.SessionRef, k.ListIndex })).ToArray(),
+        // Same-second relogin is reported and does not fail a trial: token times have a resolution of one second.
+        ReloginSameSecondRefused = trials.Count(t => t.Error is null && !t.ReloginNowOk),
+        OkAfterAdminCallReturned = trials.SelectMany(t => t.Tokens).Sum(k => k.OkAfterAck.Sum()),
         NonceRetries = Interlocked.Read(ref nonceRetries),
         PerReplicaMs = new { P50 = Percentile(all, .5), P95 = Percentile(all, .95), Max = all.Length == 0 ? double.NaN : all[^1] },
         AllReplicasMs = new { P50 = Percentile(slowest, .5), P95 = Percentile(slowest, .95), Max = slowest.Length == 0 ? double.NaN : slowest[^1] },
-        Challenge = trials.Select(t => t.Challenge).FirstOrDefault(c => c is not null),
-        Notes = "Times run from just before the admin logout request. Trials that failed stay in the list."
+        Challenge = trials.SelectMany(t => t.Tokens).Select(k => k.Challenge).FirstOrDefault(c => c is not null),
+        Notes = "Times run from just before the admin request and include sequential polling. Failed trials stay in the list."
     };
     await File.WriteAllTextAsync($"/out/results-{profile}.json", JsonSerializer.Serialize(new { summary = new { Profile = profile, summary }, trials }, json), ct);
     Console.WriteLine(JsonSerializer.Serialize(summary, json));
@@ -466,8 +508,10 @@ async Task ReceiverLogoutAsync()
     });
 }
 
-record Trial(int N, bool InitialOk, int AdminStatus, double AdminMs, double?[] RevokedMs, int[] OkAfterAck,
-    string? Challenge, bool BobOk, bool ReloginOk, string? Error, long NonceRetries);
+record TokenResult(string Name, string SessionRef, int ListIndex, double?[] RevokedMs, int[] OkAfterAck, string? Challenge);
+
+record Trial(int N, bool InitialOk, int[] AdminStatuses, double AdminMs, TokenResult[] Tokens, bool KeptOk,
+    bool ReloginNowOk, bool ReloginNextOk, string? Error, long NonceRetries);
 
 record SavedSession(string User, string Key, string Token);
 

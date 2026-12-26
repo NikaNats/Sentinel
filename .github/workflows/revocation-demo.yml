@@ -23,7 +23,7 @@ jobs:
   revocation-demo:
     name: Three replicas, one logout
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -57,7 +57,7 @@ jobs:
                       print(f"| {name} | {row['tier']} | {row['result']} | {row['trials']} | {row['failed']} |")
               if status["outages"]["missing"]:
                   print("Missing outage results:", ", ".join(status["outages"]["missing"]))
-          for name in ("single", "all-sid", "all-subject"):
+          for name in ("single", "all-sid", "all-by-session", "all-subject"):
               path = out / f"results-{name}.json"
               if path.exists():
                   print(f"**Profile {name}**")

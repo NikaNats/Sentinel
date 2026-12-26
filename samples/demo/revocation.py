@@ -10,6 +10,7 @@ a development Keycloak realm with synthetic users, a Redis with a generated pass
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import shutil
@@ -35,7 +36,7 @@ def run(*args, timeout=900):
 
 # What each profile is allowed to claim. A supported profile must finish every trial without a failure.
 # An experimental profile must finish every trial too, but its failures are reported, not hidden.
-TIERS = {"single": "supported", "all-subject": "supported", "all-sid": "experimental"}
+TIERS = {"single": "supported", "all-sid": "experimental", "all-by-session": "experimental", "all-subject": "supported"}
 OUTAGE_FILES = ("outage-prepare", "outage-redis-down", "outage-redis-recovery", "outage-prepare-crash",
                 "outage-redis-crash", "outage-redis-aof-start", "outage-prepare-aof", "outage-redis-aof-crash",
                 "outage-receiver-prepare", "outage-receiver-down", "outage-receiver-restarted")
@@ -73,6 +74,27 @@ def verify(out, trials):
     for profile, row in status.items():
         print("STATUS", profile, row)
     return ok
+
+
+def correlate(out, log_text):
+    """For every session that stayed valid, say whether the receiver ever logged the logout for it."""
+    stored = set(re.findall(r"Session reference ([0-9a-f]{8})", log_text))
+    for profile in TIERS:
+        try:
+            trials = json.loads((out / f"results-{profile}.json").read_text())["trials"]
+        except (OSError, ValueError, KeyError):
+            continue
+        rows = []
+        for trial in trials:
+            for token in trial.get("Tokens", []):
+                if any(m is None for m in token["RevokedMs"]):
+                    rows.append(dict(trial=trial["N"], token=token["Name"], listIndex=token["ListIndex"],
+                                     sessionRef=token["SessionRef"], receiverStoredIt=token["SessionRef"] in stored))
+        summary = dict(missed=len(rows), receiverStoredIt=sum(r["receiverStoredIt"] for r in rows),
+                       receiverNeverSawIt=sum(not r["receiverStoredIt"] for r in rows),
+                       missedAtListIndex={str(i): sum(r["listIndex"] == i for r in rows) for i in (0, 1)})
+        (out / f"correlation-{profile}.json").write_text(json.dumps(dict(summary=summary, rows=rows), indent=2))
+        print("CORRELATION", profile, summary)
 
 
 def enable_aof(root):
@@ -125,7 +147,7 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
     compose = ["docker", "compose", "-p", "rev" + secrets.token_hex(6)]
 
     def client(*mode):
-        run(*compose, "run", "--rm", "--no-deps", "client", "dotnet", "/app/Probe.dll", *mode, timeout=900)
+        run(*compose, "run", "--rm", "--no-deps", "client", "dotnet", "/app/Probe.dll", *mode, timeout=2400)
 
     failed = False
     try:
@@ -133,12 +155,12 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
         # single: the admin ends one session by id. all-sid: the admin logs the user out everywhere and Keycloak sends
         # session-specific tokens. all-subject: the same, with tokens that name only the user. Failed trials stay in
         # the results of every profile. The exit code follows single and all-subject. all-sid is reported as a finding.
-        for profile in ("single", "all-sid", "all-subject"):
+        for profile in TIERS:
             try:
                 client("trials", str(options.trials), profile)
             except subprocess.CalledProcessError:
-                if profile == "all-sid":
-                    print("Profile all-sid had failed trials. See results-all-sid.json.")
+                if TIERS[profile] == "experimental":
+                    print(f"Profile {profile} is experimental and had failed trials. See results-{profile}.json.")
                 else:
                     failed = True
         # Outages. These record what happens; they do not assert that it is good.
@@ -189,6 +211,7 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
         print("api1 stored a revocation:", text.count("Session blacklisted via backchannel logout"),
               "and for the whole user:", text.count("All tokens of the subject revoked"))
         print("api1 rejected a token:", text.count("Invalid backchannel logout token received"))
+        correlate(out, text)
         print("--- issuer and api1 lines about logout ---")
         print("\n".join(line[:300] for line in shown[:600]))
         run(*compose, "down", "-v", "--timeout", "5")
