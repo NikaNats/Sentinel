@@ -44,8 +44,21 @@ jobs:
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json, pathlib
           print("### Revocation across three replicas")
+          print("Commit", "`${{ github.sha }}`")
+          out = pathlib.Path("revocation-results")
+          status = json.load(open(out / "status.json")) if (out / "status.json").exists() else None
+          if status is None:
+              print("**No status file. The run did not finish, so it proves nothing.**")
+          else:
+              print("| Profile | Tier | Result | Trials | Failed |")
+              print("|---|---|---|---:|---:|")
+              for name, row in status.items():
+                  if name != "outages":
+                      print(f"| {name} | {row['tier']} | {row['result']} | {row['trials']} | {row['failed']} |")
+              if status["outages"]["missing"]:
+                  print("Missing outage results:", ", ".join(status["outages"]["missing"]))
           for name in ("single", "all-sid", "all-subject"):
-              path = pathlib.Path("revocation-results") / f"results-{name}.json"
+              path = out / f"results-{name}.json"
               if path.exists():
                   print(f"**Profile {name}**")
                   print("```json")

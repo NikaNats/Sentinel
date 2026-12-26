@@ -119,12 +119,23 @@ using Sentinel.AspNetCore.Endpoints;
 app.MapSentinelBackchannelLogout();   // POST /v1/auth/backchannel-logout
 ```
 
-Keycloak sends a logout token only to the clients that took part in the user's session, and sets the token's `aud` to that client's ID. Sentinel accepts a logout token whose `aud` is `Sentinel:Audience`, so the client that holds the session must have that ID. Register the public URL of the endpoint, for example `https://api.example/v1/auth/backchannel-logout`, as that client's **Backchannel logout URL** and turn **Backchannel logout session required** off (see the choice below). When a user logs out or an administrator ends the session, Keycloak posts a signed logout token. Sentinel checks the signature, issuer, audience and events claim, and refuses a token with a `nonce`. A token without `sid` revokes every token that the user was issued up to that moment.
+Keycloak sends a logout token only to the clients that took part in the user's session, and sets the token's `aud` to that client's ID. Sentinel accepts a logout token whose `aud` is `Sentinel:Audience`, so the client that holds the session must have that ID. Register the public URL of the endpoint, for example `https://api.example/v1/auth/backchannel-logout`, as that client's **Backchannel logout URL** and set **Backchannel logout session required** as described under "What Sentinel promises" below. When a user logs out or an administrator ends the session, Keycloak posts a signed logout token. Sentinel checks the signature, issuer, audience and events claim, and refuses a token with a `nonce`. A token without `sid` revokes every token that the user was issued up to that moment.
 
-Choose the **Backchannel logout session required** setting on purpose:
+### What Sentinel promises, and what the demo measured
 
-- **Off (recommended).** Keycloak sends a logout token that names only the user, and Sentinel revokes every token that user was issued up to that moment. In a three-replica test with a user holding two sessions and a "log out everywhere" call, all 100 of 100 trials revoked both sessions on every replica. The cost: a logout on one device ends all of that user's sessions, because the token does not say which one.
-- **On.** The logout token carries the session ID, so ending one session revokes only that session. In the same test ending one session worked in 100 of 100 trials, but a "log out everywhere" call revoked only one of the two sessions in 49 of 100 trials. Keycloak sent one logout request per call, and the session it left out stayed valid. We have not confirmed the cause. Use "on" only if you need per-session logout and can tolerate this, or check your Keycloak version first.
+Sentinel rejects a token that a logout message covers once a replica has accepted the message and written it to the shared Redis, and for as long as Redis keeps that record. It cannot act on a message that never arrives, or on a record that Redis lost.
+
+Ending one session and ending all of a user's sessions are separate capabilities, and Keycloak's **Backchannel logout session required** setting decides which one you can rely on. With it on, the logout token carries the session ID. With it off, the token names only the user, and Sentinel revokes every token that user was issued up to that moment.
+
+| Keycloak action | Client setting | Result in the demo | p95, all three replicas | Status |
+|---|---|---:|---:|---|
+| End one session (admin deletes the session) | session required on | 100/100 | 406 ms | supported |
+| End all sessions of a user (admin "logout user") | session required off | 100/100 | 401 ms | supported; every session of that user ends, so one device's logout ends the others |
+| End all sessions of a user (admin "logout user") | session required on | 48/100 | 405 ms (successful trials only) | **experimental, not supported** |
+
+Source: the "Three replicas, one logout" workflow, run 51456493822, Keycloak 26.6.4, 100 trials per row, three API replicas and a TLS Redis. An earlier run on the same setup gave 51/100 for the last row. In the failed trials Keycloak answered the admin call with 204, but a second session of the same user still worked on all three replicas 10 seconds later. The cause is not established; it is under investigation. The times start just before the admin request and include sequential polling of the replicas, so they bound the delay from above and say nothing about Redis latency.
+
+So choose by what you need: use **on** to end one session and keep the user's others, and **off** to end every session of a user with "logout user". Do not rely on "logout user" with the setting on until the investigation reports.
 
 If a separate front-end client signs the user in, its logout token carries that client's ID. Set `Sentinel:Logout:Audience` to that Client ID and Sentinel accepts logout tokens addressed to it. The setting applies to logout tokens only; access tokens must still carry `Sentinel:Audience`. A logout token that Sentinel cannot validate is answered with 400, so the failure shows in the Keycloak logs. Test the setup against your realm before you rely on it.
 

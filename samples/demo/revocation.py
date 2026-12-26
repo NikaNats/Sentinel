@@ -8,6 +8,7 @@ Without a package directory the packages are built from this checkout. Everythin
 a development Keycloak realm with synthetic users, a Redis with a generated password. Docker exposes no ports.
 """
 import argparse
+import json
 import os
 from pathlib import Path
 import secrets
@@ -30,6 +31,48 @@ results = Path(options.results).resolve()
 
 def run(*args, timeout=900):
     subprocess.run(args, cwd=root, env=env, timeout=timeout, check=True)
+
+
+# What each profile is allowed to claim. A supported profile must finish every trial without a failure.
+# An experimental profile must finish every trial too, but its failures are reported, not hidden.
+TIERS = {"single": "supported", "all-subject": "supported", "all-sid": "experimental"}
+OUTAGE_FILES = ("outage-prepare", "outage-redis-down", "outage-redis-recovery", "outage-prepare-crash",
+                "outage-redis-crash", "outage-redis-aof-start", "outage-prepare-aof", "outage-redis-aof-crash",
+                "outage-receiver-prepare", "outage-receiver-down", "outage-receiver-restarted")
+
+
+def verify(out, trials):
+    """Checks that every expected result exists and is complete. Returns False when the run proves nothing."""
+    ok = True
+    status = {}
+    for profile, tier in TIERS.items():
+        path = out / f"results-{profile}.json"
+        try:
+            summary = json.loads(path.read_text())["summary"]["summary"]
+            done, bad = int(summary["Trials"]), int(summary["Failed"])
+        except (OSError, ValueError, KeyError, TypeError):
+            status[profile] = dict(tier=tier, result="MISSING", trials=0, failed=0)
+            ok = False
+            continue
+        if done != trials:
+            result = "INCOMPLETE"
+            ok = False
+        elif bad == 0:
+            result = "PASSED"
+        elif tier == "supported":
+            result = "FAILED"
+            ok = False
+        else:
+            result = "FAILED (experimental, not supported)"
+        status[profile] = dict(tier=tier, result=result, trials=done, failed=bad)
+    missing = [name for name in OUTAGE_FILES if not (out / f"{name}.json").exists()]
+    if missing:
+        ok = False
+    status["outages"] = dict(missing=missing)
+    (out / "status.json").write_text(json.dumps(status, indent=2))
+    for profile, row in status.items():
+        print("STATUS", profile, row)
+    return ok
 
 
 def enable_aof(root):
@@ -129,6 +172,7 @@ with tempfile.TemporaryDirectory(prefix="sentinel-") as tmp:
                 step()
             except subprocess.CalledProcessError:
                 failed = True
+        failed = not verify(out, options.trials) or failed
     finally:
         subprocess.run([*compose, "logs", "--no-color", "issuer", "api1"], cwd=root, env=env, check=False,
                        stdout=open(root / "out/containers.log", "w"), stderr=subprocess.STDOUT)

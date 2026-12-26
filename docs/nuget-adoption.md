@@ -107,6 +107,22 @@ What to do in a client that makes parallel calls with one key, such as a single-
 
 In a three-replica test with one key, serial calls needed no retries, while three tasks that polled in parallel needed more than a hundred per trial. Nonce handling is unchanged for now; if a pilot team finds this a blocker, the options to weigh are several valid nonces per key or a short reuse window, each of which has a security cost.
 
+### What Sentinel promises for logout
+
+Sentinel rejects a token that a logout message covers once a replica has accepted the message and written it to the shared Redis, and for as long as Redis keeps that record. It cannot act on a message that never arrives, or on a record that Redis lost.
+
+Ending one session and ending all of a user's sessions are separate capabilities, and Keycloak's **Backchannel logout session required** setting decides which one you can rely on. With it on, the logout token carries the session ID. With it off, the token names only the user, and Sentinel revokes every token that user was issued up to that moment.
+
+| Keycloak action | Client setting | Result in the demo | p95, all three replicas | Status |
+|---|---|---:|---:|---|
+| End one session (admin deletes the session) | session required on | 100/100 | 406 ms | supported |
+| End all sessions of a user (admin "logout user") | session required off | 100/100 | 401 ms | supported; every session of that user ends, so one device's logout ends the others |
+| End all sessions of a user (admin "logout user") | session required on | 48/100 | 405 ms (successful trials only) | **experimental, not supported** |
+
+Source: the "Three replicas, one logout" workflow, run 51456493822, Keycloak 26.6.4, 100 trials per row, three API replicas and a TLS Redis. An earlier run on the same setup gave 51/100 for the last row. In the failed trials Keycloak answered the admin call with 204, but a second session of the same user still worked on all three replicas 10 seconds later. The cause is not established; it is under investigation. The times start just before the admin request and include sequential polling of the replicas, so they bound the delay from above and say nothing about Redis latency.
+
+So choose by what you need: use **on** to end one session and keep the user's others, and **off** to end every session of a user with "logout user". Do not rely on "logout user" with the setting on until the investigation reports.
+
 ### Missed logouts and outages
 
 Revocation depends on two things: the logout event reaching a replica, and Redis holding what that replica stored. The three-replica demo (`samples/demo/revocation.py`, workflow "Three replicas, one logout") measures both failures. It records what happens; it does not claim the result is good.
