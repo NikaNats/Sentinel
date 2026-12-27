@@ -68,8 +68,11 @@ async Task WaitForStackAsync()
         catch (HttpRequestException) { }
         await Task.Delay(1000, ct);
     }
-    // In the receiver outage the first replica is stopped on purpose, so do not wait for it.
-    foreach (var replica in mode == "receiver-logout" ? replicas[1..] : replicas)
+    // While receivers are stopped on purpose, wait only for the replicas that are meant to be up.
+    var expectedUp = mode == "logout-during"
+        ? (args.Length > 2 ? args[2].Split(',', StringSplitOptions.RemoveEmptyEntries) : [])
+        : replicas;
+    foreach (var replica in expectedUp)
     {
         while (true)
         {
