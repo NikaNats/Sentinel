@@ -42,4 +42,4 @@ A preview is published by its tag only. A release branch cannot publish one: `re
 | chaos, contract, migration | Push runs on `release/**` for the SHA, checked by `release-evidence` |
 | Core CI (build, tests, AOT, fuzzing, observability, acceptance, coverage) | `security-pipeline.yml` on the tag; `publish-nuget` needs all of it |
 | Packaged single-issuer demo | `samples/demo/run.py ./artifacts/nuget` in `publish-nuget`, with the signed packages |
-| Three-replica revocation demo | Not a gate yet. `samples/demo/revocation.py ./artifacts/nuget --trials 100` already accepts a package directory. Add it to `publish-nuget` after the supported profiles pass 100/100 and its summary can fail the job |
+| Three-replica revocation demo | `publish-nuget` runs `samples/demo/revocation.py ./artifacts/nuget --trials 100` on the signed packages and fails when a supported profile fails. Its results are kept as the `revocation-results-<sha>` artifact |
