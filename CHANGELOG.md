@@ -10,6 +10,8 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 - `version.json` is `1.0.0-preview.1`. `docs/releasing-preview.md` lists what was verified locally and what the account owner must set up before the first publication.
 
 ### Added
+- Docs: measured recovery for a stopped replica, all receivers down, a hard Redis kill and an empty Redis, with the operator recovery through `ISubjectRevocationStore`. The demo covers each case, including 20 hard Redis kills.
+- The back-channel logout receiver logs a short hash of the session or user id it handled.
 - Docs state what logout promises, with the demo's measured table: ending one session and the user's "logout user" are separate capabilities, and "logout user" with Keycloak's **Backchannel logout session required** on is not supported: Keycloak sends one logout for the user's sessions, so one of two sessions stayed valid in 100 of 100 trials. Ending each session by id works.
 - The revocation demo now fails when a supported profile fails, a result file is missing or a profile is incomplete, and it writes a status table.
 - Docs: what happens to a missed logout event, a stopped receiver and a Redis crash, measured in the three-replica demo. Revocation state needs Redis persistence (`appendonly yes`, `appendfsync always` in the demo).
