@@ -15,6 +15,13 @@ on:
       - 'samples/demo/compose.revocation.yaml'
       - 'samples/demo/provision.py'
   workflow_dispatch:
+    inputs:
+      trials:
+        description: Trials per profile
+        default: "100"
+      crashes:
+        description: Hard Redis kills
+        default: "20"
 
 permissions:
   contents: read
@@ -36,7 +43,10 @@ jobs:
           global-json-file: global.json
 
       - name: Run the demo
-        run: python3 samples/demo/revocation.py --trials 100 --results revocation-results
+        env:
+          TRIALS: ${{ inputs.trials || '100' }}
+          CRASHES: ${{ inputs.crashes || '20' }}
+        run: python3 samples/demo/revocation.py --trials "$TRIALS" --crashes "$CRASHES" --results revocation-results
 
       - name: Summarize
         if: always()
@@ -55,8 +65,13 @@ jobs:
               for name, row in status.items():
                   if name != "outages":
                       print(f"| {name} | {row['tier']} | {row['result']} | {row['trials']} | {row['failed']} |")
-              if status["outages"]["missing"]:
-                  print("Missing outage results:", ", ".join(status["outages"]["missing"]))
+              outages = status["outages"]
+              print("Recovery claims hold:", outages.get("claimsHold"))
+              print("```json")
+              print(json.dumps(outages.get("checks"), indent=2))
+              print("```")
+              if outages["missing"]:
+                  print("Missing outage results:", ", ".join(outages["missing"]))
           for name in ("single", "all-sid", "all-by-session", "all-subject"):
               path = out / f"results-{name}.json"
               if path.exists():

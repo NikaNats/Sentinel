@@ -37,11 +37,17 @@ switch (mode)
     case "poll-recovery":
         await PollRecoveryAsync(args.Length > 1 ? args[1] : "redis-recovery");
         break;
-    case "receiver-prepare":
-        await ReceiverPrepareAsync();
+    case "live-prepare":
+        await LivePrepareAsync();
         break;
-    case "receiver-logout":
-        await ReceiverLogoutAsync();
+    case "logout-during":
+        await LogoutDuringAsync(args[1], args.Length > 2 ? args[2].Split(',', StringSplitOptions.RemoveEmptyEntries) : []);
+        break;
+    case "after-return":
+        await AfterReturnAsync(args[1]);
+        break;
+    case "operator-revoke":
+        await OperatorRevokeAsync(args[1]);
         break;
     default:
         throw new ArgumentException($"Unknown mode {mode}.");
@@ -428,7 +434,10 @@ async Task PrepareAsync(string label)
     var alice = await LoginAsync("alice");
     var bob = await LoginAsync("bob");
     var before = new { Alice = await StatusesAsync(alice), Bob = await StatusesAsync(bob) };
-    var logout = await AdminLogoutAsync("alice");
+    var admin = await AdminUserAsync("alice");
+    var loggedOutAt = DateTimeOffset.UtcNow;
+    var logout = await AdminLogoutAsync("alice", admin);
+    await SaveOperatorInfoAsync(admin.Id!, loggedOutAt);
     var clock = Stopwatch.StartNew();
     int[] after;
     do
@@ -473,39 +482,109 @@ async Task PollRecoveryAsync(string label)
     });
 }
 
-async Task ReceiverPrepareAsync()
+async Task SaveOperatorInfoAsync(string subject, DateTimeOffset loggedOutAt) =>
+    await File.WriteAllTextAsync("/out/operator.json", JsonSerializer.Serialize(new { Subject = subject, LoggedOutAt = loggedOutAt.ToUnixTimeSeconds() }), ct);
+
+// Two users with live sessions, no logout yet.
+async Task LivePrepareAsync()
 {
     var alice = await LoginAsync("alice");
-    var statuses = await StatusesAsync(alice);
-    await SaveStateAsync(alice);
-    await AppendAsync("outage-receiver-prepare", new { Alice = statuses });
+    var bob = await LoginAsync("bob");
+    var before = new { Alice = await StatusesAsync(alice), Bob = await StatusesAsync(bob) };
+    await SaveStateAsync(alice, bob);
+    await AppendAsync("outage-live-prepare", before);
 }
 
-// The Keycloak client delivers back-channel logout to api1 only. With api1 stopped the delivery fails.
-async Task ReceiverLogoutAsync()
+// The admin logs alice out while some receivers may be down. Only the replicas in `up` are polled.
+async Task LogoutDuringAsync(string label, string[] up)
 {
     var state = await LoadStateAsync();
     var alice = state["alice"];
-    var logout = await AdminLogoutAsync("alice");
+    var admin = await AdminUserAsync("alice");
+    var loggedOutAt = DateTimeOffset.UtcNow;
+    var logout = await AdminLogoutAsync("alice", admin);
+    await SaveOperatorInfoAsync(admin.Id!, loggedOutAt);
     var clock = Stopwatch.StartNew();
     var seen = new List<object>();
-    var revoked = false;
-    while (clock.Elapsed < TimeSpan.FromSeconds(15))
+    var revoked = up.Length == 0 ? (bool?)null : false;
+    while (up.Length > 0 && clock.Elapsed < TimeSpan.FromSeconds(15))
     {
-        var statuses = new[] { (int)(await GetAsync(alice, "api2")).Status, (int)(await GetAsync(alice, "api3")).Status };
+        var statuses = new List<int>();
+        foreach (var replica in up)
+            statuses.Add((int)(await GetAsync(alice, replica)).Status);
         seen.Add(new { Ms = clock.Elapsed.TotalMilliseconds, Statuses = statuses });
-        if (statuses.All(s => s == 401))
+        if (statuses.All(x => x == 401))
         {
             revoked = true;
             break;
         }
-        await Task.Delay(500, ct);
+        await Task.Delay(300, ct);
     }
-    await AppendAsync("outage-receiver-down", new
+    var bobStatuses = new List<int>();
+    foreach (var replica in up)
+        bobStatuses.Add((int)(await GetAsync(state["bob"], replica)).Status);
+    await AppendAsync($"outage-{label}", new
     {
         AdminStatus = (int)logout,
+        ReplicasPolled = up,
         RevokedOnReplicasThatWereUp = revoked,
+        BobOnReplicasThatWereUp = bobStatuses,
         Samples = seen
+    });
+}
+
+// After replicas or Redis are back: wait until the other user is served everywhere, then see what alice gets.
+async Task AfterReturnAsync(string label)
+{
+    var state = await LoadStateAsync();
+    var clock = Stopwatch.StartNew();
+    double? readyMs = null;
+    while (clock.Elapsed < TimeSpan.FromSeconds(90))
+    {
+        try
+        {
+            if ((await StatusesAsync(state["bob"])).All(x => x == 200))
+            {
+                readyMs = clock.Elapsed.TotalMilliseconds;
+                break;
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { }
+        await Task.Delay(250, ct);
+    }
+    var alice = await StatusesAsync(state["alice"]);
+    await AppendAsync($"outage-{label}", new
+    {
+        ReadyAfterMs = readyMs,
+        AliceOldTokenStatuses = alice,
+        AliceOldTokenStillRevoked = alice.All(x => x == 401)
+    });
+}
+
+// The operator's recovery: revoke every token the user held at the logout time, through ISubjectRevocationStore.
+async Task OperatorRevokeAsync(string label)
+{
+    var state = await LoadStateAsync();
+    var info = JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync("/out/operator.json", ct));
+    var subject = info.GetProperty("Subject").GetString()!;
+    var loggedOutAt = info.GetProperty("LoggedOutAt").GetInt64();
+    using var request = new HttpRequestMessage(HttpMethod.Post,
+        $"https://api2:8443/demo/operator/revoke?sub={Uri.EscapeDataString(subject)}&before={loggedOutAt}");
+    using var response = await http.SendAsync(request, ct);
+    var old = await StatusesAsync(state["alice"]);
+    var bob = await StatusesAsync(state["bob"]);
+    await Task.Delay(1100, ct);
+    var fresh = await LoginAsync("alice");
+    var freshStatuses = await StatusesAsync(fresh);
+    await AppendAsync($"outage-{label}", new
+    {
+        OperatorCallStatus = (int)response.StatusCode,
+        OldTokenAfterRecovery = old,
+        OldTokenRevoked = old.All(x => x == 401),
+        OtherUserAfterRecovery = bob,
+        OtherUserServed = bob.All(x => x == 200),
+        LaterLoginAfterRecovery = freshStatuses,
+        LaterLoginServed = freshStatuses.All(x => x == 200)
     });
 }
 
