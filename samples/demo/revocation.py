@@ -36,7 +36,7 @@ def run(*args, timeout=900):
 
 # What each profile is allowed to claim. A supported profile must finish every trial without a failure.
 # An experimental profile must finish every trial too, but its failures are reported, not hidden.
-TIERS = {"single": "supported", "all-sid": "experimental", "all-by-session": "experimental", "all-subject": "supported"}
+TIERS = {"single": "supported", "all-sid": "experimental", "all-by-session": "supported", "all-subject": "supported"}
 OUTAGE_FILES = ("outage-prepare", "outage-redis-down", "outage-redis-recovery", "outage-prepare-crash",
                 "outage-redis-crash", "outage-redis-aof-start", "outage-prepare-aof", "outage-redis-aof-crash",
                 "outage-receiver-prepare", "outage-receiver-down", "outage-receiver-restarted")

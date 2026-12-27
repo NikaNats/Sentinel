@@ -129,13 +129,14 @@ Ending one session and ending all of a user's sessions are separate capabilities
 
 | Keycloak action | Client setting | Result in the demo | p95, all three replicas | Status |
 |---|---|---:|---:|---|
-| End one session (admin deletes the session) | session required on | 100/100 | 406 ms | supported |
-| End all sessions of a user (admin "logout user") | session required off | 100/100 | 401 ms | supported; every session of that user ends, so one device's logout ends the others |
-| End all sessions of a user (admin "logout user") | session required on | 48/100 | 405 ms (successful trials only) | **experimental, not supported** |
+| End one session (admin deletes the session by id); the user's other session keeps working | session required on | 100/100 | 407 ms | supported |
+| End all sessions of a user by ending each session by id | session required on | 100/100 | 404 ms | supported |
+| End all sessions of a user ("logout user") | session required off | 100/100 | 407 ms | supported; ending one session this way also ends the user's others |
+| End all sessions of a user ("logout user") | session required on | 0/100: one of two sessions stayed valid in every trial | not applicable | **not supported** |
 
-Source: the "Three replicas, one logout" workflow, run 51456493822, Keycloak 26.6.4, 100 trials per row, three API replicas and a TLS Redis. An earlier run on the same setup gave 51/100 for the last row. In the failed trials Keycloak answered the admin call with 204, but a second session of the same user still worked on all three replicas 10 seconds later. The cause is not established; it is under investigation. The times start just before the admin request and include sequential polling of the replicas, so they bound the delay from above and say nothing about Redis latency.
+Source: the "Three replicas, one logout" workflow, run 52024164654, Keycloak 26.6.4, 100 trials per row, each starting with two independent sessions of one user and a session of another user, three API replicas and a TLS Redis. In the last row Keycloak answered the admin call with 204, but the session it lists second stayed valid on all three replicas for the full 10 seconds, and the receiver never logged a logout for it in any of the 100 trials. The cause is on Keycloak's side: "logout user" with the setting on sends one back-channel logout for the user's sessions, not one per session (Keycloak issues [#22914](https://github.com/keycloak/keycloak/issues/22914) and [#27359](https://github.com/keycloak/keycloak/issues/27359)). The times start just before the admin request and include sequential polling of the replicas, so they bound the delay from above and say nothing about Redis latency. A login in the same second as a logout is reported separately, because token times have a resolution of one second.
 
-So choose by what you need: use **on** to end one session and keep the user's others, and **off** to end every session of a user with "logout user". Do not rely on "logout user" with the setting on until the investigation reports.
+So choose by what you need. With the setting **on**, end each session by id (the admin API's session delete); do not rely on "logout user". With it **off**, "logout user" works, and every logout then ends all of that user's sessions.
 
 If a separate front-end client signs the user in, its logout token carries that client's ID. Set `Sentinel:Logout:Audience` to that Client ID and Sentinel accepts logout tokens addressed to it. The setting applies to logout tokens only; access tokens must still carry `Sentinel:Audience`. A logout token that Sentinel cannot validate is answered with 400, so the failure shows in the Keycloak logs. Test the setup against your realm before you rely on it.
 
