@@ -22,9 +22,11 @@ This is the procedure for publishing a `-preview.N` version with the existing re
 
 All of this is described in `docs/nuget-adoption.md`. Only the account owner can do it.
 
-- NuGet.org: a trusted publishing policy for repository `NikaNats/Sentinel`, workflow `security-pipeline.yml`, environment `nuget-release`. The `NikaNats.` ID prefix should be reserved, and the author signing certificate registered. Nothing exists on NuGet.org today (`nikanats.sentinel.aspnetcore` answers 404 on 2026-12-23).
+- NuGet.org: a trusted publishing policy for repository `NikaNats/Sentinel`, workflow `security-pipeline.yml`, environment `nuget-release`. Reserving the `NikaNats.` ID prefix is recommended. Nothing exists on NuGet.org today (`nikanats.sentinel.aspnetcore` answers 404 on 2026-12-23).
 - GitHub environment `nuget-release` (required reviewers, restricted to `release/**` and `v*` tags).
-- Secrets `SENTINEL_SNK_BASE64`, `NUGET_SIGNING_PFX_BASE64`, `NUGET_SIGNING_PASSWORD`. Variables `NUGET_SIGNER_SHA256`, `NUGET_TIMESTAMP_URL`, `NUGET_USER`.
+- Secret `SENTINEL_SNK_BASE64`. Variable `NUGET_USER`.
+
+A preview needs no code signing certificate. Its packages are strong-named but not author-signed; NuGet.org adds its repository signature, and the GitHub Packages copies carry none. Do not register a certificate on the NuGet.org account before publishing: NuGet.org then [rejects unsigned versions](https://learn.microsoft.com/nuget/nuget-org/package-signing-certificates). Stable releases still require an author signature (see `docs/nuget-adoption.md`).
 
 ## Release
 
@@ -41,5 +43,5 @@ A preview is published by its tag only. A release branch cannot publish one: `re
 | --- | --- |
 | chaos, contract, migration | Push runs on `release/**` for the SHA, checked by `release-evidence` |
 | Core CI (build, tests, AOT, fuzzing, observability, acceptance, coverage) | `security-pipeline.yml` on the tag; `publish-nuget` needs all of it |
-| Packaged single-issuer demo | `samples/demo/run.py ./artifacts/nuget` in `publish-nuget`, with the signed packages |
-| Three-replica revocation demo | `publish-nuget` runs `samples/demo/revocation.py ./artifacts/nuget --trials 100` on the signed packages and fails when a supported profile fails. Its results are kept as the `revocation-results-<sha>` artifact |
+| Packaged single-issuer demo | `samples/demo/run.py ./artifacts/nuget` in `publish-nuget`, with the packages to be published |
+| Three-replica revocation demo | `publish-nuget` runs `samples/demo/revocation.py ./artifacts/nuget --trials 100` on the packages to be published and fails when a supported profile fails. Its results are kept as the `revocation-results-<sha>` artifact |

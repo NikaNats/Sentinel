@@ -85,4 +85,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not args.sn.strip():
         parser.error("Strong Name tool required")
-    print("Verified 15 signed packages for release", verify(args.feed, args.ref, Path("src"), sn=args.sn))
+    print("Verified 15 strong-named packages for release", verify(args.feed, args.ref, Path("src"), sn=args.sn))
