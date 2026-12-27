@@ -2,6 +2,12 @@
 
 > Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
 
+> Known limits of the preview, measured in the three-replica demo (see the [consumer guide](https://github.com/NikaNats/Sentinel/blob/main/docs/nuget-adoption.md)):
+> - A logout that arrives while every receiver is down is lost. Keycloak does not resend it, and the revoked user's old token is accepted until it expires, unless the operator revokes it.
+> - If Redis returns empty, earlier revocations are gone and Sentinel does not notice. Do not send traffic to a replaced Redis until the operator has replayed the revocations that are still within their token lifetime.
+> - Revocation state survives a hard Redis kill only with `appendonly yes` and `appendfsync always` (or an equivalent managed Redis).
+> - Neither recovery is automatic yet.
+
 Sender-constrained token validation for ASP.NET Core on .NET 10 (LTS) and .NET 11: DPoP (RFC 9449) proof validation with nonces
 and replay detection, mTLS certificate binding (RFC 8705), session revocation, ACR step-up, idempotency and
 Shared Signals (SSF/CAEP) receivers. Keycloak is the reference authorization server; Redis holds replay and
@@ -137,6 +143,8 @@ Ending one session and ending all of a user's sessions are separate capabilities
 Source: the "Three replicas, one logout" workflow, run 52024164654, Keycloak 26.6.4, 100 trials per row, each starting with two independent sessions of one user and a session of another user, three API replicas and a TLS Redis. In the last row Keycloak answered the admin call with 204, but the session it lists second stayed valid on all three replicas for the full 10 seconds, and the receiver never logged a logout for it in any of the 100 trials. The cause is on Keycloak's side: "logout user" with the setting on sends one back-channel logout for the user's sessions, not one per session (Keycloak issues [#22914](https://github.com/keycloak/keycloak/issues/22914) and [#27359](https://github.com/keycloak/keycloak/issues/27359)). The times start just before the admin request and include sequential polling of the replicas, so they bound the delay from above and say nothing about Redis latency. A login in the same second as a logout is reported separately, because token times have a resolution of one second.
 
 So choose by what you need. With the setting **on**, end each session by id (the admin API's session delete); do not rely on "logout user". With it **off**, "logout user" works, and every logout then ends all of that user's sessions.
+
+Register a shared address, such as a load balancer, as the logout URL instead of one replica, so that one stopped replica cannot lose the message. A logout that never arrives is not retried by Keycloak. [Missed logouts and outages](https://github.com/NikaNats/Sentinel/blob/main/docs/nuget-adoption.md#missed-logouts-and-outages) lists the measured recovery steps, including the Redis persistence setting that keeps revocations after a crash.
 
 If a separate front-end client signs the user in, its logout token carries that client's ID. Set `Sentinel:Logout:Audience` to that Client ID and Sentinel accepts logout tokens addressed to it. The setting applies to logout tokens only; access tokens must still carry `Sentinel:Audience`. A logout token that Sentinel cannot validate is answered with 400, so the failure shows in the Keycloak logs. Test the setup against your realm before you rely on it.
 

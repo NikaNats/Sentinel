@@ -5,7 +5,7 @@ import secrets
 import subprocess
 
 
-def provision(root, run, openssl, hosts=("issuer", "api", "cache"), revocation=False):
+def provision(root, run, openssl, hosts=("issuer", "api", "cache"), revocation=False, logout_host="api1"):
     run(openssl, "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", "1",
         "-keyout", "ca.key", "-out", "ca.pem", "-subj", "/CN=Disposable Demo CA",
         "-addext", "basicConstraints=critical,CA:TRUE")
@@ -47,7 +47,7 @@ def provision(root, run, openssl, hosts=("issuer", "api", "cache"), revocation=F
         # client, delivered to api1 only so that the other replicas can only learn about it through Redis.
         realm["accessTokenLifespan"] = 900
         realm["clients"][1]["attributes"].update({
-            "backchannel.logout.url": "https://api1:8443/v1/auth/backchannel-logout",
+            "backchannel.logout.url": f"https://{logout_host}:8443/v1/auth/backchannel-logout",
             "backchannel.logout.session.required": "true",
             "backchannel.logout.revoke.offline.tokens": "false"})
         realm["clients"].append(dict(clientId="admin", secret=secret, serviceAccountsEnabled=True,

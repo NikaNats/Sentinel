@@ -48,10 +48,16 @@ services:
       ASPNETCORE_Kestrel__Certificates__Default__Path: /api/cert.pem
       ASPNETCORE_Kestrel__Certificates__Default__KeyPath: /api/key.pem
     volumes: [./published:/app:ro, ./api3:/api:ro, ./ca.pem:/ca.pem:ro]
+  logout:
+    # The one address that Keycloak sends back-channel logouts to. It skips a replica that does not answer.
+    image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    depends_on: [api1, api2, api3]
+    volumes: [./logout:/gw:ro, ./logout/nginx.conf:/etc/nginx/nginx.conf:ro]
+    restart: "no"
   client:
     image: mcr.microsoft.com/dotnet/aspnet:11.0
     user: "1654"
-    depends_on: [issuer, api1, api2, api3]
+    depends_on: [issuer, api1, api2, api3, logout]
     command: [dotnet, /app/Probe.dll, trials]
     environment:
       SSL_CERT_FILE: /ca.pem
