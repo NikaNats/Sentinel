@@ -7,7 +7,7 @@
   <ItemGroup>
     <!-- Versioning & Build -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="8.25.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="8.26.0" />
     <PackageVersion Include="Nerdbank.GitVersioning" Version="3.10.94" />
     <!-- Security & Analyzers -->
     <PackageVersion Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.13.4" />
@@ -36,11 +36,11 @@
     <PackageVersion Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="11.0.1" />
     <PackageVersion Include="StackExchange.Redis" Version="3.6.0" />
     <!-- Identity & JWT -->
-    <PackageVersion Include="Microsoft.IdentityModel.Dpop" Version="8.25.0" />
-    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
-    <PackageVersion Include="Microsoft.IdentityModel.Protocols" Version="8.25.0" />
-    <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.25.0" />
-    <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.Dpop" Version="8.26.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.26.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.Protocols" Version="8.26.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.26.0" />
+    <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.26.0" />
     <PackageVersion Include="Microsoft.OpenApi" Version="3.11.1" />
     <PackageVersion Include="Microsoft.OpenApi.YamlReader" Version="3.11.1" />
     <PackageVersion Include="Fluid.Core" Version="3.0.1" />
@@ -61,7 +61,7 @@
     <PackageVersion Include="xunit.v3.core" Version="4.0.4" />
     <PackageVersion Include="xunit.v3.assert" Version="4.0.4" />
     <PackageVersion Include="xunit.v3.extensibility.core" Version="4.0.4" />
-    <PackageVersion Include="FsCheck" Version="3.6.0" />
+    <PackageVersion Include="FsCheck" Version="3.6.1" />
     <PackageVersion Include="Testcontainers.Toxiproxy" Version="4.17.0" />
     <!-- Transitively pinned: Testcontainers 4.13 pulls SSH.NET 2025.1.0 which is
          vulnerable (CVE-2026-48798, SCP path traversal). Force 2026.0.0. -->
