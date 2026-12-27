@@ -302,7 +302,7 @@ http {
         text = (root / "out/containers.log").read_text(errors="replace")
         print("--- delivery counts for the whole run ---")
         print("Keycloak sent logout requests (debug lines):", text.count("backchannel logout to: browser"))
-        print("receivers answered requests:", len(re.findall(r"Request finished HTTP/1\.1 POST \S*/v1/auth/backchannel-logout", text)))
+        print("receivers answered requests:", len(re.findall(r"Request finished HTTP/1\.[01] POST \S*/v1/auth/backchannel-logout", text)))
         print("receivers stored a revocation:", text.count("Session blacklisted via backchannel logout"),
               "and for the whole user:", text.count("All tokens of the subject revoked"))
         print("receivers rejected a token:", text.count("Invalid backchannel logout token received"))

@@ -138,6 +138,8 @@ Source: the "Three replicas, one logout" workflow, run 52024164654, Keycloak 26.
 
 So choose by what you need. With the setting **on**, end each session by id (the admin API's session delete); do not rely on "logout user". With it **off**, "logout user" works, and every logout then ends all of that user's sessions.
 
+Register a shared address, such as a load balancer, as the logout URL instead of one replica, so that one stopped replica cannot lose the message. A logout that never arrives is not retried by Keycloak. [Missed logouts and outages](https://github.com/NikaNats/Sentinel/blob/main/docs/nuget-adoption.md#missed-logouts-and-outages) lists the measured recovery steps, including the Redis persistence setting that keeps revocations after a crash.
+
 If a separate front-end client signs the user in, its logout token carries that client's ID. Set `Sentinel:Logout:Audience` to that Client ID and Sentinel accepts logout tokens addressed to it. The setting applies to logout tokens only; access tokens must still carry `Sentinel:Audience`. A logout token that Sentinel cannot validate is answered with 400, so the failure shows in the Keycloak logs. Test the setup against your realm before you rely on it.
 
 ## Production checklist
