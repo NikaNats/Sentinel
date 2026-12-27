@@ -2,6 +2,12 @@
 
 > Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
 
+> Known limits of the preview, measured in the three-replica demo (see the [consumer guide](https://github.com/NikaNats/Sentinel/blob/main/docs/nuget-adoption.md)):
+> - A logout that arrives while every receiver is down is lost. Keycloak does not resend it, and the revoked user's old token is accepted until it expires, unless the operator revokes it.
+> - If Redis returns empty, earlier revocations are gone and Sentinel does not notice. Do not send traffic to a replaced Redis until the operator has replayed the revocations that are still within their token lifetime.
+> - Revocation state survives a hard Redis kill only with `appendonly yes` and `appendfsync always` (or an equivalent managed Redis).
+> - Neither recovery is automatic yet.
+
 Sender-constrained token validation for ASP.NET Core on .NET 10 (LTS) and .NET 11: DPoP (RFC 9449) proof validation with nonces
 and replay detection, mTLS certificate binding (RFC 8705), session revocation, ACR step-up, idempotency and
 Shared Signals (SSF/CAEP) receivers. Keycloak is the reference authorization server; Redis holds replay and

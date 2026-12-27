@@ -6,6 +6,7 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 ## [Unreleased]
 
 ### Release
+- The NuGet README of `NikaNats.Sentinel.AspNetCore` lists the preview's known recovery limits: a logout missed while every receiver is down, Redis returning empty, and the Redis persistence setting that revocation state needs. Neither recovery is automatic.
 - The preview procedure now says that a preview publishes only from its `v1.0.0-preview.N` tag, and tests pin that a release branch refuses preview packages and that NuGet.org is tag-only.
 - `version.json` is `1.0.0-preview.1`. `docs/releasing-preview.md` lists what was verified locally and what the account owner must set up before the first publication.
 
