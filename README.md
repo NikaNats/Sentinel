@@ -10,17 +10,30 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2675f9" alt="Apache License 2.0"></a>
 </p>
 
-**Sentinel protects sessions in ASP.NET Core APIs that sit behind Keycloak (.NET 10 LTS and .NET 11).** Keycloak signs users in and issues the tokens. Sentinel runs inside your API, where Keycloak cannot, and decides on every request whether the session behind the token is still allowed to act. It does not duplicate account management, token exchange or user administration: leave those to Keycloak.
+## Log out one device. Keep the others signed in.
+
+**Status: preview.** It has had no independent penetration test. Do not use it in production.
+
+An administrator ends one of a user's sessions in Keycloak. Once an ASP.NET Core API replica has received that logout and stored it in the shared Redis, every replica rejects the old token on its next request, although the token has not expired. The same user's other session keeps working. This needs **Backchannel logout session required** on and the session ended by its ID: see [what is supported](src/README.nuget.md#what-sentinel-promises-and-what-the-demo-measured). A logout that never arrives is [not recovered](docs/nuget-adoption.md#missed-logouts-and-outages).
+
+See it with a real Keycloak, TLS Redis and three API replicas (.NET 11 SDK, Docker Compose v2, OpenSSL, Python 3):
+
+```sh
+python samples/Sentinel.Sample.SessionRevocation/run.py
+```
+
+```text
+After     api1  api2  api3
+  A1       401   401   401     the ended session
+  A2       200   200   200     same user, other session
+  B        200   200   200     another user
+```
+
+[How the example works and what to copy from it](samples/Sentinel.Sample.SessionRevocation/README.md)
 
 ![The client gets a token from its identity provider. Sentinel checks each request inside ASP.NET Core and shares state across API replicas through Redis.](docs/assets/brand/request-flow.svg)
 
-- **Revoke a session everywhere at once.** After a logout, an admin kill or a security event, every API replica rejects the session on its next request, not when the access token expires, once a replica has received the logout message and stored it in the shared Redis. A message that never arrives is not recovered, and the [measured table](src/README.nuget.md#what-sentinel-promises-and-what-the-demo-measured) lists which Keycloak actions are supported.
-- **Require stronger sign-in for sensitive actions.** Check `acr` and `auth_time` per endpoint, for example before a transfer is approved.
-- **React to security events.** Receive Shared Signals (SSF/CAEP) events from other systems and turn them into revocations.
-- **Keep stolen tokens useless.** Tokens are bound to the client's key with DPoP (RFC 9449). Sentinel checks each proof, shares replay state across replicas and offers a [migration mode](docs/nuget-adoption.md#move-clients-in-stages-migration-mode) for Bearer APIs.
-- **Add modules when you need them.** Rich authorization details (RAR) and selective disclosure (SD-JWT) are optional.
-
-**Is it a fit?** Sentinel is for teams that run Keycloak, want revoked sessions to stop working at once and are willing to run Redis with TLS. If you only need DPoP proof validation, [compare the alternatives](docs/why-sentinel.md); it may be less to depend on. It is not a fit for opaque or RS256-only tokens, clients that cannot sign proofs, or deployments without TLS Redis.
+**Is it a fit?** Sentinel runs inside your API, on .NET 10 LTS and .NET 11. Keycloak signs users in, issues the tokens and manages accounts. It is for teams that run Keycloak, want revoked sessions to stop working before their tokens expire and are willing to run Redis with TLS. If you only need DPoP proof validation, [compare the alternatives](docs/why-sentinel.md); it may be less to depend on. It is not a fit for opaque or RS256-only tokens, clients that cannot sign proofs, or deployments without TLS Redis.
 
 ## Quick start
 
@@ -112,6 +125,13 @@ A client can reuse a valid access token under the default policy. It must sign a
 Each run used one warm connection and 100 sequential GETs after the initial challenge. Timing includes proof signing and reading the response body. The Redis configurations differed between runs. [Measurement setup and limits](docs/nuget-adoption.md#local-latency-sample)
 
 </details>
+
+## Additional capabilities
+
+- **Require stronger sign-in for sensitive actions.** Check `acr` and `auth_time` per endpoint, for example before a transfer is approved.
+- **React to security events.** Receive Shared Signals (SSF/CAEP) events from other systems and turn them into revocations.
+- **Keep stolen tokens useless.** Tokens are bound to the client's key with DPoP (RFC 9449). Sentinel checks each proof, shares replay state across replicas and offers a [migration mode](docs/nuget-adoption.md#move-clients-in-stages-migration-mode) for Bearer APIs.
+- **Add modules when you need them.** Rich authorization details (RAR) and selective disclosure (SD-JWT) are optional.
 
 ## Documentation
 

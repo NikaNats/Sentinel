@@ -172,3 +172,4 @@ docs/diagrams/*.html
 
 # Local CodeGraph index and daemon files
 /.codegraph/
+samples/Sentinel.Sample.SessionRevocation/.run/

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+    <!-- A test client for the disposable environment, not an example of production code. -->
+    <AnalysisMode>Default</AnalysisMode>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Sentinel.AspNetCore/Sentinel.AspNetCore.csproj" />
+    <Compile Include="../../DpopClient/DpopGet.cs" />
+  </ItemGroup>
+</Project>
