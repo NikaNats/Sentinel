@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -194,7 +195,10 @@ public static class SentinelResourceServerExtensions
         !string.IsNullOrWhiteSpace(section[key]) ? section[key]!
             : throw new InvalidOperationException($"SNT006 Missing required configuration '{section.Path}:{key}'.");
 
-    private sealed class PipelineGuard(RedisOptions redis, IEnumerable<IValidateOptions<RedisOptions>> validators)
+    private sealed class PipelineGuard(
+        RedisOptions redis,
+        IEnumerable<IValidateOptions<RedisOptions>> validators,
+        IOptions<AuthenticationOptions> authentication)
         : IStartupFilter
     {
         public bool Installed { get; set; }
@@ -215,8 +219,27 @@ public static class SentinelResourceServerExtensions
                 }
             }
 
+            RequireOwnBearerScheme();
             next(app);
         };
+
+        // The framework's own error names the scheme but not who took it. Building the options here also moves
+        // the failure from the first request to startup.
+        private void RequireOwnBearerScheme()
+        {
+            try
+            {
+                _ = authentication.Value;
+            }
+            catch (InvalidOperationException ex) when (ex.Message.Contains(
+                "Scheme already exists: " + JwtBearerDefaults.AuthenticationScheme, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "SNT010 AddSentinel registers the authentication scheme 'Bearer', and the application already " +
+                    "has a handler with that name. Give yours its own name, for example AddJwtBearer(\"Partner\", ...), " +
+                    "and name it in the policies that use it, or remove it if Sentinel replaces it.", ex);
+            }
+        }
     }
 
     private sealed class PrivacyKey : IPrivacyKeyManager

@@ -14,6 +14,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
 using Moq;
 using Sentinel.AspNetCore.Extensions;
 using Sentinel.AspNetCore.Middleware;
@@ -61,13 +64,15 @@ public sealed class ExistingAppFitTests
         return builder;
     }
 
-    private static async Task<WebApplication> StartAsync(WebApplicationBuilder builder, Action<WebApplication> map)
+    private static async Task<WebApplication> StartAsync(
+        WebApplicationBuilder builder, Action<WebApplication> map, Action<WebApplication>? before = null)
     {
         builder.Services.AddSingleton(Mock.Of<IDpopNonceStore>());
         builder.Services.AddSingleton(Mock.Of<IJtiReplayCache>());
         builder.Services.AddSingleton(Mock.Of<ISessionBlacklistCache>());
         builder.Services.AddSingleton(Mock.Of<ISubjectRevocationStore>());
         var app = builder.Build();
+        before?.Invoke(app);
         app.UseSentinel();
         map(app);
         await app.StartAsync(TestContext.Current.CancellationToken);
@@ -110,10 +115,58 @@ public sealed class ExistingAppFitTests
         var error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
             await using var app = await StartAsync(builder, a => a.MapGet("/private", () => "x"));
-            await GetAsync(app, "https://api.example/private");
         });
 
-        Assert.Contains("Scheme already exists: Bearer", error.Message, StringComparison.Ordinal);
+        Assert.StartsWith("SNT010 ", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WorksARenamedJwtBearerSchemeWithItsOwnPolicy()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var signing = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var key = new ECDsaSecurityKey(signing) { KeyId = "partner" };
+        var builder = Builder();
+        builder.Services.AddAuthentication().AddJwtBearer("Partner", o =>
+        {
+            o.Configuration = new OpenIdConnectConfiguration();
+            o.TokenValidationParameters = new TokenValidationParameters
+            {
+                ValidIssuer = "https://partner.example", ValidAudience = "partner", IssuerSigningKey = key
+            };
+        });
+        builder.AddSentinel();
+        var policy = new AuthorizationPolicyBuilder("Partner").RequireAuthenticatedUser().Build();
+        await using var app = await StartAsync(builder, a =>
+        {
+            a.MapGet("/partner", () => "x").RequireAuthorization(policy);
+            a.MapGet("/private", () => "x");
+        });
+        var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = "https://partner.example",
+            Audience = "partner",
+            SigningCredentials = new SigningCredentials(key, "ES256")
+        });
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+
+        using var partner = await client.GetAsync("https://api.example/partner", ct);
+        using var sentinel = await client.GetAsync("https://api.example/private", ct);
+
+        Assert.Equal(HttpStatusCode.OK, partner.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, sentinel.StatusCode);
+    }
+
+    [Fact]
+    public async Task WorksHealthChecksBeforeUseSentinelAnswerPlainHttp()
+    {
+        var builder = Builder();
+        builder.Services.AddHealthChecks();
+        builder.AddSentinel();
+        await using var app = await StartAsync(builder, _ => { }, before: a => a.UseHealthChecks("/healthz"));
+
+        Assert.Equal(HttpStatusCode.OK, await GetAsync(app, "http://api.example/healthz"));
     }
 
     [Theory]

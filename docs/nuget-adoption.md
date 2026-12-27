@@ -84,6 +84,74 @@ Unbound Bearer tokens are exactly what DPoP protects against, so treat this mode
 
 Reuse the client and serialize calls per proof key. The example retries one GET after a nonce challenge. It does not acquire tokens or replay writes. Keep tokens, proofs, passwords and private keys out of logs.
 
+## Add Sentinel to an existing application
+
+`AddSentinel()` sets up authentication, authorization and middleware for the whole host. In an application that already has its own, check the five points below. Each one is pinned by a test in [ExistingAppFitTests](../tests/Sentinel.Tests.Unit/Unit/ExistingAppFitTests.cs).
+
+### A second fallback or default policy replaces Sentinel's without any error
+
+> **Warning:** nothing fails at startup and nothing is logged. The last registration wins.
+
+`AddSentinel()` sets the default and the fallback policy: a signed-in user with `sub`, `sid` and `acr`. If your application calls `SetFallbackPolicy` or `SetDefaultPolicy` **after** `AddSentinel()`, endpoints without their own policy follow only yours, and may accept requests that carry no Sentinel token. If it calls them **before**, yours are discarded.
+
+Do not set either policy elsewhere. Put your extra rules in named policies, and include Sentinel's requirements in them:
+
+```csharp
+builder.Services.AddAuthorizationBuilder().AddPolicy("orders.write", policy => policy
+    .RequireAuthenticatedUser()
+    .RequireClaim("sub").RequireClaim("sid").RequireClaim("acr")
+    .RequireAssertion(context => context.User.FindFirst("scope")?.Value.Split(' ').Contains("orders.write") == true));
+```
+
+Token and revocation checks run while a Sentinel token is validated, so a revoked token never signs anyone in. A policy that does not require that sign-in can still let the request through.
+
+### An existing `Bearer` scheme stops startup
+
+Sentinel registers its handler as `Bearer`, the name `AddJwtBearer()` uses by default. Startup fails with `SNT010`. Give your handler its own name and name it in its policies:
+
+```csharp
+builder.Services.AddAuthentication().AddJwtBearer("Partner", options => { /* your settings */ });
+
+builder.Services.AddAuthorizationBuilder().AddPolicy("partner", policy => policy
+    .AddAuthenticationSchemes("Partner").RequireAuthenticatedUser());
+```
+
+Endpoints with that policy keep accepting your tokens. They are not protected by Sentinel.
+
+### Sentinel's scheme must stay the default
+
+Do not call `AddAuthentication("YourScheme")` or set `DefaultScheme`. Set **after** `AddSentinel()`, every user your scheme signs in gets 403 on every endpoint, public ones too, because Sentinel's middleware expects `acr` and `cnf` from the default sign-in. Set **before**, it is replaced by `Bearer` and your unnamed `[Authorize]` endpoints stop using it. A scheme that a policy names, and that is not the default, keeps working.
+
+### Public endpoints and plain HTTP
+
+The fallback policy protects every endpoint, so mark public ones with `.AllowAnonymous()`. `UseSentinel()` answers every plain HTTP request with 400, health probes included. Behind a TLS-terminating proxy, process trusted forwarded headers before `UseSentinel()`. For a probe that reaches the application over HTTP, add the health check middleware first:
+
+```csharp
+app.UseHealthChecks("/healthz"); // answers before Sentinel's HTTPS check
+app.UseSentinel();
+```
+
+### A custom authorization result handler
+
+Only one `IAuthorizationMiddlewareResultHandler` is active. Yours registered before `AddSentinel()` is replaced. Registered after, it replaces Sentinel's, and a step-up failure no longer tells the client which `acr` to ask for. To keep both, register yours after `AddSentinel()` and end by calling Sentinel's:
+
+```csharp
+internal sealed class MyResultHandler(IServiceProvider services) : IAuthorizationMiddlewareResultHandler
+{
+    private readonly StepUpAuthorizationResultHandler _stepUp =
+        ActivatorUtilities.CreateInstance<StepUpAuthorizationResultHandler>(services);
+
+    public Task HandleAsync(RequestDelegate next, HttpContext context, AuthorizationPolicy policy,
+        PolicyAuthorizationResult result)
+    {
+        // Your own handling here.
+        return _stepUp.HandleAsync(next, context, policy, result);
+    }
+}
+
+builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, MyResultHandler>();
+```
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -156,7 +224,9 @@ Revocation depends on two things: the logout message reaching a replica, and Red
 | SNT006 | A required key is missing | Supply the key named in the message, for secrets through a secret provider. |
 | SNT007 | The host started without `UseSentinel()` | Call `app.UseSentinel()` before mapping routes. |
 | SNT008 | `Sentinel:PrivacyPepper` is not 32 random bytes in Base64 | Generate one with `openssl rand -base64 32` and share it across replicas. |
+| SNT009 | `Sentinel:Migration:AllowUnboundBearer` is not a boolean | Set `true` or `false`, or remove it. |
 | SNT009 | `Sentinel:Migration:AllowUnboundBearer` is not `true` or `false` | Use a boolean, or remove the key. |
+| SNT010 | The application already has an authentication handler named `Bearer` | [Give yours its own name](#an-existing-bearer-scheme-stops-startup). |
 
 ## Support and operations
 
