@@ -74,7 +74,9 @@ internal static class BackchannelLogoutEndpoints
             if (!string.IsNullOrWhiteSpace(claims.SessionId))
             {
                 await blacklistCache.BlacklistSessionAsync(claims.SessionId, ttl, ct);
-                logger.LogInformation("Session blacklisted via backchannel logout.");
+                logger.LogInformation(
+                    "Session blacklisted via backchannel logout. Session reference {SessionRef}.",
+                    Reference(claims.SessionId));
                 AuthTelemetry.BackchannelLogout.Add(1, new KeyValuePair<string, object?>("result", "accepted"));
                 return TypedResults.Ok();
             }
@@ -94,7 +96,10 @@ internal static class BackchannelLogoutEndpoints
             var revokeBefore = claims.IssuedAt is { } issuedAt && issuedAt <= now ? issuedAt : now;
             await subjectRevocations.RevokeTokensIssuedBeforeAsync(claims.Subject!, revokeBefore, now + ttl, ct);
 
-            logger.LogInformation("All tokens of the subject revoked via backchannel logout.");
+            logger.LogInformation(
+                "All tokens of the subject revoked via backchannel logout. Subject reference {SubjectRef}, tokens issued up to {RevokeBefore:o}.",
+                Reference(claims.Subject!),
+                revokeBefore);
             AuthTelemetry.BackchannelLogout.Add(1, new KeyValuePair<string, object?>("result", "accepted"));
             return TypedResults.Ok();
         }
@@ -119,4 +124,9 @@ internal static class BackchannelLogoutEndpoints
         }
 #pragma warning restore CA1031
     }
+
+    // A short, one-way reference lets an operator match a log line to a session or user without writing the id.
+    private static string Reference(string value) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)))[..8]
+            .ToLowerInvariant();
 }

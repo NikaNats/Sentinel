@@ -14,7 +14,7 @@
 
 ![The client gets a token from its identity provider. Sentinel checks each request inside ASP.NET Core and shares state across API replicas through Redis.](docs/assets/brand/request-flow.svg)
 
-- **Revoke a session everywhere at once.** After a logout, an admin kill or a security event, every API replica rejects the session on its next request, not when the access token expires. State is shared through Redis.
+- **Revoke a session everywhere at once.** After a logout, an admin kill or a security event, every API replica rejects the session on its next request, not when the access token expires, once a replica has received the logout message and stored it in the shared Redis. A message that never arrives is not recovered, and the [measured table](src/README.nuget.md#what-sentinel-promises-and-what-the-demo-measured) lists which Keycloak actions are supported.
 - **Require stronger sign-in for sensitive actions.** Check `acr` and `auth_time` per endpoint, for example before a transfer is approved.
 - **React to security events.** Receive Shared Signals (SSF/CAEP) events from other systems and turn them into revocations.
 - **Keep stolen tokens useless.** Tokens are bound to the client's key with DPoP (RFC 9449). Sentinel checks each proof, shares replay state across replicas and offers a [migration mode](docs/nuget-adoption.md#move-clients-in-stages-migration-mode) for Bearer APIs.
@@ -72,7 +72,7 @@ app.Run();
 
 The default and fallback policies require DPoP. For an existing Bearer API, [migrate clients in stages](docs/nuget-adoption.md#migrate-a-bearer-api) and preserve your application’s authorization rules.
 
-To make a logout at Keycloak reject the session on every replica, map the receiver and register it as the back-channel logout URL of the Keycloak client that holds the user's session (its Client ID must equal `Sentinel:Audience`; for a separate front-end client set `Sentinel:Logout:Audience` to its Client ID). See [revoke sessions when a user logs out](src/README.nuget.md#revoke-sessions-when-a-user-logs-out).
+To make a logout at Keycloak reject the session on every replica, map the receiver and register it as the back-channel logout URL of the Keycloak client that holds the user's session (its Client ID must equal `Sentinel:Audience`; for a separate front-end client set `Sentinel:Logout:Audience` to its Client ID). Which Keycloak setting and which logout action are supported is listed in the measured table there. See [revoke sessions when a user logs out](src/README.nuget.md#revoke-sessions-when-a-user-logs-out).
 
 ```csharp
 using Sentinel.AspNetCore.Endpoints;

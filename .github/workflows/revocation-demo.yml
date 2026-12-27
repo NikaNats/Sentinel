@@ -23,7 +23,7 @@ jobs:
   revocation-demo:
     name: Three replicas, one logout
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -44,8 +44,21 @@ jobs:
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json, pathlib
           print("### Revocation across three replicas")
-          for name in ("single", "all-sid", "all-subject"):
-              path = pathlib.Path("revocation-results") / f"results-{name}.json"
+          print("Commit", "`${{ github.sha }}`")
+          out = pathlib.Path("revocation-results")
+          status = json.load(open(out / "status.json")) if (out / "status.json").exists() else None
+          if status is None:
+              print("**No status file. The run did not finish, so it proves nothing.**")
+          else:
+              print("| Profile | Tier | Result | Trials | Failed |")
+              print("|---|---|---|---:|---:|")
+              for name, row in status.items():
+                  if name != "outages":
+                      print(f"| {name} | {row['tier']} | {row['result']} | {row['trials']} | {row['failed']} |")
+              if status["outages"]["missing"]:
+                  print("Missing outage results:", ", ".join(status["outages"]["missing"]))
+          for name in ("single", "all-sid", "all-by-session", "all-subject"):
+              path = out / f"results-{name}.json"
               if path.exists():
                   print(f"**Profile {name}**")
                   print("```json")
