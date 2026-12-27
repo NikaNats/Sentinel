@@ -19,7 +19,6 @@ Sentinel is the API-side half of a sender-constrained setup: proof validation, s
 - **Lead with sessions, not proofs.** DPoP proof validation is now offered by Microsoft, Duende and Auth0. Revoking a session on every replica at once, enforcing step-up per endpoint and receiving SSF/CAEP events are what the others do not ship, so the README, the package description and the demo should lead with them.
 
 - Detect a missed logout and a Redis that came back empty, so that recovery stops depending on the operator. Today both are documented limits of the preview, with a manual operator recovery.
-- Run the three-replica revocation demo on the release packages as a `publish-nuget` gate (`samples/demo/revocation.py ./artifacts/nuget`).
 - Qualify hosted issuers end to end: Microsoft Entra ID, Auth0 and Okta. Keycloak and node-oidc-provider already run in CI.
 - Evaluate `Microsoft.IdentityModel.Dpop` as the proof validator inside Sentinel, so that the project maintains only the pipeline, stores and session logic.
 - End-to-end benchmarks over TLS with Redis, next to the in-process numbers in `docs/performance.md`.
