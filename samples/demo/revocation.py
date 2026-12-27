@@ -307,6 +307,12 @@ http {
               "and for the whole user:", text.count("All tokens of the subject revoked"))
         print("receivers rejected a token:", text.count("Invalid backchannel logout token received"))
         print("Keycloak delivery failures logged:", len(re.findall(r"KC-SERVICES\d+.*(?:logout|Logout)", text)))
+        print("--- signal for a lost logout: gateway answers 502 and Keycloak warnings about delivery ---")
+        gateway = [l for l in text.splitlines() if l.startswith("logout-1") and re.search(r'" 50[0-9] ', l)]
+        issuer_lines = [l for l in text.splitlines() if l.startswith("issuer-1") and
+                        re.search(r"WARN|ERROR|KC-SERVICES", l) and re.search(r"logout|Logout|backchannel", l)]
+        print("gateway 5xx answers:", len(gateway))
+        print("\n".join(l[:300] for l in (gateway[:5] + issuer_lines[:15])))
         correlate(out, text)
         print("--- issuer and api1 lines about logout ---")
         print("\n".join(line[:300] for line in shown[:600]))
