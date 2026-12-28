@@ -5,8 +5,13 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 
 ## [Unreleased]
 
+## [1.0.0-preview.1] - not yet published
+
+The first public release. It includes these entries and everything under 1.0.0 below.
+
 ### Release
-- `publish-nuget` runs the three-replica revocation demo (100 trials per profile) on the signed release packages before anything is published, and keeps its results for 90 days.
+- Preview packages are strong-named but not author-signed. NuGet.org adds its repository signature. Stable releases still require an author signature.
+- `publish-nuget` runs the three-replica revocation demo (100 trials per profile) on the packages to be published before anything is published, and keeps its results for 90 days.
 - The NuGet README of `NikaNats.Sentinel.AspNetCore` lists the preview's known recovery limits: a logout missed while every receiver is down, Redis returning empty, and the Redis persistence setting that revocation state needs. Neither recovery is automatic.
 - The preview procedure now says that a preview publishes only from its `v1.0.0-preview.N` tag, and tests pin that a release branch refuses preview packages and that NuGet.org is tag-only.
 - `version.json` is `1.0.0-preview.1`. `docs/releasing-preview.md` lists what was verified locally and what the account owner must set up before the first publication.
@@ -84,7 +89,7 @@ the version is set in `version.json` (Nerdbank.GitVersioning) and must be bumped
 
 ## [1.0.0] - 2026-10-20 (prepared, not published)
 
-This version was never tagged or published to NuGet.org. The first public release will include these entries and everything under Unreleased.
+This version was never tagged or published to NuGet.org. Its entries ship with the first public release, 1.0.0-preview.1.
 
 ### Added
 - `AddSentinelJwtBearer(authority, audience, configure)` and `SentinelJwtBearerEvents.Create()`: strict JwtBearer

@@ -728,7 +728,7 @@ jobs:
       - name: Pack version-matched template
         run: python3 templates/pack.py ./artifacts/nuget
 
-      - name: Author-sign all packages and verify the pinned certificate
+      - name: Author-sign stable packages and verify the pinned certificate
         env:
           CERTIFICATE: ${{ secrets.NUGET_SIGNING_PFX_BASE64 }}
           CERT_PASSWORD: ${{ secrets.NUGET_SIGNING_PASSWORD }}
@@ -736,6 +736,11 @@ jobs:
           TIMESTAMP_URL: ${{ vars.NUGET_TIMESTAMP_URL }}
         run: |
           set -euo pipefail
+          # A vX.Y.Z-preview.N tag ships without an author signature; NuGet.org adds its repository signature.
+          if python3 -c 'import sys; sys.path.insert(0, "tests/scripts"); from release_packages import is_preview_tag; sys.exit(not is_preview_tag(sys.argv[1]))' "$GITHUB_REF"; then
+            echo "Preview tag: packages are not author-signed."
+            exit 0
+          fi
           umask 077
           [[ "$SIGNER_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
           [[ "$TIMESTAMP_URL" == https://* ]]
@@ -810,10 +815,10 @@ jobs:
               --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
           done
 
-      - name: Retain signed packages and matching SPDX inventory
+      - name: Retain release packages and matching SPDX inventory
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: signed-release-${{ github.sha }}-${{ github.run_attempt }}
+          name: verified-release-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             ./artifacts/nuget/*.nupkg
             ./artifacts/nuget/templates/*.nupkg
@@ -842,7 +847,7 @@ jobs:
             --api-key "$GH_TOKEN" \
             --skip-duplicate
 
-      - name: Check GitHub Packages against the signed build and test the downloaded consumer
+      - name: Check GitHub Packages against the release build and test the downloaded consumer
         env:
           SIGNER_SHA256: ${{ vars.NUGET_SIGNER_SHA256 }}
           GH_TOKEN: ${{ github.token }}
@@ -863,7 +868,7 @@ jobs:
             --api-key "$NUGET_API_KEY" \
             --skip-duplicate
 
-      - name: Check NuGet.org against the signed build and test the downloaded consumer
+      - name: Check NuGet.org against the release build and test the downloaded consumer
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           SIGNER_SHA256: ${{ vars.NUGET_SIGNER_SHA256 }}

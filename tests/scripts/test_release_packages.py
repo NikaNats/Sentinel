@@ -7,7 +7,7 @@ from subprocess import CalledProcessError
 from zipfile import ZipFile
 
 from check_pentest_evidence import verify as verify_evidence
-from verify_registry import payload
+from verify_registry import payload, signature_check
 from release_gates import required
 from release_packages import PREVIEW_NOTICE, check_signature, is_preview_tag, verify
 
@@ -141,6 +141,22 @@ class ReleasePackagesTests(unittest.TestCase):
         for ref in ("refs/heads/release/1.0.0-preview.1", "refs/heads/release/v1.0.0-preview.1"):
             with self.subTest(ref), self.assertRaises(ValueError):
                 verify(self.feed, ref, self.src)
+
+    def test_only_preview_tags_skip_the_author_signature(self):
+        env = {"SIGNER_SHA256": "a" * 64}
+        pinned = ["--all", "--certificate-fingerprint", "a" * 64]
+        for ref in ("refs/tags/v1.0.0", "refs/heads/release/1.0.0", "refs/heads/release/1.0.0-preview.1"):
+            for registry in ("github", "nuget"):
+                with self.subTest(ref=ref, registry=registry):
+                    self.assertEqual(signature_check(ref, registry, env), pinned)
+        self.assertEqual(signature_check("refs/tags/v1.0.0-preview.1", "nuget", {}), ["--all"])
+        self.assertIsNone(signature_check("refs/tags/v1.0.0-preview.1", "github", {}))
+        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/security-pipeline.yml").read_text(encoding="utf-8")
+        step = workflow.split("- name: Author-sign stable packages", 1)[1].split("- name:", 1)[0]
+        self.assertIn("is_preview_tag", step)
+        self.assertLess(step.index("is_preview_tag"), step.index("dotnet nuget sign"))
+        # The revocation demo gates the packages of every release, signed or not, before anything is pushed.
+        self.assertLess(workflow.index("samples/demo/revocation.py ./artifacts/nuget"), workflow.index("dotnet nuget push"))
 
     def test_workflow_applies_the_gate_list_of_the_ref_and_limits_nuget_org_to_tags(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/security-pipeline.yml").read_text(encoding="utf-8")

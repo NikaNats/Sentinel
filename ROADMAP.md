@@ -6,7 +6,7 @@ This roadmap lists what is planned, not what is promised. Dates are left out on 
 
 - Publish `1.0.0` to NuGet.org through the release workflow, with SPDX SBOM, provenance attestation and symbol packages.
 - Turn on [package validation](https://learn.microsoft.com/dotnet/fundamentals/package-validation/overview) against the published `1.0.0` baseline, so later releases fail on unplanned breaking changes.
-- Publish [preview packages](docs/nuget-adoption.md#preview-versions). The workflow is ready and publishes a preview from its tag only, after the three-replica demo passes on the signed packages. The `nuget-release` environment and keys are not set up.
+- Publish [preview packages](docs/nuget-adoption.md#preview-versions). The workflow is ready and publishes a preview from its tag only, after the three-replica demo passes on the packages to be published. A preview is not author-signed; author signing comes before the stable release.
 - Apply for the [OpenSSF Best Practices](https://www.bestpractices.dev/) badge.
 
 ## Focus

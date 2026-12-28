@@ -11,7 +11,7 @@ import time
 from xml.sax.saxutils import escape
 from zipfile import ZipFile
 
-from release_packages import verify
+from release_packages import is_preview_tag, verify
 
 
 def payload(path):
@@ -22,6 +22,14 @@ def payload(path):
         # NuGet.org adds a repository signature to the submitted archive.
         return {name: hashlib.sha256(package.read(name)).digest()
                 for name in names if name != ".signature.p7s"}
+
+
+def signature_check(ref, registry, env):
+    """Arguments for `dotnet nuget verify` on a downloaded package, or None when it carries no signature."""
+    if not is_preview_tag(ref):
+        return ["--all", "--certificate-fingerprint", env["SIGNER_SHA256"]]
+    # A preview has no author signature. NuGet.org adds its repository signature; GitHub Packages adds none.
+    return ["--all"] if registry == "nuget" else None
 
 
 def acquire(feed, registry, root, version):
@@ -78,10 +86,9 @@ if __name__ == "__main__":
         restored = acquire(args.feed, args.registry, Path(tmp), version)
         env = dict(os.environ)
         env.pop("GH_TOKEN", None)
-        for package in sorted(restored.rglob("*.nupkg")):
-            subprocess.run(["dotnet", "nuget", "verify", "--all", str(package),
-                            "--certificate-fingerprint", env["SIGNER_SHA256"]],
-                           env=env, check=True, timeout=120)
+        check = signature_check(env["GITHUB_REF"], args.registry, env)
+        for package in sorted(restored.rglob("*.nupkg")) if check else []:
+            subprocess.run(["dotnet", "nuget", "verify", str(package), *check], env=env, check=True, timeout=120)
         subprocess.run([sys.executable, str(Path(__file__).with_name("verify-nuget-consumer.py")),
                         str(restored)], env=env, check=True)
         subprocess.run([sys.executable, "templates/verify.py", str(restored)], env=env, check=True)
