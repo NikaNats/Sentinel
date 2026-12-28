@@ -1,0 +1,44 @@
+# Copyright (c) 2026 Sentinel contributors. Licensed under the Apache License, Version 2.0.
+#
+# Runs the session-revocation example exactly as its README tells a reader to: no code or settings are added here.
+name: Session Revocation Example
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - '.github/workflows/session-revocation-example.yml'
+      - 'samples/Sentinel.Sample.SessionRevocation/**'
+      - 'samples/DpopClient/DpopGet.cs'
+      - 'samples/demo/provision.py'
+      - 'src/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  example:
+    name: End one session of two
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Start the environment and run the scenario
+        run: python3 samples/Sentinel.Sample.SessionRevocation/run.py
+
+      - name: Run the scenario again in the running environment
+        run: python3 samples/Sentinel.Sample.SessionRevocation/run.py scenario
+
+      - name: Remove the environment
+        if: always()
+        run: python3 samples/Sentinel.Sample.SessionRevocation/run.py down

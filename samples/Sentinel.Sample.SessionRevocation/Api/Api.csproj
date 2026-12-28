@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Built from this checkout. An application of your own references the NikaNats.Sentinel.AspNetCore package. -->
+    <ProjectReference Include="../../../src/Sentinel.AspNetCore/Sentinel.AspNetCore.csproj" />
+  </ItemGroup>
+</Project>

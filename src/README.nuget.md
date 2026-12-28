@@ -1,6 +1,16 @@
 # Sentinel
 
+**Log out one device. Keep the others signed in.**
+
 > Preview versions (`-preview.N`) have had no independent penetration test. Do not use them in production.
+
+An administrator ends one of a user's sessions in Keycloak. Once an ASP.NET Core API replica has received that
+logout and stored it in the shared Redis, every replica rejects the old token on its next request, although the
+token has not expired. The same user's other session keeps working. This needs **Backchannel logout session
+required** on and the session ended by its ID. The
+[runnable example](https://github.com/NikaNats/Sentinel/tree/main/samples/Sentinel.Sample.SessionRevocation) shows it
+with a real Keycloak, Redis and three replicas. Set it up in [your API](#minimal-host), then
+[map the logout receiver](#revoke-sessions-when-a-user-logs-out).
 
 > Known limits of the preview, measured in the three-replica demo (see the [consumer guide](https://github.com/NikaNats/Sentinel/blob/main/docs/nuget-adoption.md)):
 > - A logout that arrives while every receiver is down is lost. Keycloak does not resend it, and the revoked user's old token is accepted until it expires, unless the operator revokes it.
@@ -8,12 +18,7 @@
 > - Revocation state survives a hard Redis kill only with `appendonly yes` and `appendfsync always` (or an equivalent managed Redis).
 > - Neither recovery is automatic yet.
 
-Sender-constrained token validation for ASP.NET Core on .NET 10 (LTS) and .NET 11: DPoP (RFC 9449) proof validation with nonces
-and replay detection, mTLS certificate binding (RFC 8705), session revocation, ACR step-up, idempotency and
-Shared Signals (SSF/CAEP) receivers. Keycloak is the reference authorization server; Redis holds replay and
-nonce state. The resource server requires Redis for proof replay checks.
-
-> FAPI 2.0-oriented, not FAPI-certified. External conformance has not been established.
+For .NET 10 (LTS) and .NET 11. Clients must send DPoP-bound tokens (RFC 9449), and Redis with TLS is required.
 
 See the [consumer guide](https://github.com/NikaNats/Sentinel/blob/main/docs/nuget-adoption.md)
 for GitHub Packages access, provider compatibility, upgrades and troubleshooting.
@@ -91,6 +96,14 @@ with a unique jti for every request.
 
 This setup configures a resource server. It does not map identity management or SSF endpoints.
 For custom authentication schemes or multiple issuers, use the individual registrations instead.
+
+## Additional capabilities
+
+Sender-constrained token validation: DPoP (RFC 9449) proof validation with nonces and replay detection, mTLS
+certificate binding (RFC 8705), ACR step-up, idempotency and Shared Signals (SSF/CAEP) receivers. Keycloak is the
+reference authorization server; Redis holds replay and nonce state.
+
+> FAPI 2.0-oriented, not FAPI-certified. External conformance has not been established.
 
 ## Metrics export
 
