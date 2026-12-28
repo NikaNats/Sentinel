@@ -43,7 +43,8 @@ with the key that was used to obtain the token. Disable automatic redirects.
 
 Use a new .NET 10 or .NET 11 ASP.NET Core API with one HTTPS OIDC issuer and a TLS-enabled Redis instance. For an application that already has authentication or policies, read
 [add Sentinel to an existing application](https://github.com/NikaNats/Sentinel/blob/main/docs/nuget-adoption.md#add-sentinel-to-an-existing-application) first:
-some conflicts are silent.
+Sentinel stops at startup on a conflicting
+default scheme or policy.
 
 ```bash
 dotnet add package NikaNats.Sentinel.AspNetCore

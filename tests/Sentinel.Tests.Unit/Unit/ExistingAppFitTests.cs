@@ -193,36 +193,43 @@ public sealed class ExistingAppFitTests
         Assert.Equal(HttpStatusCode.Unauthorized, await GetAsync(app, "https://api.example/private", ownUser: true));
     }
 
-    [Fact]
-    public async Task ConflictAnOwnDefaultSchemeSetAfterAddSentinelIsRejectedEverywhere()
+    private static async Task<string> StartupErrorAsync(WebApplicationBuilder builder)
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await using var app = await StartAsync(builder, _ => { });
+        });
+        return error.Message;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConflictAnOwnDefaultSchemeStopsStartup(bool ownFirst)
     {
         var builder = Builder();
-        builder.AddSentinel();
-        builder.Services.AddAuthentication(Own).AddScheme<AuthenticationSchemeOptions, OwnHandler>(Own, null);
-        await using var app = await StartAsync(builder, a =>
+        if (!ownFirst)
         {
-            a.MapGet("/staff", () => "x").RequireAuthorization(OwnStaffPolicy());
-            a.MapGet("/public", () => "x").AllowAnonymous();
-        });
+            builder.AddSentinel();
+        }
 
-        // Sentinel's global checks require acr and cnf on whoever the default scheme signed in, even on a
-        // public endpoint.
-        Assert.Equal(HttpStatusCode.Forbidden, await GetAsync(app, "https://api.example/staff", ownUser: true));
-        Assert.Equal(HttpStatusCode.Forbidden, await GetAsync(app, "https://api.example/public", ownUser: true));
-        Assert.Equal(HttpStatusCode.OK, await GetAsync(app, "https://api.example/public"));
+        builder.Services.AddAuthentication(Own).AddScheme<AuthenticationSchemeOptions, OwnHandler>(Own, null);
+        builder.AddSentinel();
+
+        Assert.StartsWith("SNT011 ", await StartupErrorAsync(builder), StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task ConflictAnOwnDefaultSchemeSetBeforeAddSentinelIsReplaced()
+    public async Task WorksAnOwnSignInSchemeIsNotAConflict()
     {
         var builder = Builder();
-        builder.Services.AddAuthentication(Own).AddScheme<AuthenticationSchemeOptions, OwnHandler>(Own, null);
+        builder.Services.AddAuthentication(o => o.DefaultSignInScheme = Own)
+            .AddScheme<AuthenticationSchemeOptions, OwnHandler>(Own, null);
         builder.AddSentinel();
+
         await using var app = await StartAsync(builder, a => a.MapGet("/public", () => "x").AllowAnonymous());
 
-        var schemes = app.Services.GetRequiredService<IAuthenticationSchemeProvider>();
-
-        Assert.Equal("Bearer", (await schemes.GetDefaultAuthenticateSchemeAsync())!.Name);
+        Assert.Equal(HttpStatusCode.OK, await GetAsync(app, "https://api.example/public"));
     }
 
     [Fact]
@@ -241,29 +248,71 @@ public sealed class ExistingAppFitTests
         Assert.Equal(HttpStatusCode.BadRequest, await GetAsync(app, "http://api.example/health"));
     }
 
+    private static WebApplicationBuilder BuilderWithOwnFallback(bool ownFirst, bool allowOverride = false)
+    {
+        var own = OwnStaffPolicy();
+        var builder = Builder();
+        if (allowOverride)
+        {
+            builder.Configuration["Sentinel:AllowPolicyOverride"] = "true";
+        }
+
+        builder.Services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, OwnHandler>(Own, null);
+        if (!ownFirst)
+        {
+            builder.AddSentinel();
+        }
+
+        builder.Services.AddAuthorizationBuilder().SetFallbackPolicy(own);
+        builder.AddSentinel();
+        return builder;
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task ConflictTheLastRegisteredFallbackPolicySilentlyWins(bool ownFirst)
+    public async Task ConflictAnOwnFallbackPolicyStopsStartup(bool ownFirst)
     {
-        var own = new AuthorizationPolicyBuilder(Own).RequireClaim("role", "staff").Build();
-        var builder = Builder();
-        builder.Services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, OwnHandler>(Own, null);
-        if (ownFirst)
-        {
-            builder.Services.AddAuthorizationBuilder().SetFallbackPolicy(own);
-            builder.AddSentinel();
-        }
-        else
-        {
-            builder.AddSentinel();
-            builder.Services.AddAuthorizationBuilder().SetFallbackPolicy(own);
-        }
+        var builder = BuilderWithOwnFallback(ownFirst);
+
+        Assert.StartsWith("SNT012 ", await StartupErrorAsync(builder), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WorksTheOverrideSettingKeepsTheLastRegisteredPolicy(bool ownFirst)
+    {
+        var builder = BuilderWithOwnFallback(ownFirst, allowOverride: true);
 
         await using var app = await StartAsync(builder, a => a.MapGet("/unmarked", () => "x"));
 
         Assert.Equal(ownFirst ? HttpStatusCode.Unauthorized : HttpStatusCode.OK,
             await GetAsync(app, "https://api.example/unmarked", ownUser: true));
+    }
+
+    [Fact]
+    public async Task WorksAPolicyCombinedWithSentinelsStartsAndKeepsItsRules()
+    {
+        var builder = Builder();
+        builder.AddSentinel();
+        builder.Services.AddAuthorization(o => o.FallbackPolicy =
+            new AuthorizationPolicyBuilder().Combine(o.FallbackPolicy!).RequireClaim("role", "staff").Build());
+
+        await using var app = await StartAsync(builder, a => a.MapGet("/unmarked", () => "x"));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await GetAsync(app, "https://api.example/unmarked"));
+    }
+
+    [Fact]
+    public async Task ConflictAnOwnDefaultPolicyStopsStartup()
+    {
+        var builder = Builder();
+        builder.AddSentinel();
+        builder.Services.AddAuthorizationBuilder().SetDefaultPolicy(
+            new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim("acr").Build());
+
+        Assert.StartsWith("SNT012 ", await StartupErrorAsync(builder), StringComparison.Ordinal);
     }
 
     [Theory]
