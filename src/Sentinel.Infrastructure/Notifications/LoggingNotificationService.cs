@@ -9,7 +9,14 @@ internal sealed class LoggingNotificationService(ILogger<LoggingNotificationServ
     {
         _ = ct;
         logger.LogInformation("NOTIFICATION QUEUED: {Type} to {Recipient} - {Subject}",
-            message.Type, message.To.Identifier, message.Subject);
+            message.Type, Mask(message.To.Identifier), message.Subject);
         return Task.CompletedTask;
+    }
+
+    // Never write a full address to logs: keep the first character and the domain for diagnostics.
+    private static string Mask(string identifier)
+    {
+        var at = identifier.IndexOf('@', StringComparison.Ordinal);
+        return at > 0 ? identifier[..1] + "***" + identifier[at..] : "***";
     }
 }

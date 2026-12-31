@@ -51,8 +51,8 @@ public sealed class StepUpAuthorizationResultHandler : IAuthorizationMiddlewareR
                 logger.LogWarning(
                     "security:acr_stepup_triggered required_acr={RequiredAcr} sub={Subject} path={Path}",
                     requiredAcr,
-                    context.User.FindFirst("sub")?.Value ?? "unknown",
-                    context.Request.Path);
+                    SanitizeForLog(context.User.FindFirst("sub")?.Value) ?? "unknown",
+                    SanitizeForLog(context.Request.Path.Value));
 
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 context.Response.Headers.Append("WWW-Authenticate", wwwAuthenticateHeader);
@@ -133,4 +133,7 @@ public sealed class StepUpAuthorizationResultHandler : IAuthorizationMiddlewareR
             ? requiredAcrPolicy
             : null;
     }
+
+    private static string? SanitizeForLog(string? value) =>
+        value?.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
 }

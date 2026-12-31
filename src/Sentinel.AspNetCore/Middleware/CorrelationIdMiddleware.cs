@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Sentinel.AspNetCore.Middleware;
 
@@ -10,10 +11,31 @@ internal sealed class CorrelationIdMiddleware(RequestDelegate next, ILogger<Corr
 {
     private const string HeaderName = "X-Correlation-ID";
 
+    private const int MaxCorrelationIdLength = 64;
+
+    // Reject anything that could forge log lines or response headers (CR/LF, spaces, control chars).
+    private static bool IsSafeCorrelationId([NotNullWhen(true)] string? value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > MaxCorrelationIdLength)
+        {
+            return false;
+        }
+
+        foreach (var c in value)
+        {
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public async Task InvokeAsync(HttpContext context)
     {
         var correlationId = context.Request.Headers[HeaderName].FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(correlationId))
+        if (!IsSafeCorrelationId(correlationId))
         {
             correlationId = Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N");
         }
