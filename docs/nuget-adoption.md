@@ -84,6 +84,81 @@ Unbound Bearer tokens are exactly what DPoP protects against, so treat this mode
 
 Reuse the client and serialize calls per proof key. The example retries one GET after a nonce challenge. It does not acquire tokens or replay writes. Keep tokens, proofs, passwords and private keys out of logs.
 
+## Add Sentinel to an existing application
+
+`AddSentinel()` sets up authentication, authorization and middleware for the whole host. In an application that already has its own, check the five points below. Each one is pinned by a test in [ExistingAppFitTests](../tests/Sentinel.Tests.Unit/Unit/ExistingAppFitTests.cs).
+
+### Your own default or fallback policy stops startup
+
+`AddSentinel()` sets the default and the fallback policy: a signed-in user with `sub`, `sid` and `acr`. Only one policy can hold each place, so a second one would silently remove either Sentinel's rules or yours. Startup fails with `SNT012` instead, whether your `SetFallbackPolicy` or `SetDefaultPolicy` comes before or after `AddSentinel()`.
+
+Put extra rules in named policies, and include Sentinel's requirements in them:
+
+```csharp
+builder.Services.AddAuthorizationBuilder().AddPolicy("orders.write", policy => policy
+    .RequireAuthenticatedUser()
+    .RequireClaim("sub").RequireClaim("sid").RequireClaim("acr")
+    .RequireAssertion(context => context.User.FindFirst("scope")?.Value.Split(' ').Contains("orders.write") == true));
+```
+
+To add a rule to every endpoint, extend Sentinel's policy **after** `AddSentinel()`:
+
+```csharp
+builder.Services.AddAuthorization(options => options.FallbackPolicy = new AuthorizationPolicyBuilder()
+    .Combine(options.FallbackPolicy!)
+    .RequireClaim("tenant")
+    .Build());
+```
+
+If you intend to replace the policies, set `Sentinel:AllowPolicyOverride=true`. The last registration then wins without a message, and endpoints may accept requests that carry no Sentinel token. Token and revocation checks still run while a Sentinel token is validated.
+
+### An existing `Bearer` scheme stops startup
+
+Sentinel registers its handler as `Bearer`, the name `AddJwtBearer()` uses by default. Startup fails with `SNT010`. Give your handler its own name and name it in its policies:
+
+```csharp
+builder.Services.AddAuthentication().AddJwtBearer("Partner", options => { /* your settings */ });
+
+builder.Services.AddAuthorizationBuilder().AddPolicy("partner", policy => policy
+    .AddAuthenticationSchemes("Partner").RequireAuthenticatedUser());
+```
+
+Endpoints with that policy keep accepting your tokens. They are not protected by Sentinel.
+
+### Sentinel's scheme must stay the default
+
+Startup fails with `SNT011` if you call `AddAuthentication("YourScheme")` or set `DefaultScheme`, `DefaultAuthenticateScheme` or `DefaultChallengeScheme`, before or after `AddSentinel()`. Remove that setting and name your scheme in the policies that use it. A scheme that a policy names, and that is not the default, keeps working. There is no override.
+
+### Public endpoints and plain HTTP
+
+The fallback policy protects every endpoint, so mark public ones with `.AllowAnonymous()`. `UseSentinel()` answers every plain HTTP request with 400, health probes included. Behind a TLS-terminating proxy, process trusted forwarded headers before `UseSentinel()`. For a probe that reaches the application over HTTP, add the health check middleware first:
+
+```csharp
+app.UseHealthChecks("/healthz"); // answers before Sentinel's HTTPS check
+app.UseSentinel();
+```
+
+### A custom authorization result handler
+
+Only one `IAuthorizationMiddlewareResultHandler` is active. Yours registered before `AddSentinel()` is replaced. Registered after, it replaces Sentinel's, and a step-up failure no longer tells the client which `acr` to ask for. To keep both, register yours after `AddSentinel()` and end by calling Sentinel's:
+
+```csharp
+internal sealed class MyResultHandler(IServiceProvider services) : IAuthorizationMiddlewareResultHandler
+{
+    private readonly StepUpAuthorizationResultHandler _stepUp =
+        ActivatorUtilities.CreateInstance<StepUpAuthorizationResultHandler>(services);
+
+    public Task HandleAsync(RequestDelegate next, HttpContext context, AuthorizationPolicy policy,
+        PolicyAuthorizationResult result)
+    {
+        // Your own handling here.
+        return _stepUp.HandleAsync(next, context, policy, result);
+    }
+}
+
+builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, MyResultHandler>();
+```
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -156,7 +231,12 @@ Revocation depends on two things: the logout message reaching a replica, and Red
 | SNT006 | A required key is missing | Supply the key named in the message, for secrets through a secret provider. |
 | SNT007 | The host started without `UseSentinel()` | Call `app.UseSentinel()` before mapping routes. |
 | SNT008 | `Sentinel:PrivacyPepper` is not 32 random bytes in Base64 | Generate one with `openssl rand -base64 32` and share it across replicas. |
+| SNT009 | `Sentinel:Migration:AllowUnboundBearer` is not a boolean | Set `true` or `false`, or remove it. |
 | SNT009 | `Sentinel:Migration:AllowUnboundBearer` is not `true` or `false` | Use a boolean, or remove the key. |
+| SNT010 | The application already has an authentication handler named `Bearer` | [Give yours its own name](#an-existing-bearer-scheme-stops-startup). |
+| SNT011 | The application sets its own default authentication scheme | [Name your scheme in policies instead](#sentinels-scheme-must-stay-the-default). |
+| SNT012 | The application sets its own default or fallback policy | [Use named policies or extend Sentinel's](#your-own-default-or-fallback-policy-stops-startup). |
+| SNT013 | `Sentinel:AllowPolicyOverride` is not a boolean | Set `true` or `false`, or remove it. |
 
 ## Support and operations
 

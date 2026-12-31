@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -64,6 +66,13 @@ public static class SentinelResourceServerExtensions
             throw new InvalidOperationException("SNT009 Sentinel:Migration:AllowUnboundBearer must be true or false.");
         }
 
+        var allowPolicyOverride = false;
+        var overrideValue = section["AllowPolicyOverride"];
+        if (overrideValue is not null && !bool.TryParse(overrideValue, out allowPolicyOverride))
+        {
+            throw new InvalidOperationException("SNT013 Sentinel:AllowPolicyOverride must be true or false.");
+        }
+
         _ = Required(redis, "Password");
         if (!bool.TryParse(redis["UseSsl"], out var tls) || !tls)
         {
@@ -83,6 +92,16 @@ public static class SentinelResourceServerExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<Sentinel.Application.Common.Abstractions.ISessionBlacklistCache, SessionBlacklistCacheBridge>();
         services.PostConfigure<DPoPOptions>(options => options.RequireNonce = true);
+        // Runs before the registrations below, so it sees what the application had set before AddSentinel.
+        var earlier = new EarlierSetup { AllowPolicyOverride = allowPolicyOverride };
+        services.AddSingleton(earlier);
+        services.Configure<AuthenticationOptions>(options => earlier.OwnDefaultScheme =
+            new[] { options.DefaultScheme, options.DefaultAuthenticateScheme, options.DefaultChallengeScheme }
+                .Any(name => name is not null && name != JwtBearerDefaults.AuthenticationScheme));
+        services.Configure<AuthorizationOptions>(options => earlier.OwnPolicies =
+            options.FallbackPolicy is not null || options.DefaultPolicy.AuthenticationSchemes.Count != 0 ||
+            options.DefaultPolicy.Requirements is not [DenyAnonymousAuthorizationRequirement]);
+
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddSentinelJwtBearer(authority, audience, options =>
             {
@@ -151,8 +170,7 @@ public static class SentinelResourceServerExtensions
 
         var policy = new AuthorizationPolicyBuilder()
             .RequireAuthenticatedUser()
-            .RequireAssertion(context => !string.IsNullOrWhiteSpace(context.User.FindFirst("sub")?.Value) &&
-                                         !string.IsNullOrWhiteSpace(context.User.FindFirst("sid")?.Value))
+            .AddRequirements(new SentinelSignInRequirement())
             .RequireClaim("acr")
             .Build();
         services.AddAuthorizationBuilder().SetDefaultPolicy(policy).SetFallbackPolicy(policy);
@@ -194,7 +212,38 @@ public static class SentinelResourceServerExtensions
         !string.IsNullOrWhiteSpace(section[key]) ? section[key]!
             : throw new InvalidOperationException($"SNT006 Missing required configuration '{section.Path}:{key}'.");
 
-    private sealed class PipelineGuard(RedisOptions redis, IEnumerable<IValidateOptions<RedisOptions>> validators)
+    private sealed class EarlierSetup
+    {
+        public bool AllowPolicyOverride { get; init; }
+
+        public bool OwnDefaultScheme { get; set; }
+
+        public bool OwnPolicies { get; set; }
+    }
+
+    /// <summary>A signed-in user with sub and sid. Its type also marks a policy as built on Sentinel's.</summary>
+    private sealed class SentinelSignInRequirement
+        : AuthorizationHandler<SentinelSignInRequirement>, IAuthorizationRequirement
+    {
+        protected override Task HandleRequirementAsync(AuthorizationHandlerContext context,
+            SentinelSignInRequirement requirement)
+        {
+            if (!string.IsNullOrWhiteSpace(context.User.FindFirst("sub")?.Value) &&
+                !string.IsNullOrWhiteSpace(context.User.FindFirst("sid")?.Value))
+            {
+                context.Succeed(requirement);
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class PipelineGuard(
+        RedisOptions redis,
+        IEnumerable<IValidateOptions<RedisOptions>> validators,
+        IOptions<AuthenticationOptions> authentication,
+        IOptions<AuthorizationOptions> authorization,
+        EarlierSetup earlier)
         : IStartupFilter
     {
         public bool Installed { get; set; }
@@ -215,8 +264,56 @@ public static class SentinelResourceServerExtensions
                 }
             }
 
+            RequireOwnBearerScheme();
+            RequireSentinelDefaults();
             next(app);
         };
+
+        // Without these two checks the conflict is silent: the application's users get 403 everywhere, or
+        // endpoints stop requiring a Sentinel token.
+        private void RequireSentinelDefaults()
+        {
+            var schemes = authentication.Value;
+            if (earlier.OwnDefaultScheme ||
+                (schemes.DefaultAuthenticateScheme ?? schemes.DefaultScheme) != JwtBearerDefaults.AuthenticationScheme ||
+                (schemes.DefaultChallengeScheme ?? schemes.DefaultScheme) != JwtBearerDefaults.AuthenticationScheme)
+            {
+                throw new InvalidOperationException(
+                    "SNT011 The application sets its own default authentication scheme. Sentinel's scheme must stay " +
+                    "the default: remove that setting and name your scheme in the policies that use it.");
+            }
+
+            var policies = authorization.Value;
+            if (!earlier.AllowPolicyOverride &&
+                (earlier.OwnPolicies || !RequiresSignIn(policies.DefaultPolicy) || !RequiresSignIn(policies.FallbackPolicy)))
+            {
+                throw new InvalidOperationException(
+                    "SNT012 The application sets its own default or fallback authorization policy, which replaces " +
+                    "Sentinel's or is replaced by it. Use named policies, or extend Sentinel's policy with Combine " +
+                    "after AddSentinel. Set Sentinel:AllowPolicyOverride=true only if the replacement is intended.");
+            }
+
+            static bool RequiresSignIn(AuthorizationPolicy? policy) =>
+                policy?.Requirements.OfType<SentinelSignInRequirement>().Any() == true;
+        }
+
+        // The framework's own error names the scheme but not who took it. Building the options here also moves
+        // the failure from the first request to startup.
+        private void RequireOwnBearerScheme()
+        {
+            try
+            {
+                _ = authentication.Value;
+            }
+            catch (InvalidOperationException ex) when (ex.Message.Contains(
+                "Scheme already exists: " + JwtBearerDefaults.AuthenticationScheme, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "SNT010 AddSentinel registers the authentication scheme 'Bearer', and the application already " +
+                    "has a handler with that name. Give yours its own name, for example AddJwtBearer(\"Partner\", ...), " +
+                    "and name it in the policies that use it, or remove it if Sentinel replaces it.", ex);
+            }
+        }
     }
 
     private sealed class PrivacyKey : IPrivacyKeyManager
