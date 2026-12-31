@@ -13,6 +13,7 @@ TOKEN = REALM + "/protocol/openid-connect/token"
 
 def request(cert=None, method="POST", path=TOKEN, host="mtls-token", port=8446):
     ctx = ssl.create_default_context(cafile=CERTS / "ca.crt")
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     if cert:
         ctx.load_cert_chain(CERTS / f"{cert}.crt", CERTS / f"{cert}.key")
     with socket.create_connection(("127.0.0.1", port), timeout=10) as tcp:

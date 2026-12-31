@@ -8,8 +8,8 @@ internal sealed class LoggingNotificationService(ILogger<LoggingNotificationServ
     public Task QueueNotificationAsync(NotificationMessage message, CancellationToken ct)
     {
         _ = ct;
-        logger.LogInformation("NOTIFICATION QUEUED: {Type} to {Recipient} - {Subject}",
-            message.Type, message.To.Identifier, message.Subject);
+        logger.LogInformation("NOTIFICATION QUEUED: {Type} - {Subject}",
+            message.Type, message.Subject);
         return Task.CompletedTask;
     }
 }
